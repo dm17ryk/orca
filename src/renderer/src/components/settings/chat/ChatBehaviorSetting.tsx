@@ -66,6 +66,7 @@ export function ChatBehaviorSetting({
     entries.markNewMessages,
     entries.linkPreviews,
     entries.composerSpellcheck,
+    entries.composerMarkdown,
     entries.composerDetails,
     entries.promptSuggestions,
     entries.shellEnvironment
