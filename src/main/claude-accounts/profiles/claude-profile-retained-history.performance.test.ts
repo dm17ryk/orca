@@ -40,38 +40,42 @@ function fixture() {
   return { root, folder, home }
 }
 
-it.each([100, 1000])('stops filesystem work at the last consumer (%i files)', async (size) => {
-  const { root, folder, home } = fixture()
-  const todos = join(home, 'todos')
-  mkdirSync(todos)
-  for (let index = 0; index < size; index += 1) {
-    writeFileSync(join(todos, `file-${index}`), 'x')
-  }
-  const reader = createSharedCancellableReader<number>(0)
-  const read = (signal: AbortSignal) => measureRetainedClaudeHistory(folder, root, signal)
-  let visits = 0
-  observation.stat = (path) => {
-    if (path.startsWith(join(todos, 'file-'))) {
-      visits += 1
-      if (visits === 1) {
-        reader.release('first')
+// This counter observes the JavaScript walker. Windows owns its walk in the native child.
+it.skipIf(process.platform === 'win32').each([100, 1000])(
+  'stops filesystem work at the last consumer (%i files)',
+  async (size) => {
+    const { root, folder, home } = fixture()
+    const todos = join(home, 'todos')
+    mkdirSync(todos)
+    for (let index = 0; index < size; index += 1) {
+      writeFileSync(join(todos, `file-${index}`), 'x')
+    }
+    const reader = createSharedCancellableReader<number>(0)
+    const read = (signal: AbortSignal) => measureRetainedClaudeHistory(folder, root, signal)
+    let visits = 0
+    observation.stat = (path) => {
+      if (path.startsWith(join(todos, 'file-'))) {
+        visits += 1
+        if (visits === 1) {
+          reader.release('first')
+        }
       }
     }
+    const first = reader.read(read, 'first')
+    const other = reader.read(read, 'other')
+    await expect(other).resolves.toBe(size)
+    await expect(first).resolves.toBe(size)
+    expect(visits).toBe(size)
+
+    visits = 0
+    await expect(reader.read(read, 'first')).rejects.toMatchObject({ name: 'AbortError' })
+    expect(visits).toBeGreaterThan(0)
+    expect(visits).toBeLessThanOrEqual(16)
+
+    observation.stat = () => {}
+    await expect(reader.read(read, 'reopened')).resolves.toBe(size)
   }
-  const first = reader.read(read, 'first')
-  const other = reader.read(read, 'other')
-  await expect(other).resolves.toBe(size)
-  await expect(first).resolves.toBe(size)
-  expect(visits).toBe(size)
-
-  visits = 0
-  await expect(reader.read(read, 'first')).rejects.toMatchObject({ name: 'AbortError' })
-  expect(visits).toBeGreaterThan(0)
-  expect(visits).toBeLessThanOrEqual(16)
-
-  observation.stat = () => {}
-  await expect(reader.read(read, 'reopened')).resolves.toBe(size)
-})
+)
 
 function runGuestWithFindCount(script: string, folder: string, counter: string) {
   const counted = [
