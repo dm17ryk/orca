@@ -1,5 +1,5 @@
 // The desktop's pending comments on an item: sent through the bot's host, a failure as a toast.
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { useLatestHandler } from '@/lib/use-latest-handler'
 import { botRefKey, type BotRef } from '@/lib/bot-hosts'
@@ -11,6 +11,7 @@ import {
   BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY
 } from '../../../../../shared/bot-runtime-capabilities'
 import type { BotItemEvent } from '../../../../../shared/bots/bot-items'
+import { botItemQuestionShape } from '../../../../../shared/bots/bot-item-ask'
 import {
   botItemPendingCommentText,
   createBotItemPendingCommentsHook,
@@ -35,17 +36,32 @@ export function useBotItemPendingComments(
   events: readonly BotItemEvent[]
 ): BotItemPendingComments {
   const t = useTranslate()
-  const onAnswerSubmitted = useBotItemAnswerSubmitted()
+  const answerSubmission = useBotItemAnswerSubmitted()
   const mountedRef = useRef(true)
+  const submitTokensRef = useRef(new Map<string, number | null>())
+  const latestAskId =
+    events.findLast(
+      (event) =>
+        event.kind === 'commented' &&
+        event.actor.kind !== 'owner' &&
+        botItemQuestionShape(event.data).decisions.length > 0
+    )?.id ?? null
+  const latestAskIdRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    latestAskIdRef.current = latestAskId
+  }, [latestAskId])
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
     }
   }, [])
-  const notifyAnswerSubmitted = useLatestHandler((askId: string) => {
-    if (mountedRef.current) {
-      onAnswerSubmitted?.(askId)
+  const notifyAnswerSubmitted = useLatestHandler((askId: string, token: number | null) => {
+    if (
+      mountedRef.current &&
+      (latestAskIdRef.current === null || latestAskIdRef.current === askId)
+    ) {
+      answerSubmission?.onSubmitted(askId, token)
     }
   })
   return usePendingComments(`${botRefKey(bot)}\0${uid}`, events, {
@@ -84,10 +100,15 @@ export function useBotItemPendingComments(
         botItemClearDeliveredAnswers(botItemHeldAnswersScope(bot, uid, intent.askId), intent)
       }
     },
+    starting: (entry) => {
+      submitTokensRef.current.set(entry.event.id, answerSubmission?.captureToken() ?? null)
+    },
     posted: (entry) => {
+      const token = submitTokensRef.current.get(entry.event.id) ?? null
+      submitTokensRef.current.delete(entry.event.id)
       const askId = entry.intent?.askId ?? entry.origin
       if (askId) {
-        notifyAnswerSubmitted(askId)
+        notifyAnswerSubmitted(askId, token)
       }
     },
     requestIds: botHostTakes(bot, BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY),

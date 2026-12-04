@@ -139,6 +139,8 @@ export type BotItemPendingCommentDelivery = {
   skipped?: boolean
   /** The comment is, or may be, on the host: it took it, or one that may have arrived was discarded. */
   delivered?: (entry: BotItemPendingComment) => void
+  /** Called synchronously when a send or retry begins delivering this entry. */
+  starting?: (entry: BotItemPendingComment) => void
   /** The host accepted this post (not called on failure, read reconciliation, or discard). */
   posted?: (entry: BotItemPendingComment) => void
 }
@@ -214,6 +216,7 @@ function deliver(
   delivery: BotItemPendingCommentDelivery
 ): void {
   const { id } = entry.event
+  delivery.starting?.(entry)
   const queued = (queues.get(key) ?? Promise.resolve())
     .then(() => delivery.post(entry))
     .then(

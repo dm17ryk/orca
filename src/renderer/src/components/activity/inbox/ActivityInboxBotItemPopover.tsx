@@ -1,13 +1,14 @@
 // Anchored side popover for answering a bot's item directly from the Activity inbox without switching
 // workspaces. Reuses BotItemView so quick replies, multi-step asks, comments, attachments, status and
 // snooze behave identically to the bot's Home panel.
-import React, { useEffect, useId, useRef } from 'react'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { ExternalLink, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useTranslate } from '@/i18n/use-translate'
 import { useBotHostOffline } from '@/lib/bot-host-views'
 import { getShortcutPlatform } from '@/lib/keyboard/shortcut-platform'
+import { useLatestHandler } from '@/lib/use-latest-handler'
 import { BotAvatar } from '@/components/bots/BotAvatar'
 import { BotItemView } from '@/components/bots/items/BotItemView'
 import type { BotItemCommentBoxHandle } from '@/components/bots/items/use-bot-item-comment-box-handle'
@@ -16,7 +17,10 @@ import {
   typeIntoBotItemComment
 } from '@/components/bots/items/bot-item-comment-typing'
 import { registerDictationInputOwner } from '@/components/dictation/dictation-insertion-target'
-import { BotItemAnswerSubmittedContext } from '@/components/bots/items/bot-item-answer-submitted-context'
+import {
+  BotItemAnswerSubmittedContext,
+  type BotItemAnswerSubmissionOwner
+} from '@/components/bots/items/bot-item-answer-submitted-context'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../shared/bots/bot-items'
 
@@ -53,6 +57,7 @@ export function ActivityInboxBotItemPopover({
     <ActivityInboxBotItemPopoverFrame
       bot={bot}
       itemTitle={item.title}
+      currentAskId={item.waitingAsk ?? item.question?.eventId ?? null}
       open={open}
       canOpenInBot={canOpenInBot}
       onOpenChange={onOpenChange}
@@ -77,6 +82,7 @@ export function ActivityInboxBotItemPopover({
 export function ActivityInboxBotItemPopoverFrame({
   bot,
   itemTitle,
+  currentAskId = null,
   open,
   canOpenInBot = true,
   onOpenChange,
@@ -87,6 +93,7 @@ export function ActivityInboxBotItemPopoverFrame({
 }: {
   bot: Bot
   itemTitle: string
+  currentAskId?: string | null
   open: boolean
   canOpenInBot?: boolean
   onOpenChange: (open: boolean) => void
@@ -101,24 +108,69 @@ export function ActivityInboxBotItemPopoverFrame({
   const commentRef = useRef<BotItemCommentBoxHandle | null>(null)
   // Radix fires onCloseAutoFocus in a setTimeout after unmount, so record inside-dismissal intent before closing.
   const dismissedFromInsideRef = useRef(false)
+  // Each open instance gets a unique token so late responses from an exiting or previous open never close or move focus.
+  const nextOpenTokenRef = useRef(0)
+  const activeOpenTokenRef = useRef<number | null>(null)
+  const currentAskIdRef = useRef<string | null>(null)
+
+  useLayoutEffect(() => {
+    currentAskIdRef.current = currentAskId
+  }, [currentAskId])
+
+  useLayoutEffect(() => {
+    if (!open) {
+      activeOpenTokenRef.current = null
+      return
+    }
+    dismissedFromInsideRef.current = false
+    const token = ++nextOpenTokenRef.current
+    activeOpenTokenRef.current = token
+    return () => {
+      if (activeOpenTokenRef.current === token) {
+        activeOpenTokenRef.current = null
+      }
+    }
+  }, [open])
 
   const closeFromInside = (): void => {
+    activeOpenTokenRef.current = null
     dismissedFromInsideRef.current = true
     onOpenChange(false)
   }
 
-  const handleAnswerSubmitted = (askId: string): void => {
+  const captureToken = useCallback(() => activeOpenTokenRef.current, [])
+
+  const handleAnswerSubmitted = useLatestHandler((askId: string, token: number | null): void => {
+    if (token === null || activeOpenTokenRef.current !== token) {
+      return
+    }
+    if (currentAskIdRef.current !== null && currentAskIdRef.current !== askId) {
+      return
+    }
     onAnswered?.(askId)
     closeFromInside()
+  })
+
+  const answerSubmission = useMemo<BotItemAnswerSubmissionOwner>(
+    () => ({ captureToken, onSubmitted: handleAnswerSubmitted }),
+    [captureToken, handleAnswerSubmitted]
+  )
+
+  const handleOpenChange = (nextOpen: boolean): void => {
+    if (!nextOpen) {
+      activeOpenTokenRef.current = null
+    }
+    onOpenChange(nextOpen)
   }
 
   const openInBot = (): void => {
+    activeOpenTokenRef.current = null
     dismissedFromInsideRef.current = false
     onOpenInBot()
   }
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverAnchor asChild>{renderAnchor(contentId, anchorRef)}</PopoverAnchor>
       <PopoverContent
         id={contentId}
@@ -176,7 +228,7 @@ export function ActivityInboxBotItemPopoverFrame({
           commentRef={commentRef}
           canOpenInBot={canOpenInBot}
           onClose={closeFromInside}
-          onAnswerSubmitted={handleAnswerSubmitted}
+          answerSubmission={answerSubmission}
           onOpenInBot={openInBot}
         >
           {children}
@@ -192,7 +244,7 @@ function ActivityInboxBotItemPopoverPane({
   commentRef,
   canOpenInBot,
   onClose,
-  onAnswerSubmitted,
+  answerSubmission,
   onOpenInBot,
   children
 }: {
@@ -201,7 +253,7 @@ function ActivityInboxBotItemPopoverPane({
   commentRef: React.RefObject<BotItemCommentBoxHandle | null>
   canOpenInBot: boolean
   onClose: () => void
-  onAnswerSubmitted: (askId: string) => void
+  answerSubmission: BotItemAnswerSubmissionOwner
   onOpenInBot: () => void
   children: (commentRef: React.RefObject<BotItemCommentBoxHandle | null>) => React.ReactNode
 }): React.JSX.Element {
@@ -257,7 +309,7 @@ function ActivityInboxBotItemPopoverPane({
         </Button>
       </div>
       <fieldset disabled={offline} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <BotItemAnswerSubmittedContext value={onAnswerSubmitted}>
+        <BotItemAnswerSubmittedContext value={answerSubmission}>
           {children(commentRef)}
         </BotItemAnswerSubmittedContext>
       </fieldset>
