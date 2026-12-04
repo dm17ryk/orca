@@ -9,11 +9,14 @@ export type NativeChatCompactionRowState = 'running' | 'compacted' | 'failed'
 export function NativeChatCompactionRow({
   label,
   sizes,
+  detail,
   state = 'compacted'
 }: {
   label: string
   /** The context sizes the provider reported, such as "152k → 9.8k tokens". */
   sizes?: string
+  /** A failure's whole provider detail, which the sentence may cut. */
+  detail?: string
   state?: NativeChatCompactionRowState
 }): React.JSX.Element {
   const failed = state === 'failed'
@@ -23,6 +26,7 @@ export function NativeChatCompactionRow({
     <div
       role="separator"
       aria-label={sizes ? `${label} · ${sizes}` : label}
+      title={detail}
       className={cn(
         'flex items-center justify-center gap-2.5 py-1 text-xs',
         failed ? 'text-destructive' : 'text-chat-foreground-faint'

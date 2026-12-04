@@ -1,6 +1,7 @@
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { NativeChatCompactionRow } from './NativeChatCompactionRow'
 import { sayAgentSessionFailureTranslated } from './agent-session-failure-words-text'
+import { agentSessionFailureDetailText } from '../../../../../../shared/agent-session/failures/agent-session-failure-quoted-detail'
 import { agentSessionFailureSentence } from '../../../../../../shared/agent-session/failures/agent-session-failure-words'
 import {
   NATIVE_CHAT_NOTICE_COPY,
@@ -51,6 +52,7 @@ export function NativeChatCompactionNotice({
   return look.failure ? (
     <NativeChatCompactionRow
       state="failed"
+      detail={agentSessionFailureDetailText(look.failure)}
       label={agentSessionFailureSentence(
         look.failure,
         'row',
