@@ -35,6 +35,8 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { hostAntigravityChatCanSwitchAccount } from '../../../antigravity/antigravity-chat-can-switch-account'
 import type { StructuredAgentSessionStatusSink } from '../../../native-chat/agent-session-wire/observations/structured-agent-session-status-ownership'
+import { setDefaultAccountMoveWakes } from '../../../native-chat/agent-session-wire/delivery/structured-agent-session-account-wakes'
+import { accountMoveReleases } from '../environment/account-move-releases'
 
 type StructuredHostDeps = Exclude<
   Parameters<typeof installStructuredAgentSessionHost>[0],
@@ -135,6 +137,15 @@ export async function ensureRuntimeStructuredAgentSessionHost(
   // Built only when this call installs: deps run install-time work such as each bot's tool-secret sweep.
   await installStructuredAgentSessionHost(() => {
     installs = true
+    setDefaultAccountMoveWakes(
+      accountMoveReleases(() => {
+        try {
+          return context.requireStore()
+        } catch {
+          return null
+        }
+      })
+    )
     const logger = createStructuredAgentSessionLogger()
     const nameChat = createStructuredChatNamingHandler(
       structuredChatNamingDeps(

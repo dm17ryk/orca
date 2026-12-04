@@ -5,10 +5,12 @@ import type {
   StructuredAgentSessionDeliveryLoopDeps
 } from './structured-agent-session-delivery-loop-deps'
 import type { StructuredAgentSessionProviderChild } from '../host/structured-agent-session-host-types'
-import type {
-  StructuredAgentSessionAdmitHostInput,
-  StructuredAgentSessionInputAdmission
+import {
+  StructuredAgentSessionInputNotAdmitted,
+  type StructuredAgentSessionAdmitHostInput,
+  type StructuredAgentSessionInputAdmission
 } from './structured-agent-session-input-admission'
+import { accountAdmissionFor } from './structured-agent-session-account-admission'
 
 export function createFreshInputAdmission(
   deps: StructuredAgentSessionDeliveryLoopDeps,
@@ -16,7 +18,8 @@ export function createFreshInputAdmission(
   next: AgentJournalSubmission,
   getBinding: () => StructuredAgentSessionProviderChild,
   validate: (signal?: AbortSignal) => Promise<void>,
-  toolsRefresh: () => Promise<LaunchToolsRefresh>
+  toolsRefresh: () => Promise<LaunchToolsRefresh>,
+  onAdmitted?: () => void
 ): StructuredAgentSessionAdmitHostInput {
   return async (enqueue, signal, prepare, kind = 'fresh') => {
     let admission: StructuredAgentSessionInputAdmission | undefined
@@ -40,7 +43,26 @@ export function createFreshInputAdmission(
       }
       const retained = await deps.retainedWork?.(sessionId, next.clientMessageId)
       await validate(signal)
+      const account = await accountAdmissionFor(deps.sessions)?.checkBeforeEnqueue(
+        sessionId,
+        getBinding(),
+        next
+      )
+      if (account === 'acquire') {
+        return { kind: 'acquire' as const, reason: 'account' as const }
+      }
+      if (account === 'hold') {
+        throw new StructuredAgentSessionInputNotAdmitted(undefined, 'account', true)
+      }
+      signal?.throwIfAborted()
+      const currentChild = deps.sessions.get(sessionId)?.child
+      if (currentChild !== getBinding() || currentChild.close) {
+        await validate(signal)
+      }
       admission = enqueue(mode ?? 'own', retained === true, body)
+      if (admission.kind === 'sent') {
+        onAdmitted?.()
+      }
       return admission
     })
     try {
