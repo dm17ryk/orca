@@ -38,6 +38,15 @@ function shouldIgnoreOutsideInteraction(target: EventTarget | null): boolean {
 // onCloseAutoFocus never pulls focus back after another popover has taken ownership.
 let latestOpenPopoverInstance = 0
 
+function claimOpenPopoverInstance(): number {
+  latestOpenPopoverInstance += 1
+  return latestOpenPopoverInstance
+}
+
+function isLatestOpenPopoverInstance(token: number): boolean {
+  return token === latestOpenPopoverInstance
+}
+
 export function ActivityInboxBotItemPopover({
   bot,
   item,
@@ -119,7 +128,7 @@ export function ActivityInboxBotItemPopoverFrame({
       return
     }
     closingTokenRef.current = null
-    const token = ++latestOpenPopoverInstance
+    const token = claimOpenPopoverInstance()
     activeOpenTokenRef.current = token
     lastOwnTokenRef.current = token
     return () => {
@@ -189,12 +198,12 @@ export function ActivityInboxBotItemPopoverFrame({
           if (
             activeOpenTokenRef.current !== null ||
             (lastOwnTokenRef.current !== null &&
-              lastOwnTokenRef.current !== latestOpenPopoverInstance)
+              !isLatestOpenPopoverInstance(lastOwnTokenRef.current))
           ) {
             event.preventDefault()
             return
           }
-          if (closingToken === null || closingToken !== latestOpenPopoverInstance) {
+          if (closingToken === null || !isLatestOpenPopoverInstance(closingToken)) {
             return
           }
           event.preventDefault()
