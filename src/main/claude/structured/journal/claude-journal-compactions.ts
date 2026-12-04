@@ -1,4 +1,7 @@
 import { isRootClaudeFrame } from '../turns/claude-turn-opening'
+import type { ClaudeOpenTurn } from '../turns/claude-open-turn'
+import { claudeResultOutcome } from '../turns/claude-result-outcome'
+import type { AgentJournalItemBody } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { ClaudeMessageJournalContext } from './claude-message-journaling'
 import { claudeRecord, claudeText } from './claude-structured-item-translation'
 import {
@@ -41,7 +44,7 @@ export function journalClaudeCompaction(
   observedAt: number
 ): boolean {
   if (message.type === 'system' && message.compact_result === 'failed') {
-    journalClaudeAutoCompactionFailure({ sink, turn }, message, observedAt)
+    holdClaudeAutoCompactionFailure(turn, message)
     return false
   }
   if (message.type !== 'system' || message.subtype !== 'compact_boundary') {
@@ -64,30 +67,54 @@ export function journalClaudeCompaction(
   return true
 }
 
-/** Claude reports an automatic compaction that failed on a status frame, then carries on; a Stop's cut is no failure. */
-function journalClaudeAutoCompactionFailure(
-  { sink, turn }: Pick<ClaudeMessageJournalContext, 'sink' | 'turn'>,
-  message: Record<string, unknown>,
-  observedAt: number
+type HeldCompactionFailure = {
+  turnId: string | null
+  identity: AgentJournalItemIdentity
+  body: AgentJournalItemBody
+}
+
+/** Per turn writer: the automatic compaction failure its turn's ending decides on. */
+const heldFailures = new WeakMap<ClaudeOpenTurn, HeldCompactionFailure>()
+
+/** Claude reports a failed automatic compaction on a status frame and carries on. A Stop's
+ *  abort reports the same way, so the turn's ending decides whether it was a failure. */
+function holdClaudeAutoCompactionFailure(
+  turn: ClaudeOpenTurn,
+  message: Record<string, unknown>
 ): void {
   const sessionId = claudeText(message.session_id)
   const uuid = claudeText(message.uuid)
-  if (turn.command || turn.stopRequested || !isRootClaudeFrame(message) || !sessionId || !uuid) {
+  if (turn.command || !isRootClaudeFrame(message) || !sessionId || !uuid) {
     return
   }
   const words = claudeText(message.compact_error)
   const detail = words === null ? undefined : providerDiagnostic(words, 'person')
-  sink.appendItem(
-    { provider: 'claude', sessionId, uuid },
-    {
+  heldFailures.set(turn, {
+    turnId: turn.id,
+    identity: { provider: 'claude', sessionId, uuid },
+    body: {
       kind: 'status',
       ...agentSessionFailureWords(agentSessionFailureFact('compactionFailed', { detail }), {
         surface: 'row',
         agentName: TUI_AGENT_DISPLAY_NAMES.claude
       }),
       tone: 'error'
-    },
-    { turnScope: turn.turnScope, observedAt }
-  )
-  sink.publish()
+    }
+  })
+}
+
+/** At a root result: the turn's held compaction failure, unless the turn was cut short. */
+export function writeClaudeAutoCompactionFailure(
+  sink: ClaudeMessageJournalContext['sink'],
+  turn: ClaudeOpenTurn,
+  message: Record<string, unknown>
+): void {
+  const held = heldFailures.get(turn)
+  if (!held || held.turnId !== turn.id) {
+    return
+  }
+  heldFailures.delete(turn)
+  if (claudeResultOutcome(message) !== 'cancellation') {
+    sink.appendItem(held.identity, held.body, { turnScope: turn.turnScope })
+  }
 }

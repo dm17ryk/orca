@@ -58,7 +58,7 @@ export type ClaudeJournalTranslator = {
   readonly commandTurnId: string | null
   beginCommand: (start: ClaudeCommandStart) => void
   forgetCommand: (turnId: string) => void
-  interruptRequested: (turnId: string) => void
+  commandInterruptRequested: (turnId: string) => void
   readonly turnCycle: Pick<
     ClaudeOpenTurn,
     'openedInLiveProviderCycle' | 'ownsLiveProviderCycle' | 'confirmProviderCycle' | 'identity'

@@ -244,7 +244,7 @@ export function createClaudeJournalTranslator(
     },
     beginCommand: (start) => turn.beginCommand(claudeCommandCurrentTurn(start)),
     forgetCommand: (turnId) => turn.forgetCommand(turnId),
-    interruptRequested: (turnId) => turn.interruptRequested(turnId),
+    commandInterruptRequested: (turnId) => turn.commandInterruptRequested(turnId),
     turnCycle: turn,
     get openTurnHasInputWork() {
       return turn.isOpen && turn.inputChoiceWorkObserved

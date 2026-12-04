@@ -22,6 +22,8 @@ import type { PiRpcSession } from './rpc-session'
 /** Pi compacting its context: what the chat shows, and the wait a send needs meanwhile. */
 export class PiRpcCompaction {
   private current?: PromiseWithResolvers<void>
+  /** A /compact Orca sent is running: its failure is the request's rejection, not this end event. */
+  requested = false
   constructor(private readonly context: PiRpcContextUsage) {}
 
   get running(): boolean {
@@ -40,7 +42,9 @@ export class PiRpcCompaction {
   end(frame: Record<string, unknown>): ProviderTimelineEvent[] {
     this.release()
     this.context.compacted(frame.result)
-    return [{ type: 'activity', text: null }, ...piCompactionRow(frame)]
+    const requested = this.requested
+    this.requested = false
+    return [{ type: 'activity', text: null }, ...piCompactionRow(frame, requested)]
   }
 
   /** Pi refuses prompts during a requested compaction; like Pi's own TUI, sends wait for any. */
@@ -57,7 +61,10 @@ export class PiRpcCompaction {
   }
 }
 
-function piCompactionRow(frame: Record<string, unknown>): ProviderTimelineEvent[] {
+function piCompactionRow(
+  frame: Record<string, unknown>,
+  requested: boolean
+): ProviderTimelineEvent[] {
   const result = asRecord(frame.result)
   const item = `compaction:${randomUUID()}`
   if (result) {
@@ -70,12 +77,7 @@ function piCompactionRow(frame: Record<string, unknown>): ProviderTimelineEvent[
       }
     ]
   }
-  // A /compact's failure is its request's rejection, written by the command turn.
-  if (
-    frame.type !== 'auto_compaction_end' ||
-    frame.aborted === true ||
-    typeof frame.errorMessage !== 'string'
-  ) {
+  if (requested || frame.aborted === true || typeof frame.errorMessage !== 'string') {
     return []
   }
   const failure = agentSessionFailureFact('compactionFailed', {
@@ -99,6 +101,7 @@ export async function compactPiRpcSession(
   command: StructuredAgentSessionCommandRun
 ): Promise<AgentSessionCommandAdmission> {
   session.turns.beginCommand(command)
+  session.turns.compaction.requested = true
   try {
     await session.connection.request(
       'compact',
@@ -132,5 +135,7 @@ export async function compactPiRpcSession(
         { agentName: 'Pi', surface: 'rejection' }
       )
     }
+  } finally {
+    session.turns.compaction.requested = false
   }
 }

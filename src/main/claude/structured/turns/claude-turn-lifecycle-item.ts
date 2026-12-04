@@ -16,8 +16,6 @@ export type ClaudeCurrentTurn = {
   /** Anchor to the user echo, an unechoed started submission, or the provider-resumed lifecycle row. */
   userItemId: string
   command?: ClaudeCommandTurn
-  /** The person's Stop reached this turn; Claude reports a compaction it cut as failed. */
-  interruptRequested?: boolean
 }
 
 export function claudeCurrentTurnIdentity(turn: ClaudeCurrentTurn): AgentJournalItemIdentity {

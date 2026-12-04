@@ -247,7 +247,8 @@ export function claudeRestoredItemBody(
   }
   // The live boundary can carry sizes the saved transcript omits.
   if (isAgentSessionCompactionRow(existing) && existing.compaction) {
-    return existing
+    const saved = isAgentSessionCompactionRow(body) ? body.compaction : undefined
+    return { ...existing, compaction: { ...saved, ...existing.compaction } }
   }
   return body
 }

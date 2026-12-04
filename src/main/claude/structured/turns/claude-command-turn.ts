@@ -29,6 +29,7 @@ export type ClaudeCommandTurn = {
   resultIdentity: AgentJournalItemIdentity
   sentUuid: string
   compacted: AgentJournalItemIdentity | null
+  interruptRequested: boolean
   /** The boundary's row, with the sizes Claude reported. */
   compactedRow: AgentJournalItemBody | null
   failed: { detail?: ProviderDiagnostic } | null
@@ -56,6 +57,7 @@ export function claudeCommandCurrentTurn(start: ClaudeCommandStart): ClaudeCurre
       resultIdentity: start.resultIdentity,
       sentUuid: start.sentUuid,
       compacted: null,
+      interruptRequested: false,
       compactedRow: null,
       failed: null,
       rejections: new Set(),
@@ -126,8 +128,7 @@ function claudeCommandAnswers(
 export function claudeCommandEnd(
   command: ClaudeCommandTurn,
   message: Record<string, unknown>,
-  completedAt: number,
-  interruptRequested: boolean
+  completedAt: number
 ): { end: ClaudeTurnEnd; row: AgentJournalItemBody | null } | null {
   if (!claudeCommandAnswers(command, message)) {
     return null
@@ -136,7 +137,7 @@ export function claudeCommandEnd(
   const shown = claudeResultFailure(message)
   const verdict = structuredCompactionOutcome({
     compacted: command.compacted !== null,
-    interruptRequested,
+    interruptRequested: command.interruptRequested,
     failed: command.failed ?? (shown ? {} : null)
   })
   const durationMs = message.duration_ms
