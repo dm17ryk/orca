@@ -260,7 +260,7 @@ const KnownItemBody = z.discriminatedUnion('kind', [
       })
       .optional(),
     harnessSwitch: StatusRowSchemas.AgentJournalHarnessSwitchSchema.optional(),
-    compaction: StatusRowSchemas.AgentJournalCompactionTokensSchema
+    compaction: StatusRowSchemas.AgentJournalCompactionTokensSchema.optional()
   }),
   z.object({
     kind: z.literal('turn'),
