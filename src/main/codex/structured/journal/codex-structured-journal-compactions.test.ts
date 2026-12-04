@@ -16,6 +16,7 @@ const item = { turnId: TURN, item: { type: 'contextCompaction', id: 'c1' } }
 
 function compactionBodies(reports: (readonly [number, number])[]): unknown[] {
   const bodies: unknown[] = []
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the compactions writer calls only appendItem and publish
   const sink = {
     appendItem: (_identity: unknown, body: unknown) => bodies.push(body),
     publish: () => {}

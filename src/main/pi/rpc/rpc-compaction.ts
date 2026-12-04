@@ -10,6 +10,7 @@ import type {
 } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import type { ProviderTimelineEvent } from '../../native-chat/agent-session-timeline/provider-timeline-event'
 import { randomUUID } from 'node:crypto'
+import { asRecord } from '../../ai-vault/parsing/session-record-fields'
 import {
   AGENT_SESSION_COMPACTING_ACTIVITY,
   agentSessionCompactionRow
@@ -57,10 +58,10 @@ export class PiRpcCompaction {
 }
 
 function piCompactionRow(frame: Record<string, unknown>): ProviderTimelineEvent[] {
-  const result = frame.result
+  const result = asRecord(frame.result)
   const item = `compaction:${randomUUID()}`
-  if (typeof result === 'object' && result !== null) {
-    const { tokensBefore, estimatedTokensAfter } = result as Record<string, unknown>
+  if (result) {
+    const { tokensBefore, estimatedTokensAfter } = result
     return [
       {
         type: 'item.close',

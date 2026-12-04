@@ -35,7 +35,7 @@ function compactionSizesText(
         'now {{after}} tokens',
         sizes.values
       )
-    default:
+    case undefined:
       return undefined
   }
 }
