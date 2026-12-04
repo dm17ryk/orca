@@ -45,7 +45,8 @@ vi.mock('@/lib/bot-host-views', () => ({
 }))
 
 vi.mock('@/i18n/use-translate', () => ({
-  useTranslate: () => (_key: string, fallback?: string) => fallback ?? ''
+  useTranslate: () => (_key: string, fallback?: string) => fallback ?? '',
+  useIntlLocale: () => 'en-US'
 }))
 
 vi.mock('@/components/bots/BotGroupTranscriptOwner', () => ({
