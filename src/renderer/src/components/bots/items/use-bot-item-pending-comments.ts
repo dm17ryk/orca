@@ -43,9 +43,9 @@ export function useBotItemPendingComments(
       mountedRef.current = false
     }
   }, [])
-  const notifyAnswerSubmitted = useLatestHandler(() => {
+  const notifyAnswerSubmitted = useLatestHandler((askId: string) => {
     if (mountedRef.current) {
-      onAnswerSubmitted?.()
+      onAnswerSubmitted?.(askId)
     }
   })
   return usePendingComments(`${botRefKey(bot)}\0${uid}`, events, {
@@ -85,8 +85,9 @@ export function useBotItemPendingComments(
       }
     },
     posted: (entry) => {
-      if (entry.intent || entry.origin) {
-        notifyAnswerSubmitted()
+      const askId = entry.intent?.askId ?? entry.origin
+      if (askId) {
+        notifyAnswerSubmitted(askId)
       }
     },
     requestIds: botHostTakes(bot, BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY),

@@ -379,7 +379,7 @@ describe('ActivityInboxBotItemPopover auto-close on Needs you submit', () => {
     )
 
     const rowButton = screen.getByRole('button', { name: /#418 · Approve PR #418\?/ })
-    expect(rowButton.querySelector('svg.lucide-circle-help')).not.toBeNull()
+    expect(rowButton.querySelector('svg.lucide-circle-question-mark')).not.toBeNull()
     expect(rowButton.querySelector('svg.lucide-check')).toBeNull()
 
     const approveButton = await screen.findByRole('button', { name: /Approve/ })
@@ -390,7 +390,7 @@ describe('ActivityInboxBotItemPopover auto-close on Needs you submit', () => {
     failedAttempt.reject(new Error('host unreachable'))
     const retryButton = await screen.findByRole('button', { name: 'Retry' })
     expect(rowButton.textContent).toContain('#418 · Approve PR #418?')
-    expect(rowButton.querySelector('svg.lucide-circle-help')).not.toBeNull()
+    expect(rowButton.querySelector('svg.lucide-circle-question-mark')).not.toBeNull()
     expect(rowButton.querySelector('svg.lucide-check')).toBeNull()
     expect(onPopoverOpenChange).not.toHaveBeenCalled()
 
@@ -405,6 +405,6 @@ describe('ActivityInboxBotItemPopover auto-close on Needs you submit', () => {
     await waitFor(() => expect(rowButton.textContent).toContain('#418 · Answered'))
     expect(rowButton.textContent).not.toContain('Approve PR #418?')
     expect(rowButton.querySelector('svg.lucide-check')).not.toBeNull()
-    expect(rowButton.querySelector('svg.lucide-circle-help')).toBeNull()
+    expect(rowButton.querySelector('svg.lucide-circle-question-mark')).toBeNull()
   })
 })

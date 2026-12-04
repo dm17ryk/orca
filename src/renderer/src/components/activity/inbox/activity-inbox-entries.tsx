@@ -229,7 +229,7 @@ function ItemEntryRow({
   const ask = item.question?.gist ?? item.waitingAsk
   const currentAskKey = item.waitingAsk ?? item.question?.eventId ?? item.lastEventId
   const [answeredAskKey, setAnsweredAskKey] = useState<string | null>(null)
-  const answered = answeredAskKey === currentAskKey
+  const answered = answeredAskKey !== null && answeredAskKey === currentAskKey
   const canOpenInBot = !(entry.gone && !botItemLastRead(bot, item.uid))
   const controls = useActivityInboxRowControls(entry)
   const openFullInBot = (): void => {
@@ -247,7 +247,7 @@ function ItemEntryRow({
       canOpenInBot={canOpenInBot}
       onOpenChange={(nextOpen) => onPopoverOpenChange?.(entry.key, nextOpen)}
       onOpenInBot={openFullInBot}
-      onAnswered={() => setAnsweredAskKey(currentAskKey)}
+      onAnswered={setAnsweredAskKey}
       renderAnchor={(controlsId, anchorRef) => (
         <ActivityInboxRow
           ref={anchorRef}
