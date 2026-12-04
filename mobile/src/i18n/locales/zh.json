@@ -522,7 +522,8 @@
       "signedInSendAgain": "已登录，请重新发送",
       "compactionTokens": "{{before}} → {{after}} 个 token",
       "compactionTokensBefore": "原 {{before}} 个 token",
-      "compactionTokensAfter": "现 {{after}} 个 token"
+      "compactionTokensAfter": "现 {{after}} 个 token",
+      "compactionIdle": "空闲时已压缩上下文"
     },
     "ciResultLine": {
       "failingLead": "CI 失败:",

@@ -60,7 +60,11 @@ export function NativeChatCompactionNotice({
     />
   ) : (
     <NativeChatCompactionRow
-      label={t('components.native-chat.notices.compaction', NATIVE_CHAT_NOTICE_COPY.compaction)}
+      label={
+        look.idle
+          ? t('components.native-chat.notices.compactionIdle', 'Context compacted while idle')
+          : t('components.native-chat.notices.compaction', NATIVE_CHAT_NOTICE_COPY.compaction)
+      }
       sizes={compactionSizesText(look, t)}
     />
   )

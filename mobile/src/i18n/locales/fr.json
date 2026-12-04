@@ -529,7 +529,8 @@
       "signedInSendAgain": "Connecté. Renvoyez votre message.",
       "compactionTokens": "{{before}} → {{after}} jetons",
       "compactionTokensBefore": "depuis {{before}} jetons",
-      "compactionTokensAfter": "maintenant {{after}} jetons"
+      "compactionTokensAfter": "maintenant {{after}} jetons",
+      "compactionIdle": "Contexte compacté pendant l’inactivité"
     },
     "ciResultLine": {
       "failingLead": "CI en échec sur",

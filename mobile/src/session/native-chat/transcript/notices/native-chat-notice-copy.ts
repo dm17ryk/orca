@@ -17,7 +17,9 @@ export function nativeChatCompactionLabel(
   tokens: AgentSessionCompactionTokens,
   t: Translate
 ): string {
-  const label = t('chat.notice.compaction', 'Context compacted')
+  const label = tokens.idle
+    ? t('chat.notice.compactionIdle', 'Context compacted while idle')
+    : t('chat.notice.compaction', 'Context compacted')
   const sizes = nativeChatCompactionSizes(tokens)
   if (!sizes) {
     return label

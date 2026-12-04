@@ -22198,7 +22198,8 @@
         "orcaStopRebootUnnamed": "Удалённый сервер перезагрузился во время этого ответа.",
         "compactionTokens": "{{before}} → {{after}} токенов",
         "compactionTokensBefore": "было {{before}} токенов",
-        "compactionTokensAfter": "сейчас {{after}} токенов"
+        "compactionTokensAfter": "сейчас {{after}} токенов",
+        "compactionIdle": "Контекст сжат в простое"
       },
       "composer": {
         "planMode": "Планирование",

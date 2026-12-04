@@ -21566,7 +21566,8 @@
         "orcaStopRebootUnnamed": "Der entfernte Server wurde während dieser Antwort neu gestartet.",
         "compactionTokens": "{{before}} → {{after}} Tokens",
         "compactionTokensBefore": "von {{before}} Tokens",
-        "compactionTokensAfter": "jetzt {{after}} Tokens"
+        "compactionTokensAfter": "jetzt {{after}} Tokens",
+        "compactionIdle": "Kontext im Leerlauf komprimiert"
       },
       "composer": {
         "send": "Senden",

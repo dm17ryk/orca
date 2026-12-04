@@ -104,7 +104,8 @@ export function structuredAgentSessionStatusBlock(
       ? {
           compaction: {
             ...(body.compaction.tokensBefore ? { tokensBefore: body.compaction.tokensBefore } : {}),
-            ...(body.compaction.tokensAfter ? { tokensAfter: body.compaction.tokensAfter } : {})
+            ...(body.compaction.tokensAfter ? { tokensAfter: body.compaction.tokensAfter } : {}),
+            ...(body.compaction.idle ? { idle: true as const } : {})
           }
         }
       : {}),

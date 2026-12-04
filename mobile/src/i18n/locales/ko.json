@@ -848,7 +848,8 @@
       "signedInSendAgain": "로그인했습니다. 다시 보내세요.",
       "compactionTokens": "{{before}} → {{after}} 토큰",
       "compactionTokensBefore": "{{before}} 토큰에서",
-      "compactionTokensAfter": "현재 {{after}} 토큰"
+      "compactionTokensAfter": "현재 {{after}} 토큰",
+      "compactionIdle": "유휴 중 컨텍스트 압축됨"
     },
     "ciResultLine": {
       "failingLead": "CI 실패:",

@@ -21809,7 +21809,8 @@
         "orcaStopRebootUnnamed": "Le serveur distant a redémarré pendant cette réponse.",
         "compactionTokens": "{{before}} → {{after}} jetons",
         "compactionTokensBefore": "depuis {{before}} jetons",
-        "compactionTokensAfter": "maintenant {{after}} jetons"
+        "compactionTokensAfter": "maintenant {{after}} jetons",
+        "compactionIdle": "Contexte compacté pendant l’inactivité"
       },
       "providerFrame": {
         "byteCount_one": "{{count}} octet",

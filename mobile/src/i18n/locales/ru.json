@@ -536,7 +536,8 @@
       "signedInSendAgain": "Вход выполнен. Отправьте снова.",
       "compactionTokens": "{{before}} → {{after}} токенов",
       "compactionTokensBefore": "было {{before}} токенов",
-      "compactionTokensAfter": "сейчас {{after}} токенов"
+      "compactionTokensAfter": "сейчас {{after}} токенов",
+      "compactionIdle": "Контекст сжат в простое"
     },
     "ciResultLine": {
       "failingLead": "CI с ошибками в",

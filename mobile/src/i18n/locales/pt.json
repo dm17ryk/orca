@@ -529,7 +529,8 @@
       "signedInSendAgain": "Login feito. Envie novamente.",
       "compactionTokens": "{{before}} → {{after}} tokens",
       "compactionTokensBefore": "de {{before}} tokens",
-      "compactionTokensAfter": "agora {{after}} tokens"
+      "compactionTokensAfter": "agora {{after}} tokens",
+      "compactionIdle": "Contexto compactado enquanto ocioso"
     },
     "ciResultLine": {
       "failingLead": "CI falhando em",

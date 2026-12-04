@@ -22413,7 +22413,8 @@
         "forkedFromUnknown": "Ramificado de outro chat",
         "compactionTokens": "{{before}} → {{after}} tokens",
         "compactionTokensBefore": "de {{before}} tokens",
-        "compactionTokensAfter": "agora {{after}} tokens"
+        "compactionTokensAfter": "agora {{after}} tokens",
+        "compactionIdle": "Contexto compactado enquanto ocioso"
       },
       "composer": {
         "planMode": "Planejar",

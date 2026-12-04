@@ -21310,7 +21310,8 @@
         "orcaStopRebootUnnamed": "遠端伺服器在此回覆進行期間重新啟動了。",
         "compactionTokens": "{{before}} → {{after}} 個 token",
         "compactionTokensBefore": "原 {{before}} 個 token",
-        "compactionTokensAfter": "現 {{after}} 個 token"
+        "compactionTokensAfter": "現 {{after}} 個 token",
+        "compactionIdle": "閒置時已壓縮上下文"
       },
       "composer": {
         "planMode": "規劃",

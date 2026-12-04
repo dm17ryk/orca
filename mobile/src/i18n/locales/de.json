@@ -522,7 +522,8 @@
       "signedInSendAgain": "Angemeldet. Erneut senden.",
       "compactionTokens": "{{before}} → {{after}} Tokens",
       "compactionTokensBefore": "von {{before}} Tokens",
-      "compactionTokensAfter": "jetzt {{after}} Tokens"
+      "compactionTokensAfter": "jetzt {{after}} Tokens",
+      "compactionIdle": "Kontext im Leerlauf komprimiert"
     },
     "ciResultLine": {
       "failingLead": "CI fehlgeschlagen bei",

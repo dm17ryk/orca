@@ -522,7 +522,8 @@
       "signedInSendAgain": "サインインしました。もう一度送信してください。",
       "compactionTokens": "{{before}} → {{after}} トークン",
       "compactionTokensBefore": "{{before}} トークンから",
-      "compactionTokensAfter": "現在 {{after}} トークン"
+      "compactionTokensAfter": "現在 {{after}} トークン",
+      "compactionIdle": "アイドル中にコンテキストを圧縮しました"
     },
     "ciResultLine": {
       "failingLead": "CI 失敗:",

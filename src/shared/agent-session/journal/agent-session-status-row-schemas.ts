@@ -13,6 +13,7 @@ export const AgentJournalHarnessSwitchSchema = lazyZodSchema(() =>
 export const AgentJournalCompactionTokensSchema = lazyZodSchema(() =>
   z.object({
     tokensBefore: z.number().int().positive().optional(),
-    tokensAfter: z.number().int().positive().optional()
+    tokensAfter: z.number().int().positive().optional(),
+    idle: z.literal(true).optional()
   })
 )

@@ -11,7 +11,12 @@ export const AGENT_SESSION_COMPACTION_SKIPPED_PRESENTATION = 'compaction-skipped
 export const AGENT_SESSION_COMPACTING_ACTIVITY = 'Compacting the conversation'
 
 /** Context sizes a provider reported around one compaction; either may be missing. */
-export type AgentSessionCompactionTokens = { tokensBefore?: number; tokensAfter?: number }
+export type AgentSessionCompactionTokens = {
+  tokensBefore?: number
+  tokensAfter?: number
+  /** Orca compacted the chat while it sat idle, not the person or the agent. */
+  idle?: true
+}
 
 function tokenCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 1

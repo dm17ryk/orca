@@ -20995,7 +20995,8 @@
         "orcaStopRebootUnnamed": "远程服务器在此回复进行期间重新启动了。",
         "compactionTokens": "{{before}} → {{after}} 个 token",
         "compactionTokensBefore": "原 {{before}} 个 token",
-        "compactionTokensAfter": "现 {{after}} 个 token"
+        "compactionTokensAfter": "现 {{after}} 个 token",
+        "compactionIdle": "空闲时已压缩上下文"
       },
       "providerFrame": {
         "byteCount_other": "{{count}} 字节"

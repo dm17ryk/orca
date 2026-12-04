@@ -522,7 +522,8 @@
       "signedInSendAgain": "Oturum açıldı. Yeniden gönderin.",
       "compactionTokens": "{{before}} → {{after}} token",
       "compactionTokensBefore": "{{before}} tokendan",
-      "compactionTokensAfter": "şimdi {{after}} token"
+      "compactionTokensAfter": "şimdi {{after}} token",
+      "compactionIdle": "Bağlam boştayken sıkıştırıldı"
     },
     "ciResultLine": {
       "failingLead": "CI başarısız:",

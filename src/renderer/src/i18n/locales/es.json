@@ -21646,7 +21646,8 @@
         "orcaStopRebootUnnamed": "El servidor remoto se reinició mientras esta respuesta estaba en curso.",
         "compactionTokens": "{{before}} → {{after}} tokens",
         "compactionTokensBefore": "desde {{before}} tokens",
-        "compactionTokensAfter": "ahora {{after}} tokens"
+        "compactionTokensAfter": "ahora {{after}} tokens",
+        "compactionIdle": "Contexto compactado en inactividad"
       },
       "providerFrame": {
         "byteCount_one": "{{count}} byte",

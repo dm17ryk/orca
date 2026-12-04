@@ -3770,7 +3770,8 @@
       "googleVerificationHelp": "Google verification help",
       "compactionTokens": "{{before}} → {{after}} tokens",
       "compactionTokensBefore": "from {{before}} tokens",
-      "compactionTokensAfter": "now {{after}} tokens"
+      "compactionTokensAfter": "now {{after}} tokens",
+      "compactionIdle": "Context compacted while idle"
     },
     "lookAroundOff": {
       "turnedOff_one": "Look around turned off: the last {{count}} look failed. Turn it back on in Settings.",

@@ -21218,7 +21218,8 @@
         "orcaStopRebootUnnamed": "이 응답이 진행되는 동안 원격 서버가 다시 시작되었습니다.",
         "compactionTokens": "{{before}} → {{after}} 토큰",
         "compactionTokensBefore": "{{before}} 토큰에서",
-        "compactionTokensAfter": "현재 {{after}} 토큰"
+        "compactionTokensAfter": "현재 {{after}} 토큰",
+        "compactionIdle": "유휴 중 컨텍스트 압축됨"
       },
       "providerFrame": {
         "byteCount_one": "{{count}}바이트",

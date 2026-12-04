@@ -20980,7 +20980,8 @@
         "orcaStopRebootUnnamed": "この応答の処理中にリモートサーバーが再起動しました。",
         "compactionTokens": "{{before}} → {{after}} トークン",
         "compactionTokensBefore": "{{before}} トークンから",
-        "compactionTokensAfter": "現在 {{after}} トークン"
+        "compactionTokensAfter": "現在 {{after}} トークン",
+        "compactionIdle": "アイドル中にコンテキストを圧縮しました"
       },
       "providerFrame": {
         "byteCount_other": "{{count}} バイト"

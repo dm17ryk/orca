@@ -21566,7 +21566,8 @@
         "orcaStopRebootUnnamed": "Bu yanıt sürerken uzak sunucu yeniden başlatıldı.",
         "compactionTokens": "{{before}} → {{after}} token",
         "compactionTokensBefore": "{{before}} tokendan",
-        "compactionTokensAfter": "şimdi {{after}} token"
+        "compactionTokensAfter": "şimdi {{after}} token",
+        "compactionIdle": "Bağlam boştayken sıkıştırıldı"
       },
       "composer": {
         "planMode": "Planla",

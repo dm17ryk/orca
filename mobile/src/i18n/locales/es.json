@@ -529,7 +529,8 @@
       "signedInSendAgain": "Sesión iniciada. Vuelve a enviarlo.",
       "compactionTokens": "{{before}} → {{after}} tokens",
       "compactionTokensBefore": "desde {{before}} tokens",
-      "compactionTokensAfter": "ahora {{after}} tokens"
+      "compactionTokensAfter": "ahora {{after}} tokens",
+      "compactionIdle": "Contexto compactado en inactividad"
     },
     "ciResultLine": {
       "failingLead": "CI fallando en",
