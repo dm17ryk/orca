@@ -19,6 +19,9 @@ import {
 } from '../../../../../../shared/settings/host-owned-settings'
 import { useServerSettingValue, type HostSettingsReply } from '../../host-scope/use-host-setting'
 import { SettingsSwitchRow } from '../../form-controls/SettingsFormControls'
+import { SettingsTitleWithBadge } from '../../form-controls/SettingsTitleWithBadge'
+import { SearchableSetting } from '../../section-layout/SearchableSetting'
+import { SettingsGroup } from '../../section-layout/SettingsGroup'
 import type { AccountsPaneSectionModel } from '../accounts-pane-types'
 
 const readSetting = (settings: HostSettingsReply) =>
@@ -67,9 +70,11 @@ export function useAutomaticAccountSwitching({
 
 export function AutomaticAccountSwitchingSetting({
   label,
+  badge,
   switching: { enabled, save: saveSetting }
 }: {
   label: string
+  badge?: React.ReactNode
   switching: NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>
 }): React.JSX.Element {
   const t = useTranslate()
@@ -80,12 +85,19 @@ export function AutomaticAccountSwitchingSetting({
   }
   return (
     <>
-      <SettingsSwitchRow
-        label={label}
-        checked={enabled}
-        disabled={saving}
-        onChange={() => (enabled ? save(false) : setConfirmOpen(true))}
-      />
+      <div id="accounts-automatic-switch" className="scroll-mt-6">
+        <SettingsGroup>
+          <SearchableSetting title={label} forceVisible>
+            <SettingsSwitchRow
+              label={<SettingsTitleWithBadge title={label} badge={badge} />}
+              ariaLabel={label}
+              checked={enabled}
+              disabled={saving}
+              onChange={() => (enabled ? save(false) : setConfirmOpen(true))}
+            />
+          </SearchableSetting>
+        </SettingsGroup>
+      </div>
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent size="confirm" surface="security" initialFocus="cancel">
           <DialogHeader>
@@ -95,7 +107,7 @@ export function AutomaticAccountSwitchingSetting({
             <DialogDescription>
               {t(
                 'accounts.automaticSwitch.risk',
-                'When an agent runs out of usage, Orca switches to your next saved account. Providers may restrict accounts that switch automatically.'
+                "When an agent's account runs out of usage, Orca will switch to your next saved account. Providers set their own rules for using multiple accounts."
               )}
             </DialogDescription>
           </DialogHeader>

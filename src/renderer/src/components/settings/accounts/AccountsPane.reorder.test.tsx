@@ -70,7 +70,6 @@ it.each(['Claude', 'Codex', 'Antigravity'])(
     })
     const settings: GlobalSettings = {
       ...getDefaultSettings('/fixture'),
-      experimentalAccountSwitching: true,
       automaticAccountSwitching: null,
       providerAccountOrder: { claude: ['second', 'first'], codex: ['second', 'first'] }
     }
@@ -93,7 +92,7 @@ it.each(['Claude', 'Codex', 'Antigravity'])(
     rerender(pane(accepted))
     expect(grips()).toHaveLength(2)
 
-    rerender(pane({ ...accepted, experimentalAccountSwitching: false }))
+    rerender(pane({ ...accepted, automaticAccountSwitching: null }))
     expect(grips()).toHaveLength(0)
   }
 )

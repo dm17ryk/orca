@@ -34,7 +34,7 @@ function reading(accountId: string, usedPercent: number): ProviderRateLimits {
   }
 }
 
-it.each(['new evidence', 'restart', 'Stop', 'experiment off', 'setting off'] as const)(
+it.each(['new evidence', 'restart', 'Stop', 'setting off'] as const)(
   'keeps the correct outcome when a pending quota cut sees %s',
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), 'orca-auto-switch-'))
@@ -94,7 +94,7 @@ it.each(['new evidence', 'restart', 'Stop', 'experiment off', 'setting off'] as 
         acquiredAccountHome: () => home,
         now: () => now,
         usageLimitAutoContinue: {
-          isAccountSwitchingEnabled: () => settings.experimentalAccountSwitching === true,
+          isAccountSwitchingEnabled: () => true,
           isEnabled: () => false,
           isWorkspaceAsleep: () => false,
           subscribe: () => () => {},
@@ -163,23 +163,14 @@ it.each(['new evidence', 'restart', 'Stop', 'experiment off', 'setting off'] as 
 
       await host.usageLimitContinue.tick()
       expect(automaticAccountSwitchAfter(settings, 'codex')).toBe(Infinity)
-      settings = { ...settings, experimentalAccountSwitching: true }
-      await host.usageLimitContinue.tick()
-      expect(switches).toEqual([])
-      settings = {
-        ...settings,
-        experimentalAccountSwitching: false,
-        automaticAccountSwitching: { acceptedAt: NOW - 1 }
-      }
-      await host.usageLimitContinue.tick()
       expect(switches).toEqual([])
       expect(transcriptReads).toBe(0)
-      settings = { ...settings, experimentalAccountSwitching: true }
       settings = { ...settings, automaticAccountSwitching: { acceptedAt: 0 } }
       await host.usageLimitContinue.tick()
       settings = { ...settings, automaticAccountSwitching: { acceptedAt: NOW + 1 } }
       await host.usageLimitContinue.tick()
       expect(switches).toEqual([])
+      expect(transcriptReads).toBe(0)
 
       accountQueueIdle = false
       settings = { ...settings, automaticAccountSwitching: { acceptedAt: NOW - 1 } }
@@ -201,7 +192,7 @@ it.each(['new evidence', 'restart', 'Stop', 'experiment off', 'setting off'] as 
           turnItemId: cut!.turnItemId,
           resetsAt: RESET
         })
-      } else if (outcome === 'experiment off' || outcome === 'setting off') {
+      } else if (outcome === 'setting off') {
         const update = (requested: Partial<typeof settings>) => {
           const applied = { ...requested }
           const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
@@ -212,14 +203,8 @@ it.each(['new evidence', 'restart', 'Stop', 'experiment off', 'setting off'] as 
           }
           settings = { ...settings, ...applied }
         }
-        if (outcome === 'experiment off') {
-          update({ experimentalAccountSwitching: false })
-          update({ experimentalAccountSwitching: true })
-          expect(settings.automaticAccountSwitchHistory?.claude?.through).toBe(now)
-        } else {
-          update({ automaticAccountSwitching: null })
-          update({ automaticAccountSwitching: { acceptedAt: now } })
-        }
+        update({ automaticAccountSwitching: null })
+        update({ automaticAccountSwitching: { acceptedAt: now } })
       }
       observations = indexAccountUsageObservations(exhausted, [
         { accountId: 'later', rateLimits: reading('later', 30) },

@@ -44,7 +44,6 @@ async function withSharedClaudeLogin(
 ) {
   const root = await mkdtemp(join(tmpdir(), 'orca-resolver-'))
   const settings = getDefaultSettings(root)
-  settings.experimentalAccountSwitching = true
   settings.claudeManagedAccounts = ['current', 'next'].map((id) => ({
     id,
     email: `${id}@example.test`,

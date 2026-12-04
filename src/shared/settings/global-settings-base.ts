@@ -99,6 +99,5 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
   UiLanguageSettings &
   ChatDeleteSettings &
   FloatingWorkspaceRolloutSettings & {
-    experimentalAccountSwitching?: boolean
     providerAccountOrder?: ProviderAccountOrder
   }

@@ -23,10 +23,8 @@ export type AccountsPaneOrder = {
 }
 
 const EMPTY_ORDER: ProviderAccountOrder = {}
-const readAccountOrder = (settings: HostSettingsReply) => ({
-  enabled: readHostOwnedSetting(settings, 'experimentalAccountSwitching') === true,
-  order: readHostOwnedSetting(settings, 'providerAccountOrder')
-})
+const readAccountOrder = (settings: HostSettingsReply) =>
+  readHostOwnedSetting(settings, 'providerAccountOrder')
 
 export function useAccountsPaneOrder(
   environmentId: string | null,
@@ -50,13 +48,9 @@ export function useAccountsPaneOrder(
   )
   const saved = environmentId
     ? setting.state === 'ready'
-      ? setting.value.enabled
-        ? setting.value.order
-        : undefined
+      ? setting.value
       : undefined
-    : settings.experimentalAccountSwitching === true
-      ? (settings.providerAccountOrder ?? EMPTY_ORDER)
-      : undefined
+    : (settings.providerAccountOrder ?? EMPTY_ORDER)
   const [saving, startTransition] = useTransition()
   const [value, showOrder] = useOptimistic(
     saved ?? EMPTY_ORDER,

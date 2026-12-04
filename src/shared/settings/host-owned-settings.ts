@@ -31,7 +31,6 @@ export type AutomaticAccountSwitchHistory = Partial<
   >
 >
 export type AutomaticAccountSwitchSettings = {
-  experimentalAccountSwitching?: boolean
   automaticAccountSwitching?: AutomaticAccountSwitching
   automaticAccountSwitchHistory?: AutomaticAccountSwitchHistory
 }
@@ -63,9 +62,6 @@ export function automaticAccountSwitchAfter(
   settings: AutomaticAccountSwitchSettings,
   provider: AutomaticAccountSwitchProvider
 ): number {
-  if (settings.experimentalAccountSwitching !== true) {
-    return Infinity
-  }
   const acceptedAt = automaticAccountSwitchAcceptedAt(settings.automaticAccountSwitching)
   return acceptedAt === undefined
     ? Infinity
@@ -80,7 +76,6 @@ const HostOwnedSettingsSchema = z.object({
   refreshLocalBaseRefOnWorktreeCreate: z.boolean(),
   localBaseRefSuggestionDismissed: z.boolean(),
   codexShareHistoryAcrossAccounts: z.boolean(),
-  experimentalAccountSwitching: z.boolean(),
   providerAccountOrder: ProviderAccountOrderSchema,
   automaticAccountSwitching: AutomaticAccountSwitchingSchema,
   deleteChatHistoryWithWorkspace: z.boolean(),
@@ -118,7 +113,6 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   refreshLocalBaseRefOnWorktreeCreate: false,
   localBaseRefSuggestionDismissed: false,
   codexShareHistoryAcrossAccounts: true,
-  experimentalAccountSwitching: false,
   providerAccountOrder: {},
   automaticAccountSwitching: null,
   deleteChatHistoryWithWorkspace: false,
@@ -181,7 +175,6 @@ const HOST_SETTINGS_WRITABLE_WHEN_REPORTED: ReadonlySet<string> = new Set<HostOw
   'terminalUseSeparateLightTheme',
   'antigravityGoogleSignIn',
   'antigravityServerAutoUpdateEnabled',
-  'experimentalAccountSwitching',
   'providerAccountOrder',
   'nativeChatAutoName'
 ])

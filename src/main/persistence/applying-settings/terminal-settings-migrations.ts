@@ -118,6 +118,8 @@ type RetiredGlobalSettings = {
   antigravityManagedAgyEnabled?: unknown
   // Antigravity usage is enabled by default via the standard status-bar toggle again.
   antigravityUsageEnabled?: unknown
+  // Account order and auto-switching left Experimental; automaticAccountSwitching stays user-opted-in.
+  experimentalAccountSwitching?: unknown
 }
 
 // Orca's own agy and its retired ACP server lived here; users install agy themselves now.
@@ -166,6 +168,7 @@ export function stripRetiredGlobalSettings(
     geminiCliOAuthEnabled: _retiredGeminiCliOAuth,
     antigravityManagedAgyEnabled: _retiredManagedAgySwitch,
     antigravityUsageEnabled: _retiredAntigravityUsageOptIn,
+    experimentalAccountSwitching: retiredAccountSwitchingExperiment,
     ...rest
   } = (settings ?? {}) as Partial<GlobalSettings> & RetiredGlobalSettings
   void _retiredChatPermissionCopies
@@ -185,6 +188,14 @@ export function stripRetiredGlobalSettings(
   void _retiredGeminiCliOAuth
   void _retiredManagedAgySwitch
   void _retiredAntigravityUsageOptIn
+  // Keep auto-switching off for profiles where the retired experiment had been turned back off.
+  if (
+    settings &&
+    'experimentalAccountSwitching' in settings &&
+    retiredAccountSwitchingExperiment !== true
+  ) {
+    delete rest.automaticAccountSwitching
+  }
   const agentCmdOverrides = withoutRetiredAgyCommand(rest.agentCmdOverrides)
   return agentCmdOverrides === rest.agentCmdOverrides ? rest : { ...rest, agentCmdOverrides }
 }

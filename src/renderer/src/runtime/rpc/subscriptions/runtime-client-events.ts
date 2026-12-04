@@ -94,11 +94,7 @@ function handleRuntimeClientEventResponse(
     if (Array.isArray(message.keys) && message.keys.includes('prAutoRefresh')) {
       void readHostPRAutoRefreshCadence(environmentId)
     }
-    if (
-      Array.isArray(message.keys) &&
-      (message.keys.includes('providerAccountOrder') ||
-        message.keys.includes('experimentalAccountSwitching'))
-    ) {
+    if (Array.isArray(message.keys) && message.keys.includes('providerAccountOrder')) {
       emitProviderAccountOrderChanged(toRuntimeExecutionHostId(environmentId))
     }
     if (Array.isArray(message.keys) && message.keys.includes('automaticAccountSwitching')) {

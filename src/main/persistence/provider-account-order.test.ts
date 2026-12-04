@@ -51,7 +51,6 @@ describe('provider account order', () => {
     writeDataFile({
       schemaVersion: 1,
       settings: {
-        experimentalAccountSwitching: true,
         claudeManagedAccounts: [personal, wsl, work],
         codexManagedAccounts: [first, second],
         activeClaudeManagedAccountId: 'personal'
@@ -134,29 +133,51 @@ describe('provider account order', () => {
     const side = { ...claude('side'), updatedAt: 3 }
     writeDataFile({
       schemaVersion: 1,
-      settings: { experimentalAccountSwitching: true, claudeManagedAccounts: [personal, work] }
+      settings: { claudeManagedAccounts: [personal, work] }
     })
     const store = createStore()
     store.updateSettings({ claudeManagedAccounts: [personal, work, side] })
     expect(store.getSettings().providerAccountOrder?.claude).toEqual(['work', 'personal', 'side'])
   })
 
-  it('rejects the reorder RPC payload and preserves saved order while the experiment is off', () => {
+  it('drops the retired experiment key on load without activating auto-switching for opted-out profiles', async () => {
     const personal = claude('personal')
     const work = claude('work')
     const persisted = { claude: ['work', 'personal'] }
     writeDataFile({
       schemaVersion: 1,
-      settings: { claudeManagedAccounts: [personal, work], providerAccountOrder: persisted }
+      settings: {
+        experimentalAccountSwitching: false,
+        automaticAccountSwitching: { acceptedAt: 123 },
+        claudeManagedAccounts: [personal, work],
+        providerAccountOrder: persisted
+      }
     })
-    const store = createStore()
+    const optedOut = createStore()
+    expect('experimentalAccountSwitching' in optedOut.getSettings()).toBe(false)
+    expect(optedOut.getSettings().automaticAccountSwitching).toBeUndefined()
+    expect(projectHostOwnedSettings(optedOut.getSettings()).automaticAccountSwitching).toBeNull()
+    expect(optedOut.getSettings().providerAccountOrder).toEqual(persisted)
+    await closeTestStores()
+
+    writeDataFile({
+      schemaVersion: 1,
+      settings: {
+        experimentalAccountSwitching: true,
+        automaticAccountSwitching: { acceptedAt: 456 },
+        claudeManagedAccounts: [personal, work],
+        providerAccountOrder: persisted
+      }
+    })
+    const optedIn = createStore()
+    expect('experimentalAccountSwitching' in optedIn.getSettings()).toBe(false)
+    expect(optedIn.getSettings().automaticAccountSwitching).toEqual({ acceptedAt: 456 })
+    expect(projectHostOwnedSettings(optedIn.getSettings()).automaticAccountSwitching).toEqual({
+      acceptedAt: 456
+    })
     const reorder = SettingsUpdate.parse({ providerAccountOrder: { claude: ['personal', 'work'] } })
-    expect(projectHostOwnedSettings(store.getSettings()).experimentalAccountSwitching).toBe(false)
-    expect(() =>
-      store.updateSettings({ providerAccountOrder: reorder.providerAccountOrder })
-    ).toThrow('Account switching experiment is disabled')
-    store.updateSettings({ claudeManagedAccounts: [personal, work, claude('side')] })
-    expect(store.getSettings().providerAccountOrder).toEqual(persisted)
+    optedIn.updateSettings({ providerAccountOrder: reorder.providerAccountOrder })
+    expect(optedIn.getSettings().providerAccountOrder).toEqual({ claude: ['personal', 'work'] })
   })
 
   it('returns exactly the current accounts and appends missing IDs in roster order', () => {
