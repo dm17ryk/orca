@@ -67,6 +67,10 @@ export async function beginSubmissionHandover(
       async () => handOverStructuredAgentSessionCommand(ctx, submission, body),
       ctx.workChanged
     )
+    const settled = await ctx.journal.reads.submission(clientMessageId)
+    if (settled && settled.dispatchState !== 'rejected') {
+      ctx.onAdmitted?.(body)
+    }
     return null
   }
   // Join only current turns; persist stopped-history carry before writing to the provider.

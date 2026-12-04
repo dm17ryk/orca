@@ -133,33 +133,27 @@ export async function admitStructuredAgentSessionSend(
     : params.body.from
       ? AGENT_MESSAGE_SOURCE
       : undefined
-  const isContinuation =
+  const isCont =
     params.continuation === true || params.usageLimitContinuationOfTurnItemId !== undefined
-  const isFreshSend =
-    fromPerson &&
-    !isContinuation &&
-    !params.body.command &&
-    !orchestrationMailNotice(params.body.from)
   const accountAdmission = accountAdmissionFor(context.sessions)
   const passesAccountMoveCards =
     params.usageLimitContinuationOfTurnItemId !== undefined &&
     (await accountAdmission?.mustWait(ctx.sessionId, false)) === true
   const forceQueue =
     !passesAccountMoveCards &&
-    isFreshSend &&
+    !isCont &&
+    !params.body.command &&
+    !orchestrationMailNotice(params.body.from) &&
     !queueOnly &&
     (await accountAdmission?.mustWait(ctx.sessionId)) === true
   const fence = context.deps.store.getConversation?.(ctx.sessionId)?.currentFence ?? ctx.fence
-  const operationId = params.envelope.clientOperationId
-  const clearContinuation = () => {
-    if (isContinuation && !queueOnly) {
-      accountAdmission?.clearContinuation(ctx.sessionId, operationId)
-    }
-  }
+  const opId = params.envelope.clientOperationId
+  const trackCont = isCont && !queueOnly
   let refused: { error: unknown } | undefined
+  let admitted = false
   try {
-    if (isContinuation && !queueOnly) {
-      accountAdmission?.markContinuation(ctx.sessionId, operationId)
+    if (trackCont) {
+      accountAdmission?.markContinuation(ctx.sessionId, opId)
     }
     const commit = await ctx.journal.write(
       {
@@ -228,27 +222,27 @@ export async function admitStructuredAgentSessionSend(
       return null
     }
     if (result.kind === 'refused') {
-      clearContinuation()
       return { ok: false as const, refusal: result.refusal }
     }
     if (result.kind !== 'admitted') {
-      clearContinuation()
       throw new Error('send admission left mail custody unanswered')
     }
+    admitted = true
     return { ok: true as const, value: result.value }
   } catch (error) {
-    if (
-      isContinuation &&
-      !queueOnly &&
-      !(await ctx.journal.reads?.submission(operationId)) &&
-      !(await ctx.journal.queuedMessages?.get(operationId))
-    ) {
-      clearContinuation()
-    }
     if (refused) {
       throw refused.error
     }
     return agentSessionAdmissionWriteRefusal(ctx, error)
+  } finally {
+    if (
+      trackCont &&
+      !admitted &&
+      !(await ctx.journal.reads?.submission(opId)) &&
+      !(await ctx.journal.queuedMessages?.get(opId))
+    ) {
+      accountAdmission?.clearContinuation(ctx.sessionId, opId)
+    }
   }
 }
 

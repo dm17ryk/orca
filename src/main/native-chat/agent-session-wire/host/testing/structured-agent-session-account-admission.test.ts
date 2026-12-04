@@ -1,4 +1,10 @@
+import Database from '../../../../sqlite/sync-database'
 import { afterEach, expect, it, vi } from 'vitest'
+import { migrateJournalDomainSchema } from '../../../agent-session-journal/journal-domain-schema'
+import { insertJournalDomainQueueRow } from '../../../agent-session-journal/journal-domain-queue-rows'
+import { nextJournalDomainQueueCard } from '../../../agent-session-journal/journal-domain-submission-consume'
+import { journalMailSenderKey } from '../../../agent-session-journal/journal-writer-host-facts'
+import * as sendMutation from '../../../../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import type { AgentChildWorkView } from '../../../../../shared/agent-status/child-work/agent-status-child-work-view'
 import type { AgentMessageSource } from '../../../../../shared/agent-session/journal/agent-session-message-source'
 import { agentSessionMessagePayload } from '../../../../../shared/agent-session/requests/structured-agent-session-send-mutation'
@@ -18,6 +24,9 @@ import { eventually } from './structured-agent-session-queued-message-rig-provid
 import { appendUsageLimitedTurn } from './structured-agent-session-usage-limited-turn.test-fixture'
 import { childRecord } from '../../recovery/testing/structured-agent-session-restart-resume.test-fixture'
 import { releaseIdleChatsOnOtherAccount } from '../structured-agent-session-account-switch'
+import type { StructuredAgentId } from '../../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
+import { accountAdmissionFor } from '../../delivery/structured-agent-session-account-admission'
+import { structuredAgentSessionCompactBody } from '../../operations/structured-agent-session-command-turn'
 import type { AdmittedMessage } from '../structured-agent-session-host-types'
 
 let rig: QueuedMessageTestRig | undefined
@@ -32,12 +41,12 @@ const MAIL: AgentMessageSource = {
   orchestration: { message: 'mail-notice', mailbox: 'term_b', dispatchId: null, messages: [] }
 }
 
-async function idleClaudeChat(autoContinueClock?: () => number) {
+async function idleClaudeChat(autoContinueClock?: () => number, options?: { withToken?: boolean }) {
   await rig?.dispose()
   let selected = '/homes/a'
   let childWork: AgentChildWorkView[] = []
   let dispatchHeld = false
-  const accountMoveListeners = new Set<() => void>()
+  const accountMoveListeners = new Set<(provider?: StructuredAgentId) => void>()
   const current = await createQueuedMessageTestRig({
     agent: 'claude',
     restartable: true,
@@ -57,7 +66,10 @@ async function idleClaudeChat(autoContinueClock?: () => number) {
         subscribe: (listener) => {
           accountMoveListeners.add(listener)
           return () => accountMoveListeners.delete(listener)
-        }
+        },
+        ...(options?.withToken !== false
+          ? { selectionToken: (provider) => (provider === 'claude' ? selected : null) }
+          : {})
       },
       statusSink: { publish: () => {}, forget: () => {}, readChildWork: () => childWork }
     }
@@ -75,9 +87,12 @@ async function idleClaudeChat(autoContinueClock?: () => number) {
   return {
     rig: current,
     child: () => current.host.collaboratorsForTests().sessions.get(SESSION)?.child,
-    select: (path: string) => {
+    select: (path: string, provider: StructuredAgentId | undefined = 'claude') => {
       selected = path
-      accountMoveListeners.forEach((listener) => listener())
+      accountMoveListeners.forEach((listener) => listener(provider))
+    },
+    emitWake: (provider?: StructuredAgentId) => {
+      accountMoveListeners.forEach((listener) => listener(provider))
     },
     setDispatchHeld: (open: boolean) => {
       dispatchHeld = open
@@ -249,7 +264,7 @@ it('sends a fresh message once on the selected account after a held live dispatc
   chat.setDispatchHeld(false)
   await eventually(() => expect(moves()).toEqual([chat.child()?.fence]))
   expect(chat.child()?.accountHome).toEqual(home('/homes/b'))
-  expect(admitted).toHaveLength(1)
+  await eventually(() => expect(admitted).toHaveLength(1))
   expect(chat.accountMoveListenerCount()).toBe(0)
 })
 
@@ -505,4 +520,306 @@ it('fails delivery cleanly instead of leaving a submission pending when hold-uns
       JSON.stringify(input.body.blocks).includes('Hold fails visibly')
     )
   ).toEqual([])
+})
+
+it('does not enqueue on the outgoing account when selection switches mid-lookup', async () => {
+  const chat = await idleClaudeChat(undefined, { withToken: false })
+  const admitted: AdmittedMessage[] = []
+  chat.rig.host.deps.onMessageAdmitted = (message) => {
+    admitted.push(message)
+  }
+  let selectedPath = '/homes/a'
+  let switchedMidLookup = false
+  let calls = 0
+  chat.rig.host.deps.launchAccountHome = async () => {
+    calls += 1
+    const snapshot = selectedPath
+    if (!switchedMidLookup && calls === 2) {
+      switchedMidLookup = true
+      await Promise.resolve()
+      selectedPath = '/homes/b'
+      chat.select('/homes/b')
+    }
+    return home(snapshot)
+  }
+
+  const sent = chat.rig.send('Race mid-lookup')
+  expect(await sent.result).toMatchObject({ ok: true })
+  await eventually(() => expect(admitted).toHaveLength(1))
+  const delivered = chat.rig.dispatch.mock.calls.filter(([input]) =>
+    JSON.stringify(input.body.blocks).includes('Race mid-lookup')
+  )
+  expect(delivered).toHaveLength(1)
+  expect(delivered[0][0].fence).toBeGreaterThan(1)
+  expect(delivered[0][0].fence).toBe(chat.child()?.fence)
+  expect(chat.child()?.accountHome).toEqual(home('/homes/b'))
+})
+
+it('reuses cached account-diff checks across repeated unchanged sends and admission gates', async () => {
+  const chat = await idleClaudeChat()
+  const lookup = vi.fn(async () => home('/homes/a'))
+  chat.rig.host.deps.launchAccountHome = lookup
+  const admission = accountAdmissionFor(chat.rig.host.collaboratorsForTests().sessions)!
+
+  // Warm cache on child A already holds from initial turn; 10 mustWait checks add 0 lookups.
+  for (let i = 0; i < 10; i += 1) {
+    expect(await admission.mustWait(SESSION)).toBe(false)
+  }
+  expect(lookup).toHaveBeenCalledTimes(0)
+
+  // Across 5 unchanged sends, only the existing retirement check runs (1/send); our 3 new gates add 0 lookups.
+  for (let i = 0; i < 5; i += 1) {
+    const id = await chat.rig.workingSend()
+    await chat.rig.settleAccepted(id, `unchanged-${i}`)
+  }
+  expect(lookup).toHaveBeenCalledTimes(5)
+})
+
+it('closes the fallback post-lookup pre-enqueue gap without a selectionToken and releases the watcher', async () => {
+  const chat = await idleClaudeChat(undefined, { withToken: false })
+  const sessions = chat.rig.host.collaboratorsForTests().sessions
+  const admission = accountAdmissionFor(sessions)!
+  const child = chat.child()!
+  const sent = chat.rig.send('Fallback post-lookup switch')
+  expect(await sent.result).toMatchObject({ ok: true })
+  const sub = (await chat.rig.submission(sent.id))!
+
+  const check = await admission.checkBeforeEnqueue(SESSION, child, sub)
+  expect(typeof check).toBe('object')
+  if (typeof check === 'object') {
+    expect(chat.accountMoveListenerCount()).toBe(1)
+    expect(check.stillCurrent()).toBe(true)
+    chat.select('/homes/b')
+    expect(check.stillCurrent()).toBe(false)
+    check.release?.()
+    expect(chat.accountMoveListenerCount()).toBe(0)
+  }
+})
+
+it('ignores provider-unrelated account wakes and clears listeners when the last waiting card is deleted', async () => {
+  const chat = await idleClaudeChat()
+  chat.setDispatchHeld(true)
+  chat.select('/homes/b')
+  const first = chat.rig.send('Delete me while waiting')
+  expect(await first.result).toMatchObject({
+    ok: true,
+    value: { queued: { messageId: first.id, state: 'waiting' } }
+  })
+  expect(chat.accountMoveListenerCount()).toBe(1)
+
+  const wakeSpy = vi.spyOn(chat.rig.host.collaboratorsForTests().conversationDelivery.loop, 'wake')
+  chat.emitWake('codex')
+  expect(wakeSpy).not.toHaveBeenCalled()
+  wakeSpy.mockRestore()
+
+  expect(
+    await chat.rig.host.queuedMessageDelete(QUEUED_RIG_CALLER, {
+      envelope: chat.rig.envelope(
+        { messageId: first.id },
+        'agentSession.queuedMessageDelete',
+        hostTestOperationId()
+      ),
+      messageId: first.id
+    })
+  ).toMatchObject({ ok: true, value: { deleted: true, messageId: first.id } })
+  expect(chat.accountMoveListenerCount()).toBe(0)
+})
+
+it('retains accepted host-origin automation prompts on both direct queue and mid-delivery account holds', async () => {
+  const chat = await idleClaudeChat()
+  chat.setDispatchHeld(true)
+  chat.select('/homes/b')
+
+  const queuedAuto = chat.rig.send('Automation prompt after switch', undefined, { internal: true })
+  expect(await queuedAuto.result).toMatchObject({
+    ok: true,
+    value: { queued: { messageId: queuedAuto.id, state: 'waiting' } }
+  })
+
+  chat.setDispatchHeld(false)
+  await eventually(() =>
+    expect(
+      chat.rig.dispatch.mock.calls.filter(([input]) =>
+        JSON.stringify(input.body.blocks).includes('Automation prompt after switch')
+      )
+    ).toHaveLength(1)
+  )
+  expect(chat.child()?.accountHome).toEqual(home('/homes/b'))
+  const settledId = chat.rig.dispatch.mock.calls.at(-1)![0].clientMessageId
+  await chat.rig.settleAccepted(settledId, 'auto-queued')
+
+  // Race case: host-origin prompt admitted before the switch, then held at handover.
+  const journal = chat.journal()
+  const write = journal.write.bind(journal)
+  let tripped = false
+  vi.spyOn(journal, 'write').mockImplementation(async (operation, prepare) => {
+    const result = await write(operation, prepare)
+    if (!tripped && operation.kind === 'send-admission') {
+      tripped = true
+      chat.setDispatchHeld(true)
+      chat.select('/homes/c')
+    }
+    return result
+  })
+  const racingAuto = chat.rig.send('Automation prompt racing switch', undefined, { internal: true })
+  expect(await racingAuto.result).toMatchObject({ ok: true })
+  await eventually(async () =>
+    expect(await journal.queuedMessages.get(racingAuto.id)).toMatchObject({
+      messageId: racingAuto.id,
+      state: 'waiting',
+      unattended: true
+    })
+  )
+  expect(
+    chat.rig.dispatch.mock.calls.filter(([input]) =>
+      JSON.stringify(input.body.blocks).includes('Automation prompt racing switch')
+    )
+  ).toEqual([])
+
+  chat.setDispatchHeld(false)
+  await eventually(() =>
+    expect(
+      chat.rig.dispatch.mock.calls.filter(([input]) =>
+        JSON.stringify(input.body.blocks).includes('Automation prompt racing switch')
+      )
+    ).toHaveLength(1)
+  )
+  expect(chat.child()?.accountHome).toEqual(home('/homes/c'))
+})
+
+it('wakes queued cards held while an outgoing child was starting once it becomes ready', async () => {
+  const chat = await idleClaudeChat()
+  const child = chat.child()!
+  child.phase = 'starting'
+  chat.select('/homes/b')
+
+  const sent = chat.rig.send('Wait for starting child')
+  expect(await sent.result).toMatchObject({
+    ok: true,
+    value: { queued: { messageId: sent.id, state: 'waiting' } }
+  })
+
+  child.phase = 'ready'
+  chat.rig.host.collaboratorsForTests().conversationDelivery.loop.wake(SESSION)
+  await eventually(() =>
+    expect(
+      chat.rig.dispatch.mock.calls.filter(([input]) =>
+        JSON.stringify(input.body.blocks).includes('Wait for starting child')
+      )
+    ).toHaveLength(1)
+  )
+  expect(chat.child()?.accountHome).toEqual(home('/homes/b'))
+})
+
+it('announces onMessageAdmitted when a queued /compact command is admitted', async () => {
+  const chat = await idleClaudeChat()
+  const admitted: AdmittedMessage[] = []
+  chat.rig.host.deps.onMessageAdmitted = (message) => {
+    admitted.push(message)
+  }
+  const compact = vi.fn(async () => ({ state: 'admitted' as const }))
+  chat.rig.host.deps.adapter.compact = compact
+  const capabilities = chat.rig.host.deps.agents.capabilities.bind(chat.rig.host.deps.agents)
+  vi.spyOn(chat.rig.host.deps.agents, 'capabilities').mockImplementation((agent) => {
+    const base = capabilities(agent)
+    return base ? { ...base, compact: true } : base
+  })
+
+  const body = structuredAgentSessionCompactBody()
+  const id = hostTestOperationId()
+  await chat.journal().queuedMessages.insert({
+    messageId: id,
+    body,
+    deliveryMode: 'queue',
+    unattended: false
+  })
+  await eventually(() => expect(compact).toHaveBeenCalledTimes(1))
+  await eventually(() => expect(admitted).toHaveLength(1))
+  expect(admitted[0]?.body.command?.name).toBe('compact')
+})
+
+it('skips fresh cards in SQL with zero fresh-card decodes across 1,000 edit-held cards while delivering mail behind them', () => {
+  const db = new Database(':memory:')
+  try {
+    migrateJournalDomainSchema(db)
+    const target = { sessionId: SESSION, epoch: 'epoch-1' }
+    db.prepare(
+      `INSERT INTO journal_chat_state(session_id,workspace_id,epoch) VALUES(?,'ws-1',?)`
+    ).run(target.sessionId, target.epoch)
+    db.exec('BEGIN')
+    try {
+      for (let i = 0; i < 1_000; i += 1) {
+        insertJournalDomainQueueRow(db, target, {
+          messageId: `fresh-${i}`,
+          body: hostTestMessage(`fresh #${i}`),
+          position: i + 1,
+          fingerprint: `fp-${i}`,
+          state: 'waiting',
+          holdReason: null,
+          returnedReason: null,
+          returnedRejection: null,
+          consumedAs: null,
+          queuedAt: { epoch: target.epoch, sequence: i + 1 },
+          deliveryMode: 'queue',
+          unattended: false
+        })
+      }
+      db.prepare(
+        `INSERT INTO journal_edit_leases(session_id,epoch,owner_id,caller_key,edit_id,message_id,card_revision,expires_at)
+         VALUES(?,?,?,?,?,?,1,?)`
+      ).run(target.sessionId, target.epoch, 'owner', 'caller', 'edit-1', 'fresh-0', NOW + 60_000)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+
+    const fpSpy = vi.spyOn(sendMutation, 'agentSessionSendBodyFingerprint')
+    try {
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        expect(
+          nextJournalDomainQueueCard(db, target, {
+            reopenFloor: null,
+            now: NOW,
+            automatic: true,
+            steer: false,
+            skipFreshCards: true
+          })
+        ).toEqual({ kind: 'selected', card: null })
+      }
+      expect(fpSpy).toHaveBeenCalledTimes(0)
+
+      insertJournalDomainQueueRow(db, target, {
+        messageId: 'mail-behind-1000',
+        body: { ...hostTestMessage('mail behind 1000'), from: MAIL },
+        position: 1001,
+        fingerprint: 'fp-mail',
+        state: 'waiting',
+        holdReason: null,
+        returnedReason: null,
+        returnedRejection: null,
+        consumedAs: null,
+        queuedAt: { epoch: target.epoch, sequence: 1001 },
+        deliveryMode: 'queue',
+        unattended: true
+      })
+      const picked = nextJournalDomainQueueCard(db, target, {
+        reopenFloor: null,
+        now: NOW,
+        automatic: true,
+        steer: false,
+        skipFreshCards: true,
+        mail: [[journalMailSenderKey(MAIL), 'owed']]
+      })
+      expect(picked.kind).toBe('selected')
+      if (picked.kind === 'selected') {
+        expect(picked.card?.messageId).toBe('mail-behind-1000')
+      }
+      expect(fpSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      fpSpy.mockRestore()
+    }
+  } finally {
+    db.close()
+  }
 })

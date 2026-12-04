@@ -54,12 +54,19 @@ export function createFreshInputAdmission(
       if (account === 'hold') {
         throw new StructuredAgentSessionInputNotAdmitted(undefined, 'account', true)
       }
-      signal?.throwIfAborted()
-      const currentChild = deps.sessions.get(sessionId)?.child
-      if (currentChild !== getBinding() || currentChild.close) {
-        await validate(signal)
+      try {
+        signal?.throwIfAborted()
+        const currentChild = deps.sessions.get(sessionId)?.child
+        if (currentChild !== getBinding() || currentChild.close) {
+          await validate(signal)
+        }
+        if (account && !account.stillCurrent()) {
+          return { kind: 'acquire' as const, reason: 'account' as const }
+        }
+        admission = enqueue(mode ?? 'own', retained === true, body)
+      } finally {
+        account?.release()
       }
-      admission = enqueue(mode ?? 'own', retained === true, body)
       if (admission.kind === 'sent') {
         onAdmitted?.()
       }

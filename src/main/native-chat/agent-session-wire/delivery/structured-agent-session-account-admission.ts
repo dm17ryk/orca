@@ -1,6 +1,4 @@
-// One host-owned account admission decision for fresh sends, evaluated before delivery and
-// before announcing admission to connector observers.
-
+// One host-owned account admission decision for fresh sends before delivery and admission notice.
 import { orchestrationMailNotice } from '../../../../shared/agent-session/journal/agent-session-message-source'
 import type {
   AgentJournalMessageItem,
@@ -9,43 +7,36 @@ import type {
 import { agentJournalSubmissionKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { sameJournalCursor } from '../../agent-session-journal/replay/journal-cursor'
 import type {
-  StructuredAgentSessionHostDeps,
+  StructuredAgentSessionHostDeps as Deps,
   StructuredAgentSessionHostSession as Session,
   StructuredAgentSessionProviderChild as Child
 } from '../host/structured-agent-session-host-types'
 import { structuredAgentSessionChildHasOpenWork } from '../termination/structured-agent-session-idle-sweep'
-import {
-  childAccountDiffers,
-  owesWakeUp
-} from '../recovery/structured-agent-session-outgrown-child'
+import { owesWakeUp } from '../recovery/structured-agent-session-outgrown-child'
 import type { retainedStructuredAgentSessionWork } from './structured-agent-session-outgrown-retirement'
 import {
   createAccountMoveWaitRegistry,
-  holdAccountMoveSubmission
+  createChildAccountChecker,
+  holdAccountMoveSubmission,
+  noop
 } from './structured-agent-session-account-wakes'
-
-type RetainedWork = ReturnType<typeof retainedStructuredAgentSessionWork>
-export type StructuredAgentSessionAccountAdmission = ReturnType<
-  typeof createStructuredAgentSessionAccountAdmission
->
-
-const admissions = new WeakMap<
-  ReadonlyMap<string, Session>,
-  StructuredAgentSessionAccountAdmission
->()
-
-export const accountAdmissionFor = (sessions: ReadonlyMap<string, Session>) =>
-  admissions.get(sessions)
-
-const addWeakSet = <K extends object>(map: WeakMap<K, Set<string>>, key: K, value: string) => {
-  const set = map.get(key) ?? new Set<string>()
-  map.set(key, set.add(value))
-}
-
+type Admission = ReturnType<typeof createStructuredAgentSessionAccountAdmission>
+const admissions = new WeakMap<ReadonlyMap<string, Session>, Admission>()
+const drainWakes = new WeakMap<ReadonlyMap<string, Session>, (id: string) => void>()
+export const accountAdmissionFor = (s: ReadonlyMap<string, Session>) => admissions.get(s)
+export const registerAccountMoveDrainWake = (
+  s: ReadonlyMap<string, Session>,
+  fn: (id: string) => void
+) => void drainWakes.set(s, fn)
+const addWeak = <K extends object>(m: WeakMap<K, Set<string>>, k: K, v: string) =>
+  m.set(k, (m.get(k) ?? new Set<string>()).add(v))
 export function createStructuredAgentSessionAccountAdmission(input: {
-  deps: StructuredAgentSessionHostDeps
+  deps: Deps
   sessions: ReadonlyMap<string, Session>
-  retainedWork: (sessionId: string, continuingId?: string) => RetainedWork
+  retainedWork: (
+    sid: string,
+    contId?: string
+  ) => ReturnType<typeof retainedStructuredAgentSessionWork>
   readStopping: (sessionId: string) => Promise<boolean>
   stopOutgrownAgent: (sessionId: string, onlyIf?: () => boolean) => Promise<void>
   wakeQueuedDrain: (sessionId: string) => void
@@ -54,221 +45,201 @@ export function createStructuredAgentSessionAccountAdmission(input: {
   const { deps, sessions } = input
   const continuations = new WeakMap<Session, Set<string>>()
   const announced = new WeakMap<Session, Set<string>>()
+  const waitingOnStarting = new Set<string>()
+  const wakeDrain = (id: string) => (drainWakes.get(sessions) ?? input.wakeQueuedDrain)(id)
   const waits = createAccountMoveWaitRegistry({
     wakes: () => deps.accountMoveWakes,
-    onWake: (id) => {
-      input.wakeQueuedDrain(id)
-      input.wakeDelivery(id)
-    }
+    onWake: (id) => (wakeDrain(id), input.wakeDelivery(id))
   })
-
-  const isContinuation = (s: Session, id: string) => continuations.get(s)?.has(id) === true
-
-  const isFreshBody = async (session: Session, sub: Sub) => {
-    if (isContinuation(session, sub.clientMessageId) || sub.usageLimitContinuation) {
-      return false
-    }
-    const raw = await session.journal.reads.itemBody(agentJournalSubmissionKey(sub.clientMessageId))
-    return raw?.kind === 'message' && !raw.command && !orchestrationMailNotice(raw.from)
-  }
-
-  const checkChildAccount = (sessionId: string, child: Child): Promise<boolean> =>
-    !child.accountHome && child.accountKey === undefined
-      ? Promise.resolve(false)
-      : childAccountDiffers(
-          child,
-          async () => {
-            const record = deps.store.getRecord(sessionId)
-            return record ? ((await deps.launchAccountHome?.(record, 'identity')) ?? null) : null
-          },
-          () => deps.adapter.launchAccountKey?.(sessionId) ?? null,
-          { includeStarting: true }
-        )
-
-  const wait = (sessionId: string) => {
-    waits.mark(sessionId)
-    return { kind: 'wait' as const }
-  }
-
+  const checkChildAccount = createChildAccountChecker(deps, sessions, waits)
+  const warn = (msg: string, sessionId: string, error: unknown) =>
+    deps.logger.warn(msg, { scope: 'account-admission', sessionId, error })
+  const clearWait = (id: string) => (waitingOnStarting.delete(id), waits.remove(id))
+  const markWait = (id: string) => waits.mark(id, deps.store.getRecord(id)?.provider)
+  const isCont = (s: Session, id: string) => continuations.get(s)?.has(id) === true
+  const clearContinuation = (id: string, msgId: string) =>
+    sessions.get(id) &&
+    (continuations.get(sessions.get(id)!)?.delete(msgId),
+    announced.get(sessions.get(id)!)?.delete(msgId))
   const decide = async (
-    sessionId: string,
-    opts: { expectedChild?: Child; continuingId?: string; retireIfIdle: boolean }
-  ): Promise<{ kind: 'ready'; retired?: true } | { kind: 'retire-needed' } | { kind: 'wait' }> => {
-    const session = sessions.get(sessionId)
-    const child = opts.expectedChild ?? session?.child
-    const inactive = !session || !child || session.child !== child || Boolean(child.close)
-    if (
-      inactive ||
-      !(await checkChildAccount(sessionId, child)) ||
-      session.child !== child ||
-      child.close
-    ) {
-      waits.remove(sessionId)
-      return { kind: 'ready' }
+    sid: string,
+    retireIfIdle: boolean,
+    expected?: Child,
+    contId?: string,
+    keepWatch = false
+  ) => {
+    const s = sessions.get(sid)
+    const child = expected ?? s?.child
+    if (!s || !child || s.child !== child || Boolean(child.close)) {
+      return (clearWait(sid), { kind: 'ready' as const, stillCurrent: () => true, release: noop })
     }
-    if (child.phase === 'starting' || (await input.readStopping(sessionId))) {
-      return wait(sessionId)
+    const checked = await checkChildAccount(sid, child, keepWatch)
+    if (s.child !== child || child.close || !checked.differs) {
+      clearWait(sid)
+      return s.child === child && !child.close
+        ? { kind: 'ready' as const, stillCurrent: checked.stillCurrent, release: checked.release }
+        : (checked.release(), { kind: 'ready' as const, stillCurrent: () => false, release: noop })
     }
-    const work = input.retainedWork(sessionId, opts.continuingId)
-    const cursor = session.journal.cursor()
-    const physical = session.journal.physicalCursor()
-    const revision = session.operationalRevision
-    const current = await work.currentWork()
+    if (child.phase === 'starting' || (await input.readStopping(sid))) {
+      return (
+        child.phase === 'starting' && waitingOnStarting.add(sid),
+        markWait(sid),
+        { kind: 'wait' as const }
+      )
+    }
+    const work = input.retainedWork(sid, contId)
+    const [cursor, physical, rev, current] = [
+      s.journal.cursor(),
+      s.journal.physicalCursor(),
+      s.operationalRevision,
+      await work.currentWork()
+    ]
     const open = () =>
       structuredAgentSessionChildHasOpenWork(work, current) ||
       owesWakeUp(current?.newestTurnCompletedAt, work.childWork())
-    if (open()) {
-      return wait(sessionId)
-    }
-    if (!opts.retireIfIdle) {
-      return { kind: 'retire-needed' }
+    if (open() || !retireIfIdle) {
+      return open()
+        ? (markWait(sid), { kind: 'wait' as const })
+        : { kind: 'retire-needed' as const }
     }
     await input
       .stopOutgrownAgent(
-        sessionId,
+        sid,
         () =>
-          session.child === child &&
+          s.child === child &&
           !child.close &&
-          sameJournalCursor(cursor, session.journal.cursor()) &&
-          sameJournalCursor(physical, session.journal.physicalCursor()) &&
-          revision === session.operationalRevision &&
+          sameJournalCursor(cursor, s.journal.cursor()) &&
+          sameJournalCursor(physical, s.journal.physicalCursor()) &&
+          rev === s.operationalRevision &&
           !open()
       )
-      .catch((error: unknown) =>
-        deps.logger.warn('retiring an outgoing-account agent before send admission failed', {
-          scope: 'account-admission',
-          sessionId,
-          error
+      .catch((error: unknown) => warn('retiring outgoing-account agent failed', sid, error))
+    return sessions.get(sid)?.child === child && !child.close
+      ? (markWait(sid), { kind: 'wait' as const })
+      : (clearWait(sid),
+        {
+          kind: 'ready' as const,
+          retired: true as const,
+          stillCurrent: () => false,
+          release: noop
         })
-      )
-    if (sessions.get(sessionId)?.child === child && !child.close) {
-      return wait(sessionId)
-    }
-    waits.remove(sessionId)
-    return { kind: 'ready', retired: true }
   }
-
-  const decideFresh = async (sessionId: string, child: Child, sub: Sub, retireIfIdle: boolean) => {
-    const session = sessions.get(sessionId)
-    if (!session) {
-      return { kind: 'missing' as const }
-    }
-    const fresh = await isFreshBody(session, sub)
-    const opts = { expectedChild: child, continuingId: sub.clientMessageId, retireIfIdle }
-    const verdict = fresh ? await decide(sessionId, opts) : { kind: 'ready' as const }
-    return { ...verdict, session }
-  }
-
-  const clearContinuation = (id: string, msgId: string) => {
-    const session = sessions.get(id)
-    if (session) {
-      continuations.get(session)?.delete(msgId)
-      announced.get(session)?.delete(msgId)
+  const readFresh = async (s: Session, sub: Sub) => {
+    const raw = await s.journal.reads.itemBody(agentJournalSubmissionKey(sub.clientMessageId))
+    const body = raw?.kind === 'message' ? raw : null
+    return {
+      body,
+      fresh:
+        !isCont(s, sub.clientMessageId) &&
+        !sub.usageLimitContinuation &&
+        Boolean(body && !body.command && !orchestrationMailNotice(body.from))
     }
   }
-
   const admission = {
-    markContinuation: (id: string, msgId: string) => {
-      const session = sessions.get(id)
-      if (session) {
-        addWeakSet(continuations, session, msgId)
-      }
-    },
+    onChildMayBeReady: (id: string) =>
+      waitingOnStarting.has(id) &&
+      sessions.get(id)?.child?.phase !== 'starting' &&
+      (waitingOnStarting.delete(id), wakeDrain(id)),
+    clearWait,
+    markContinuation: (id: string, msgId: string) =>
+      sessions.get(id) && addWeak(continuations, sessions.get(id)!, msgId),
     clearContinuation,
-    mustWait: async (id: string, retireIfIdle = true): Promise<boolean> =>
-      (await decide(id, { retireIfIdle })).kind === 'wait',
-    checkBeforeEnqueue: async (sessionId: string, child: Child, sub: Sub) => {
-      const d = await decideFresh(sessionId, child, sub, false)
-      return d.kind === 'ready' ? 'ready' : d.kind === 'retire-needed' ? 'acquire' : 'hold'
+    mustWait: async (id: string, retireIfIdle = true) =>
+      (await decide(id, retireIfIdle)).kind === 'wait',
+    checkBeforeEnqueue: async (sid: string, child: Child, sub: Sub) => {
+      const s = sessions.get(sid)
+      const d = !s
+        ? ({ kind: 'wait' } as const)
+        : (await readFresh(s, sub)).fresh
+          ? await decide(sid, false, child, sub.clientMessageId, true)
+          : ({ kind: 'ready', stillCurrent: () => true, release: noop } as const)
+      return d.kind === 'ready'
+        ? { kind: 'ready' as const, stillCurrent: d.stillCurrent, release: d.release }
+        : d.kind === 'retire-needed'
+          ? ('acquire' as const)
+          : ('hold' as const)
     },
     beginHandover: async (
-      sessionId: string,
+      sid: string,
       child: Child,
       sub: Sub,
       readJoining: () => Promise<boolean>
     ) => {
-      const d = await decideFresh(sessionId, child, sub, true)
-      const retired = d.kind === 'ready' && (d.retired || d.session.child !== child)
-      if (d.kind === 'missing' || retired) {
-        return null
-      }
-      if (d.kind !== 'ready') {
-        await holdAccountMoveSubmission(deps, d.session, sessionId, sub)
+      const s = sessions.get(sid)
+      if (!s) {
         return null
       }
       const id = sub.clientMessageId
-      const raw = await d.session.journal.reads.itemBody(agentJournalSubmissionKey(id))
-      const fallback = raw?.kind === 'message' ? raw : null
+      const { body: fallback, fresh } = await readFresh(s, sub)
+      const d = fresh ? await decide(sid, true, child, id) : { kind: 'ready' as const }
+      if (d.kind !== 'ready') {
+        return (await holdAccountMoveSubmission(deps, s, sid, sub), markWait(sid), null)
+      }
+      if (('retired' in d && d.retired) || s.child !== child) {
+        return null
+      }
       let joinsRunningTurn = await readJoining()
       const onAdmitted = (body?: AgentJournalMessageItem) => {
-        const resolved = body ?? fallback
-        const active = sessions.get(sessionId)
-        const record = deps.store.getRecord(sessionId)
-        const notify = deps.onMessageAdmitted
+        const [msg, active, rec, notify] = [
+          body ?? fallback,
+          sessions.get(sid),
+          deps.store.getRecord(sid),
+          deps.onMessageAdmitted
+        ]
         if (
-          !resolved ||
-          !active ||
-          !record ||
-          !notify ||
-          isContinuation(active, id) ||
-          sub.usageLimitContinuation !== undefined ||
-          announced.get(active)?.has(id)
+          msg &&
+          active &&
+          rec &&
+          notify &&
+          !isCont(active, id) &&
+          sub.usageLimitContinuation === undefined &&
+          !announced.get(active)?.has(id)
         ) {
-          return
-        }
-        addWeakSet(announced, active, id)
-        try {
-          notify({
-            sessionId,
-            workspaceId: record.location.workspaceId,
-            clientMessageId: id,
-            body: resolved,
-            joinsRunningTurn
-          })
-        } catch (error) {
-          deps.logger.warn('announcing an admitted chat message failed', {
-            scope: 'account-admission',
-            sessionId,
-            clientMessageId: id,
-            error
-          })
+          addWeak(announced, active, id)
+          try {
+            notify({
+              sessionId: sid,
+              workspaceId: rec.location.workspaceId,
+              clientMessageId: id,
+              body: msg,
+              joinsRunningTurn
+            })
+          } catch (error) {
+            warn('announcing admitted message failed', sid, error)
+          }
         }
       }
       return {
-        setJoining: (next: boolean) => {
-          joinsRunningTurn = next
-        },
+        setJoining: (next: boolean) => (joinsRunningTurn = next),
         onAdmitted,
         continueAccountMove: async <T>(
           binding: Child,
           signal: AbortSignal | undefined,
-          startChild: (sid: string, startedFor: string) => Promise<T>
-        ): Promise<'hold' | null | T> => {
-          const opts = { expectedChild: binding, continuingId: id, retireIfIdle: true }
-          if ((await decide(sessionId, opts)).kind !== 'ready') {
-            return 'hold'
-          }
-          if (sessions.get(sessionId)?.child === binding && !binding.close) {
-            return null
-          }
-          signal?.throwIfAborted()
-          return startChild(sessionId, id)
-        },
+          startChild: (id: string, startedFor: string) => Promise<T>
+        ): Promise<'hold' | null | T> =>
+          (await decide(sid, true, binding, id)).kind !== 'ready'
+            ? 'hold'
+            : sessions.get(sid)?.child === binding && !binding.close
+              ? null
+              : (signal?.throwIfAborted(), startChild(sid, id)),
         hooks: {
-          holdForAccountMove: async (msgId: string, fence: number) => {
-            const target = { clientMessageId: msgId, fence }
-            await holdAccountMoveSubmission(deps, sessions.get(sessionId), sessionId, target, true)
-          },
+          holdForAccountMove: async (msgId: string, fence: number) => (
+            await holdAccountMoveSubmission(
+              deps,
+              sessions.get(sid),
+              sid,
+              { clientMessageId: msgId, fence },
+              true
+            ),
+            markWait(sid)
+          ),
           onAdmitted,
-          onHandoverFinished: () => clearContinuation(sessionId, id)
+          onHandoverFinished: () => clearContinuation(sid, id)
         }
       }
     },
-    closed: waits.remove,
-    dispose: () => {
-      admissions.delete(sessions)
-      waits.dispose()
-    }
+    closed: clearWait,
+    dispose: () => (admissions.delete(sessions), waitingOnStarting.clear(), waits.dispose())
   }
   admissions.set(sessions, admission)
   return admission

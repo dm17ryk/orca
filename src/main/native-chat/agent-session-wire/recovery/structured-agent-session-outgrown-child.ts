@@ -74,18 +74,15 @@ export async function childAccountDiffers(
   child: OutgrownChildReading['child'],
   current: (() => Promise<AgentSessionAccountHome | null>) | undefined,
   currentKey: (() => string | null) | undefined,
-  options?: { includeStarting?: boolean; onReadableHome?: () => void }
+  includeStarting = false
 ): Promise<boolean> {
-  if (!child || (!options?.includeStarting && child.phase === 'starting') || child.close) {
+  if (!child || (!includeStarting && child.phase === 'starting') || child.close) {
     return false
   }
   if (child.accountHome && current) {
     const home = await current().catch(() => null)
-    if (home !== null) {
-      options?.onReadableHome?.()
-      if (!agentSessionAccountHomesEqual(home, child.accountHome)) {
-        return true
-      }
+    if (home !== null && !agentSessionAccountHomesEqual(home, child.accountHome)) {
+      return true
     }
   }
   const key = child.accountKey === undefined ? null : (currentKey?.() ?? null)

@@ -130,7 +130,7 @@ export function createStructuredAgentSessionConversationDelivery(input: {
       deps.store.requireWritableRecord(id),
       stopResting(id, onlyIf)
     ),
-    wakeQueuedDrain: clientDelivery.publishGenerationEnded,
+    wakeQueuedDrain: () => {},
     wakeDelivery: (id) => void loop.wake(id)
   })
   const now = () => deps.now?.() ?? Date.now()
@@ -224,6 +224,8 @@ export function createStructuredAgentSessionConversationDelivery(input: {
     recordRanOptions: (sessionId, fence) =>
       createStructuredAgentSessionRanRecorder({ deps, sessions, now }, sessionId, fence)
   })
+  const rawWake = loop.wake.bind(loop)
+  loop.wake = (id) => (accountAdmission.onChildMayBeReady(id), rawWake(id))
   const keptOpens = new StructuredAgentSessionKeptOpens({
     sessions,
     serialize: input.serialize,

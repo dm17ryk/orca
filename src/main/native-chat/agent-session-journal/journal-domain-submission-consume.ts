@@ -43,6 +43,10 @@ export type JournalDomainQueuePick =
   | { kind: 'selected'; card: QueuedMessageRow | null; owed?: QueuedMessageOwed }
   | { kind: 'needs-custody'; source: AgentMessageSource }
 
+const noWaitingMail = new WeakMap<Database.Database, Map<string, string>>()
+const dbStamp = (db: Database.Database) =>
+  `${Number(db.prepare('SELECT total_changes() AS c').get()?.c ?? 0)}:${Number(db.prepare('PRAGMA data_version').get()?.data_version ?? 0)}`
+
 /** Current ordered cards and exact edit holds are selected on one snapshot, a bounded page at a time. */
 export function nextJournalDomainQueueCard(
   db: Database.Database,
@@ -51,6 +55,11 @@ export function nextJournalDomainQueueCard(
   pauseHead?: SqliteRow
 ): JournalDomainQueuePick {
   const { steer, automatic } = selection
+  const key = `${target.sessionId}\0${target.epoch}`
+  const stamp = selection.skipFreshCards ? dbStamp(db) : null
+  if (stamp && noWaitingMail.get(db)?.get(key) === stamp) {
+    return { kind: 'selected', card: null }
+  }
   let after: { position: number; messageId: string } | undefined
   let pastUnavailableMail = false
   for (;;) {
@@ -69,6 +78,7 @@ export function nextJournalDomainQueueCard(
       }
       FROM journal_queue_cards AS card WHERE card.session_id=? AND card.epoch=?
         AND card.state IN ('waiting','returned')
+        ${selection.skipFreshCards ? "AND json_extract(card.payload_json,'$.body.from.kind')='agent' AND json_extract(card.payload_json,'$.body.from.orchestration.message')='mail-notice'" : ''}
         ${after ? 'AND (card.position,card.message_id)>(?,?)' : ''}
       ORDER BY card.position,card.message_id LIMIT 64`)
       .all(
@@ -78,6 +88,11 @@ export function nextJournalDomainQueueCard(
         ...(after ? [after.position, after.messageId] : [])
       )
     if (rows.length === 0) {
+      if (stamp && !after) {
+        const m = noWaitingMail.get(db) ?? new Map<string, string>()
+        void (m.size >= 512 && m.clear())
+        noWaitingMail.set(db, m.set(key, stamp))
+      }
       return { kind: 'selected', card: null }
     }
     const context = readJournalDomainQueuePauseContext(

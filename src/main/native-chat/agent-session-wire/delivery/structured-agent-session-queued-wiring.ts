@@ -6,7 +6,10 @@ import type {
 import { structuredAgentSessionConversationFence } from '../host/structured-agent-session-provider-child'
 import { captureHostStructuredAgentSessionWork } from '../observations/structured-agent-session-read-work'
 import { StructuredAgentSessionQueuedMessageDrain } from './structured-agent-session-queued-messages'
-import { accountAdmissionFor } from './structured-agent-session-account-admission'
+import {
+  accountAdmissionFor,
+  registerAccountMoveDrainWake
+} from './structured-agent-session-account-admission'
 import { commitPendingStructuredAgentSessionProviderSwitch } from '../operations/structured-agent-session-provider-switch'
 import {
   resolveQueuedStructuredAgentSessionTarget,
@@ -49,6 +52,7 @@ export function wireStructuredAgentSessionQueuedMessages(
     )
   }
   const holdFreshBySession = new Map<string, boolean>()
+  const checking = new Map<string, boolean>()
   const drain = new StructuredAgentSessionQueuedMessageDrain({
     sessions,
     assertQueuedMessageAllowed: (sessionId, messageId) =>
@@ -56,12 +60,21 @@ export function wireStructuredAgentSessionQueuedMessages(
     getRecord: (sessionId) => context().deps.store.getRecord(sessionId),
     serialize: (sessionId, task) =>
       context().serialize(sessionId, async () => {
-        const holdFresh = (await accountAdmissionFor(sessions)?.mustWait(sessionId)) === true
-        holdFreshBySession.set(sessionId, holdFresh)
+        checking.set(sessionId, false)
+        let retry = false
         try {
+          holdFreshBySession.set(
+            sessionId,
+            (await accountAdmissionFor(sessions)?.mustWait(sessionId)) === true
+          )
+          retry = checking.get(sessionId) === true
+          checking.delete(sessionId)
           return await task()
         } finally {
+          const again = retry || checking.get(sessionId) === true
+          checking.delete(sessionId)
           holdFreshBySession.delete(sessionId)
+          void (again && drain.schedule(sessionId))
         }
       }),
     conversationFence: (sessionId) =>
@@ -131,6 +144,9 @@ export function wireStructuredAgentSessionQueuedMessages(
       context().deps.isProviderSwitchReleased?.() ?? isAgentSessionProviderSwitchReleased(),
     logger: deferredStructuredAgentSessionLogger(() => context().deps.logger)
   })
+  registerAccountMoveDrainWake(sessions, (id) =>
+    checking.has(id) ? void checking.set(id, true) : drain.schedule(id)
+  )
   /** Sessions with a republish waiting in their lane: more wakes before it runs add nothing. */
   const republishing = new Set<string>()
   /** Publish the queue again and look for work: what it can hand over may have changed with no write. */
@@ -192,6 +208,10 @@ export function wireStructuredAgentSessionQueuedMessages(
         sessions.touch(sessionId)
       }
       if (inputChanged) {
+        const j = sessions.get(sessionId)?.journal
+        if (j?.queuedMessages.waitingCount() === 0 && j.reopenFloor() === null) {
+          accountAdmissionFor(sessions)?.clearWait(sessionId)
+        }
         drain.schedule(sessionId)
       }
     },

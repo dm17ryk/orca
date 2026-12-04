@@ -276,6 +276,9 @@ export function deleteQueuedStructuredAgentMessage(
         ctx.operationReceipt,
         isSystemMailWithdrawalCaller(caller.callerKey, params.envelope.sessionId)
       )
+      if (withdrawn.length > 0 && ctx.journal.queuedMessages.waitingCount() === 0) {
+        accountAdmissionFor(context.sessions)?.clearWait(ctx.sessionId)
+      }
       return withdrawn.length > 0
         ? { ok: true, value: { deleted: true, messageId } }
         : { ok: true, value: { deleted: false, messageId, disposition: 'withdrawn' } }
