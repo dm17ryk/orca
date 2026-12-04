@@ -14,6 +14,8 @@ import {
   useNativeChatDockJoinedCard
 } from '../pane/dock/native-chat-dock-joined-card'
 import type { useStructuredPromptResponseHold } from './use-structured-prompt-response-hold'
+import { useNativeChatApprovalDeclineWords } from './use-native-chat-approval-decline-words'
+import type { NativeChatApprovalDeclineReply } from './use-native-chat-approval-decline-words'
 
 type PromptResponse = ReturnType<typeof useStructuredPromptResponseHold>
 type PromptItem = Parameters<PromptResponse['holds']>[0]
@@ -25,15 +27,18 @@ export function NativeChatStructuredPromptCard({
   promptResponse,
   onCancel,
   shouldFocus,
-  answerInputRef
+  answerInputRef,
+  declineReply
 }: {
   prompt: PromptItem | null
   promptResponse: PromptResponse
+  declineReply?: NativeChatApprovalDeclineReply
   onCancel: () => void
   shouldFocus: boolean
   answerInputRef: RefObject<HTMLTextAreaElement | null>
 }): React.JSX.Element | null {
   const joined = useNativeChatDockJoinedCard('prompt')
+  const declineWords = useNativeChatApprovalDeclineWords(prompt, promptResponse, declineReply)
   const promptKey = prompt ? `${prompt.itemId}:${prompt.revision}` : undefined
   // Kept with the chat tab: a released chat returns with the question folded if the reader folded it.
   const [collapsed, setCollapsed] = useNativeChatViewState(
@@ -52,6 +57,7 @@ export function NativeChatStructuredPromptCard({
           isSubmitting={promptResponse.holds(prompt)}
           onCancel={onCancel}
           shouldFocus={shouldFocus}
+          declineWords={declineWords}
         />
       </>
     )

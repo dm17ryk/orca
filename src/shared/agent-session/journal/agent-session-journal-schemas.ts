@@ -14,7 +14,10 @@ import { AgentSessionFailureFactSchema } from '../failures/agent-session-failure
 import { knownTags, openDiscriminatedUnion } from './agent-session-journal-open-union'
 import { SubagentEntry } from './agent-session-journal-subagent-schema'
 import { AgentJournalHarnessSwitchSchema } from './agent-session-harness-switch-schema'
-import { AgentJournalApprovalSubjectSchema } from './agent-session-journal-approval-subject-schema'
+import {
+  AgentJournalApprovalMatchedAskRuleSchema as ApprovalMatchedAskRule,
+  AgentJournalApprovalSubjectSchema
+} from './agent-session-journal-approval-subject-schema'
 import type {
   AgentJournalItemBody,
   AgentJournalMessageItem,
@@ -135,6 +138,7 @@ const Resolution = z.object({
       })
     )
     .optional(),
+  feedback: z.string().optional(),
   resolvedBy: z.string().nullable(),
   resolvedByDevice: z
     .discriminatedUnion('kind', [
@@ -143,12 +147,6 @@ const Resolution = z.object({
     ])
     .optional(),
   resolvedAt: z.number().nullable()
-})
-
-const ApprovalMatchedAskRule = z.object({
-  source: z.string(),
-  toolName: z.string(),
-  ruleContent: z.string().optional()
 })
 
 const MessageBody = z.object({
@@ -222,6 +220,7 @@ const KnownItemBody = z.discriminatedUnion('kind', [
     matchedAskRule: ApprovalMatchedAskRule.optional(),
     subject: AgentJournalApprovalSubjectSchema.optional(),
     personOnly: z.literal(true).optional(),
+    declineFeedback: z.literal(true).optional(),
     detail: z.string().nullable(),
     options: z.array(PromptOption),
     resolution: Resolution
