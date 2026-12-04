@@ -76,8 +76,8 @@ type HeldCompactionFailure = {
 /** Per turn writer: the automatic compaction failure its turn's ending decides on. */
 const heldFailures = new WeakMap<ClaudeOpenTurn, HeldCompactionFailure>()
 
-/** Claude reports a failed automatic compaction on a status frame and carries on. A Stop's
- *  abort reports the same way, so the turn's ending decides whether it was a failure. */
+/** Claude reports a failed automatic compaction on a status frame; the turn's ending decides
+ *  whether it is shown. */
 function holdClaudeAutoCompactionFailure(
   turn: ClaudeOpenTurn,
   message: Record<string, unknown>
@@ -103,7 +103,7 @@ function holdClaudeAutoCompactionFailure(
   })
 }
 
-/** At a root result: the turn's held compaction failure, unless the turn was cut short. */
+/** At a root result: the turn's held compaction failure, when the turn failed. */
 export function writeClaudeAutoCompactionFailure(
   sink: ClaudeMessageJournalContext['sink'],
   turn: ClaudeOpenTurn,
@@ -114,7 +114,9 @@ export function writeClaudeAutoCompactionFailure(
     return
   }
   heldFailures.delete(turn)
-  if (claudeResultOutcome(message) !== 'cancellation') {
+  // Claude also reports compactions it declined (too_few_groups) or a Stop cut as failed and
+  // carries on; only a turn that then failed was hurt by it.
+  if (claudeResultOutcome(message) === 'failure') {
     sink.appendItem(held.identity, held.body, { turnScope: turn.turnScope })
   }
 }
