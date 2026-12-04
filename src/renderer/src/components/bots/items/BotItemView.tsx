@@ -210,7 +210,7 @@ export function BotItemBody({
       toast.error(botErrorMessage(error))
     )
   const notes = useBotItemStatusNotes((_items, to, note) => setStatus(to, note))
-  const pending = useBotItemPendingComments(viewBot, item.uid, view.events)
+  const pending = useBotItemPendingComments(viewBot, item.uid, view.events, item)
   const [activityMounted, setActivityMounted] = useState(false)
   // Queue one interruptible mount so store updates cannot keep Activity waiting in a new lane.
   useEffect(() => {

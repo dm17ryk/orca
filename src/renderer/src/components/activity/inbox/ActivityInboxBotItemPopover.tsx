@@ -34,6 +34,10 @@ function shouldIgnoreOutsideInteraction(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(KEEP_OPEN_OUTSIDE_SELECTOR) !== null
 }
 
+// Tracks the latest open Activity popover instance so a closing popover's delayed
+// onCloseAutoFocus never pulls focus back after another popover has taken ownership.
+let latestOpenPopoverInstance = 0
+
 export function ActivityInboxBotItemPopover({
   bot,
   item,
@@ -57,7 +61,6 @@ export function ActivityInboxBotItemPopover({
     <ActivityInboxBotItemPopoverFrame
       bot={bot}
       itemTitle={item.title}
-      currentAskId={item.waitingAsk ?? item.question?.eventId ?? null}
       open={open}
       canOpenInBot={canOpenInBot}
       onOpenChange={onOpenChange}
@@ -82,7 +85,6 @@ export function ActivityInboxBotItemPopover({
 export function ActivityInboxBotItemPopoverFrame({
   bot,
   itemTitle,
-  currentAskId = null,
   open,
   canOpenInBot = true,
   onOpenChange,
@@ -93,7 +95,6 @@ export function ActivityInboxBotItemPopoverFrame({
 }: {
   bot: Bot
   itemTitle: string
-  currentAskId?: string | null
   open: boolean
   canOpenInBot?: boolean
   onOpenChange: (open: boolean) => void
@@ -106,25 +107,21 @@ export function ActivityInboxBotItemPopoverFrame({
   const anchorRef = useRef<HTMLDivElement | null>(null)
   const paneRef = useRef<HTMLDivElement | null>(null)
   const commentRef = useRef<BotItemCommentBoxHandle | null>(null)
-  // Radix fires onCloseAutoFocus in a setTimeout after unmount, so record inside-dismissal intent before closing.
-  const dismissedFromInsideRef = useRef(false)
-  // Each open instance gets a unique token so late responses from an exiting or previous open never close or move focus.
-  const nextOpenTokenRef = useRef(0)
+  // Each open instance gets a unique token so late responses or delayed onCloseAutoFocus from an
+  // exiting or previous open never close a newer pane or steal focus back from another row.
   const activeOpenTokenRef = useRef<number | null>(null)
-  const currentAskIdRef = useRef<string | null>(null)
-
-  useLayoutEffect(() => {
-    currentAskIdRef.current = currentAskId
-  }, [currentAskId])
+  const lastOwnTokenRef = useRef<number | null>(null)
+  const closingTokenRef = useRef<number | null>(null)
 
   useLayoutEffect(() => {
     if (!open) {
       activeOpenTokenRef.current = null
       return
     }
-    dismissedFromInsideRef.current = false
-    const token = ++nextOpenTokenRef.current
+    closingTokenRef.current = null
+    const token = ++latestOpenPopoverInstance
     activeOpenTokenRef.current = token
+    lastOwnTokenRef.current = token
     return () => {
       if (activeOpenTokenRef.current === token) {
         activeOpenTokenRef.current = null
@@ -133,8 +130,8 @@ export function ActivityInboxBotItemPopoverFrame({
   }, [open])
 
   const closeFromInside = (): void => {
+    closingTokenRef.current = activeOpenTokenRef.current
     activeOpenTokenRef.current = null
-    dismissedFromInsideRef.current = true
     onOpenChange(false)
   }
 
@@ -142,9 +139,6 @@ export function ActivityInboxBotItemPopoverFrame({
 
   const handleAnswerSubmitted = useLatestHandler((askId: string, token: number | null): void => {
     if (token === null || activeOpenTokenRef.current !== token) {
-      return
-    }
-    if (currentAskIdRef.current !== null && currentAskIdRef.current !== askId) {
       return
     }
     onAnswered?.(askId)
@@ -165,7 +159,7 @@ export function ActivityInboxBotItemPopoverFrame({
 
   const openInBot = (): void => {
     activeOpenTokenRef.current = null
-    dismissedFromInsideRef.current = false
+    closingTokenRef.current = null
     onOpenInBot()
   }
 
@@ -183,14 +177,33 @@ export function ActivityInboxBotItemPopoverFrame({
         sticky="always"
         wheelScroll
         onOpenAutoFocus={(event) => {
-          dismissedFromInsideRef.current = false
+          closingTokenRef.current = null
           event.preventDefault()
           paneRef.current?.focus({ preventScroll: true })
         }}
         onCloseAutoFocus={(event) => {
-          if (dismissedFromInsideRef.current) {
-            dismissedFromInsideRef.current = false
+          const closingToken = closingTokenRef.current
+          closingTokenRef.current = null
+          // Another popover opened (or this one reopened) before our delayed callback fired:
+          // prevent Radix from pulling focus back to this anchor.
+          if (
+            lastOwnTokenRef.current !== null &&
+            lastOwnTokenRef.current !== latestOpenPopoverInstance
+          ) {
             event.preventDefault()
+            return
+          }
+          if (closingToken === null || closingToken !== latestOpenPopoverInstance) {
+            return
+          }
+          event.preventDefault()
+          const active = document.activeElement
+          const focusOwnedByClosingPane =
+            active === null ||
+            active === document.body ||
+            active === document.documentElement ||
+            paneRef.current?.contains(active) === true
+          if (focusOwnedByClosingPane) {
             anchorRef.current
               ?.querySelector<HTMLButtonElement>('[data-activity-inbox-row-button]')
               ?.focus({
@@ -203,11 +216,11 @@ export function ActivityInboxBotItemPopoverFrame({
             event.preventDefault()
             return
           }
-          dismissedFromInsideRef.current = true
+          closingTokenRef.current = activeOpenTokenRef.current
         }}
         onInteractOutside={(event) => {
           if (!shouldIgnoreOutsideInteraction(event.target)) {
-            dismissedFromInsideRef.current = false
+            closingTokenRef.current = null
           }
         }}
         onPointerDownOutside={(event) => {

@@ -143,6 +143,8 @@ export type BotItemPendingCommentDelivery = {
   starting?: (entry: BotItemPendingComment) => void
   /** The host accepted this post (not called on failure, read reconciliation, or discard). */
   posted?: (entry: BotItemPendingComment) => void
+  /** Called when an attempt ends without posting (failure or discard). */
+  settled?: (entry: BotItemPendingComment) => void
 }
 
 export type BotItemPendingComments = {
@@ -230,6 +232,7 @@ function deliver(
       (error: unknown) => {
         const replaced = entry.questionId !== null && hostCode(error) === 'item_changed'
         delivery.failed(error, replaced)
+        delivery.settled?.(entry)
         if (replaced) {
           update(key, id, null)
           delivery.returnText(botItemPendingCommentText(entry), entry)
@@ -343,6 +346,9 @@ export function createBotItemPendingCommentsHook({
         // It may be on the host: what it answered isn't offered to send again.
         if (entry?.mayHaveArrived) {
           delivery.delivered?.(entry)
+        }
+        if (entry) {
+          delivery.settled?.(entry)
         }
         update(key, id, null)
       }

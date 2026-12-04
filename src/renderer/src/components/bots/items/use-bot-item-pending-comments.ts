@@ -10,8 +10,12 @@ import {
   BOTS_ITEM_COMMENT_SKILLS_RUNTIME_CAPABILITY,
   BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY
 } from '../../../../../shared/bot-runtime-capabilities'
-import type { BotItemEvent } from '../../../../../shared/bots/bot-items'
+import type { BotItem, BotItemEvent } from '../../../../../shared/bots/bot-items'
 import { botItemQuestionShape } from '../../../../../shared/bots/bot-item-ask'
+import {
+  botItemHostWaitingAsk,
+  botItemWaitingAsk
+} from '../../../../../shared/bots/bot-item-question-answers'
 import {
   botItemPendingCommentText,
   createBotItemPendingCommentsHook,
@@ -33,34 +37,35 @@ const usePendingComments = createBotItemPendingCommentsHook({ useEffect, useSync
 export function useBotItemPendingComments(
   bot: BotRef,
   uid: string,
-  events: readonly BotItemEvent[]
+  events: readonly BotItemEvent[],
+  item?: Pick<BotItem, 'status' | 'question' | 'waitingAsk'>
 ): BotItemPendingComments {
   const t = useTranslate()
   const answerSubmission = useBotItemAnswerSubmitted()
   const mountedRef = useRef(true)
   const submitTokensRef = useRef(new Map<string, number | null>())
-  const latestAskId =
-    events.findLast(
-      (event) =>
-        event.kind === 'commented' &&
-        event.actor.kind !== 'owner' &&
-        botItemQuestionShape(event.data).decisions.length > 0
-    )?.id ?? null
-  const latestAskIdRef = useRef<string | null>(null)
+  const shownAskId = item
+    ? (botItemWaitingAsk(item, events)?.askId ?? botItemHostWaitingAsk(item))
+    : (events.findLast(
+        (event) =>
+          event.kind === 'commented' &&
+          event.actor.kind !== 'owner' &&
+          botItemQuestionShape(event.data).decisions.length > 0
+      )?.id ?? null)
+  const shownAskIdRef = useRef<string | null>(null)
   useLayoutEffect(() => {
-    latestAskIdRef.current = latestAskId
-  }, [latestAskId])
+    shownAskIdRef.current = shownAskId
+  }, [shownAskId])
   useEffect(() => {
+    const tokens = submitTokensRef.current
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      tokens.clear()
     }
   }, [])
   const notifyAnswerSubmitted = useLatestHandler((askId: string, token: number | null) => {
-    if (
-      mountedRef.current &&
-      (latestAskIdRef.current === null || latestAskIdRef.current === askId)
-    ) {
+    if (mountedRef.current && (shownAskIdRef.current === null || shownAskIdRef.current === askId)) {
       answerSubmission?.onSubmitted(askId, token)
     }
   })
@@ -101,7 +106,9 @@ export function useBotItemPendingComments(
       }
     },
     starting: (entry) => {
-      submitTokensRef.current.set(entry.event.id, answerSubmission?.captureToken() ?? null)
+      if (answerSubmission && (entry.intent || entry.origin)) {
+        submitTokensRef.current.set(entry.event.id, answerSubmission.captureToken())
+      }
     },
     posted: (entry) => {
       const token = submitTokensRef.current.get(entry.event.id) ?? null
@@ -110,6 +117,9 @@ export function useBotItemPendingComments(
       if (askId) {
         notifyAnswerSubmitted(askId, token)
       }
+    },
+    settled: (entry) => {
+      submitTokensRef.current.delete(entry.event.id)
     },
     requestIds: botHostTakes(bot, BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY),
     questionIds: botHostTakes(bot, BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY),
