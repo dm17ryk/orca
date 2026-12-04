@@ -184,11 +184,12 @@ export function ActivityInboxBotItemPopoverFrame({
         onCloseAutoFocus={(event) => {
           const closingToken = closingTokenRef.current
           closingTokenRef.current = null
-          // Another popover opened (or this one reopened) before our delayed callback fired:
-          // prevent Radix from pulling focus back to this anchor.
+          // If this popover already reopened or another popover opened before our delayed
+          // callback fired, prevent Radix from pulling focus back to this anchor.
           if (
-            lastOwnTokenRef.current !== null &&
-            lastOwnTokenRef.current !== latestOpenPopoverInstance
+            activeOpenTokenRef.current !== null ||
+            (lastOwnTokenRef.current !== null &&
+              lastOwnTokenRef.current !== latestOpenPopoverInstance)
           ) {
             event.preventDefault()
             return
