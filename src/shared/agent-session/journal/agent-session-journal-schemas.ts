@@ -13,15 +13,15 @@ import { AgentJournalThreadGoalStateSchema } from './agent-session-journal-threa
 import { AgentSessionFailureFactSchema } from '../failures/agent-session-failure-fact-schema'
 import { knownTags, openDiscriminatedUnion } from './agent-session-journal-open-union'
 import { SubagentEntry } from './agent-session-journal-subagent-schema'
-import { AgentJournalHarnessSwitchSchema } from './agent-session-harness-switch-schema'
+import * as StatusRowSchemas from './agent-session-status-row-schemas'
 import { AgentJournalApprovalSubjectSchema } from './agent-session-journal-approval-subject-schema'
-import type {
-  AgentJournalItemBody,
-  AgentJournalMessageItem,
-  AgentJournalResolution,
-  AgentJournalRenderItem
+import {
+  AGENT_JOURNAL_PROMPT_INTENTS,
+  type AgentJournalItemBody,
+  type AgentJournalMessageItem,
+  type AgentJournalResolution,
+  type AgentJournalRenderItem
 } from './agent-session-journal-types'
-import { AGENT_JOURNAL_PROMPT_INTENTS } from './agent-session-journal-types'
 
 const ToolMetadata = {
   mcpIdentity: z.object({ server: z.string(), tool: z.string() }).optional(),
@@ -259,7 +259,8 @@ const KnownItemBody = z.discriminatedUnion('kind', [
         sourceMissing: z.literal(true).optional()
       })
       .optional(),
-    harnessSwitch: AgentJournalHarnessSwitchSchema.optional()
+    harnessSwitch: StatusRowSchemas.AgentJournalHarnessSwitchSchema.optional(),
+    compaction: StatusRowSchemas.AgentJournalCompactionTokensSchema
   }),
   z.object({
     kind: z.literal('turn'),

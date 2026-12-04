@@ -102,6 +102,10 @@ export class ClaudeOpenTurn {
     return this.current ? claudeCurrentTurnIdentity(this.current) : null
   }
 
+  get stopRequested(): boolean {
+    return this.current?.interruptRequested === true
+  }
+
   get command(): ClaudeCommandTurn | null {
     return this.current?.command ?? null
   }
@@ -202,9 +206,9 @@ export class ClaudeOpenTurn {
     this.cycleTurn = turn
   }
 
-  commandInterruptRequested(turnId: string): void {
-    if (this.current?.command && this.current.turnId === turnId) {
-      this.current.command.interruptRequested = true
+  interruptRequested(turnId: string): void {
+    if (this.current?.turnId === turnId) {
+      this.current.interruptRequested = true
     }
   }
 

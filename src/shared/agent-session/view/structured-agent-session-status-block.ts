@@ -100,6 +100,14 @@ export function structuredAgentSessionStatusBlock(
           }
         }
       : {}),
+    ...(body.compaction && presentation === 'compaction'
+      ? {
+          compaction: {
+            ...(body.compaction.tokensBefore ? { tokensBefore: body.compaction.tokensBefore } : {}),
+            ...(body.compaction.tokensAfter ? { tokensAfter: body.compaction.tokensAfter } : {})
+          }
+        }
+      : {}),
     ...(failure?.kind === 'usageLimitReached' && turnScope?.kind === 'turn'
       ? { usageLimitTurnItemId: turnScope.turnItemId }
       : {}),

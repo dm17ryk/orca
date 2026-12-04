@@ -1,6 +1,13 @@
 import { isRootClaudeFrame } from '../turns/claude-turn-opening'
 import type { ClaudeMessageJournalContext } from './claude-message-journaling'
-import { claudeText } from './claude-structured-item-translation'
+import { claudeRecord, claudeText } from './claude-structured-item-translation'
+import {
+  agentSessionFailureFact,
+  providerDiagnostic
+} from '../../../../shared/agent-session/failures/agent-session-failure'
+import { agentSessionFailureWords } from '../../../../shared/agent-session/failures/agent-session-failure-words'
+import { TUI_AGENT_DISPLAY_NAMES } from '../../../../shared/agent-launch/catalog/tui-agent-display-names'
+import { agentSessionCompactionRow } from '../../../../shared/agent-session/conversation-context/agent-session-compaction'
 import type { AgentJournalItemIdentity } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 
 export function claudeCompactionIdentity(
@@ -17,11 +24,26 @@ export function claudeCompactionIdentity(
     : null
 }
 
+/** The compaction row for a boundary, with the sizes Claude reported: the live stream spells them
+ *  snake_case, the saved transcript camelCase. */
+export function claudeCompactionRow(message: Record<string, unknown>) {
+  const live = claudeRecord(message.compact_metadata)
+  const saved = claudeRecord(message.compactMetadata)
+  return agentSessionCompactionRow(
+    live?.pre_tokens ?? saved?.preTokens,
+    live?.post_tokens ?? saved?.postTokens
+  )
+}
+
 export function journalClaudeCompaction(
   { sink, turn }: Pick<ClaudeMessageJournalContext, 'sink' | 'turn'>,
   message: Record<string, unknown>,
   observedAt: number
 ): boolean {
+  if (message.type === 'system' && message.compact_result === 'failed') {
+    journalClaudeAutoCompactionFailure({ sink, turn }, message, observedAt)
+    return false
+  }
   if (message.type !== 'system' || message.subtype !== 'compact_boundary') {
     return false
   }
@@ -32,12 +54,40 @@ export function journalClaudeCompaction(
   const identity = claudeCompactionIdentity(message)
   if (identity) {
     // The boundary UUID upserts the same durable row on duplicate delivery or resume.
-    sink.appendItem(
-      identity,
-      { kind: 'status', text: 'Context compacted', presentation: 'compaction' },
-      { turnScope: turn.turnScope, observedAt, lifecycle: true }
-    )
+    sink.appendItem(identity, claudeCompactionRow(message), {
+      turnScope: turn.turnScope,
+      observedAt,
+      lifecycle: true
+    })
     sink.publish()
   }
   return true
+}
+
+/** Claude reports an automatic compaction that failed on a status frame, then carries on; a Stop's cut is no failure. */
+function journalClaudeAutoCompactionFailure(
+  { sink, turn }: Pick<ClaudeMessageJournalContext, 'sink' | 'turn'>,
+  message: Record<string, unknown>,
+  observedAt: number
+): void {
+  const sessionId = claudeText(message.session_id)
+  const uuid = claudeText(message.uuid)
+  if (turn.command || turn.stopRequested || !isRootClaudeFrame(message) || !sessionId || !uuid) {
+    return
+  }
+  const words = claudeText(message.compact_error)
+  const detail = words === null ? undefined : providerDiagnostic(words, 'person')
+  sink.appendItem(
+    { provider: 'claude', sessionId, uuid },
+    {
+      kind: 'status',
+      ...agentSessionFailureWords(agentSessionFailureFact('compactionFailed', { detail }), {
+        surface: 'row',
+        agentName: TUI_AGENT_DISPLAY_NAMES.claude
+      }),
+      tone: 'error'
+    },
+    { turnScope: turn.turnScope, observedAt }
+  )
+  sink.publish()
 }

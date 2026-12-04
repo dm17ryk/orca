@@ -526,7 +526,10 @@
       "autoReviewDenied": "La revisión automática de {{agent}} denegó: {{action}}",
       "notSignedIn": "{{agent}} no ha iniciado sesión.",
       "signInAccountHint": "Vuelve a iniciar sesión en esta cuenta en el ordenador que ejecuta este chat",
-      "signedInSendAgain": "Sesión iniciada. Vuelve a enviarlo."
+      "signedInSendAgain": "Sesión iniciada. Vuelve a enviarlo.",
+      "compactionTokens": "{{before}} → {{after}} tokens",
+      "compactionTokensBefore": "desde {{before}} tokens",
+      "compactionTokensAfter": "ahora {{after}} tokens"
     },
     "ciResultLine": {
       "failingLead": "CI fallando en",
@@ -818,7 +821,8 @@
       "toggleDetails": "Alternar detalles del turno",
       "workedFor": "Trabajó durante {{value0}}",
       "working": "Trabajando…",
-      "workingFor": "Trabajando durante {{value0}}"
+      "workingFor": "Trabajando durante {{value0}}",
+      "compacting": "Compactando el contexto…"
     },
     "usageLimit": {
       "reached": "{{agent}} alcanzó su límite de uso.",

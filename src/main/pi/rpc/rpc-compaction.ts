@@ -9,7 +9,11 @@ import type {
   StructuredAgentSessionCommandRun
 } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import type { ProviderTimelineEvent } from '../../native-chat/agent-session-timeline/provider-timeline-event'
-import { PROVIDER_COMPACTING_ACTIVITY } from '../../native-chat/agent-session-wire/providers/provider-frame-activity'
+import { randomUUID } from 'node:crypto'
+import {
+  AGENT_SESSION_COMPACTING_ACTIVITY,
+  agentSessionCompactionRow
+} from '../../../shared/agent-session/conversation-context/agent-session-compaction'
 import { JsonlRpcResponseError } from '../../jsonl-rpc/peer-reply'
 import type { PiRpcContextUsage } from './rpc-context-usage'
 import type { PiRpcSession } from './rpc-session'
@@ -25,13 +29,17 @@ export class PiRpcCompaction {
 
   start(): ProviderTimelineEvent[] {
     this.current ??= Promise.withResolvers()
-    return [...this.context.compacting(), { type: 'activity', text: PROVIDER_COMPACTING_ACTIVITY }]
+    return [
+      ...this.context.compacting(),
+      { type: 'activity', text: AGENT_SESSION_COMPACTING_ACTIVITY }
+    ]
   }
 
-  end(result?: unknown): ProviderTimelineEvent[] {
+  /** Pi's end event: its result on success, an error message on failure, `aborted` when stopped. */
+  end(frame: Record<string, unknown>): ProviderTimelineEvent[] {
     this.release()
-    this.context.compacted(result)
-    return [{ type: 'activity', text: null }]
+    this.context.compacted(frame.result)
+    return [{ type: 'activity', text: null }, ...piCompactionRow(frame)]
   }
 
   /** Pi refuses prompts during a requested compaction; like Pi's own TUI, sends wait for any. */
@@ -46,6 +54,38 @@ export class PiRpcCompaction {
     this.current?.resolve()
     this.current = undefined
   }
+}
+
+function piCompactionRow(frame: Record<string, unknown>): ProviderTimelineEvent[] {
+  const result = frame.result
+  const item = `compaction:${randomUUID()}`
+  if (typeof result === 'object' && result !== null) {
+    const { tokensBefore, estimatedTokensAfter } = result as Record<string, unknown>
+    return [
+      {
+        type: 'item.close',
+        item,
+        body: agentSessionCompactionRow(tokensBefore, estimatedTokensAfter)
+      }
+    ]
+  }
+  if (frame.aborted === true || typeof frame.errorMessage !== 'string') {
+    return []
+  }
+  const failure = agentSessionFailureFact('compactionFailed', {
+    detail: providerDiagnostic(frame.errorMessage, 'person')
+  })
+  return [
+    {
+      type: 'item.close',
+      item,
+      body: {
+        kind: 'status',
+        ...agentSessionFailureWords(failure, { agentName: 'Pi', surface: 'row' }),
+        tone: 'error'
+      }
+    }
+  ]
 }
 
 export async function compactPiRpcSession(

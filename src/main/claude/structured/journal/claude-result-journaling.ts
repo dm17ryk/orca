@@ -89,7 +89,9 @@ export function journalClaudeResult(
     prompts.retryPendingCancellations()
   }
   const command = settlesTurn ? turn.command : null
-  const commandResult = command ? claudeCommandEnd(command, message, observedAt) : null
+  const commandResult = command
+    ? claudeCommandEnd(command, message, observedAt, turn.stopRequested)
+    : null
   if (command && !commandResult) {
     return
   }

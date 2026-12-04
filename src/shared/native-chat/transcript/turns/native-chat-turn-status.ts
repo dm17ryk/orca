@@ -1,3 +1,4 @@
+import { AGENT_SESSION_COMPACTING_ACTIVITY } from '../../../agent-session/conversation-context/agent-session-compaction'
 // Shared turn status/copy for desktop translations and direct mobile rendering; platforms own their clocks.
 
 import type { AgentTurnOutcome } from '../../../agent-status/lifecycle/agent-turn-outcome'
@@ -6,6 +7,7 @@ export const NATIVE_CHAT_TURN_STATUS_COPY = {
   thinking: 'Thinking',
   working: 'Working…',
   stopping: 'Stopping…',
+  compacting: 'Compacting context…',
   waitingFor: 'Waiting for {{agent}}…',
   /** The composer's placeholder while the chat reads Stopping, where the host queues sends. */
   queueAfterStop: 'Queue a message to run after the stop',
@@ -92,6 +94,8 @@ export type NativeChatActiveTurnLabel =
   | { source: 'activity'; text: string }
   | { source: 'status'; key: 'thinking' | 'working' | 'stopping' }
   | { source: 'waiting'; agentName: string }
+  /** The agent is compacting its context: the line is drawn as the compaction row, running. */
+  | { source: 'compacting' }
 
 /** Label priority: Stop, live provider activity, reasoning, the agent awaited. The turn bar owns the clock; share labels across desktop/mobile. */
 export function describeNativeChatActiveTurnLabel({
@@ -109,6 +113,9 @@ export function describeNativeChatActiveTurnLabel({
     return { source: 'status', key: 'stopping' }
   }
   const text = activityText?.trim()
+  if (text === AGENT_SESSION_COMPACTING_ACTIVITY) {
+    return { source: 'compacting' }
+  }
   if (text) {
     return { source: 'activity', text }
   }
@@ -129,7 +136,9 @@ export function formatNativeChatActiveTurnLabel(
     ? label.text
     : label.source === 'waiting'
       ? NATIVE_CHAT_TURN_STATUS_COPY.waitingFor.replaceAll('{{agent}}', label.agentName)
-      : NATIVE_CHAT_TURN_STATUS_COPY[label.key]
+      : label.source === 'compacting'
+        ? NATIVE_CHAT_TURN_STATUS_COPY.compacting
+        : NATIVE_CHAT_TURN_STATUS_COPY[label.key]
 }
 
 /** Resolve the turn bar's label in English. For platforms without i18n (mobile). */

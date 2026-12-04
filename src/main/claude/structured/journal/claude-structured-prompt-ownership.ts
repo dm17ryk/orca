@@ -114,9 +114,9 @@ export async function cancelClaudeStructuredTurn(input: {
         session.fence === request.fence &&
         session.acquisitionGeneration === acquisitionGeneration &&
         (compactionOwnsTurn() || (owned && dispatchAdmissionIsCurrent()))
-      // Suppress compaction reporting when the interrupted command ends.
-      if (current && compactionOwnsTurn()) {
-        session.translator?.commandInterruptRequested(requestedTurnId)
+      // A compaction this Stop cuts short is not reported as failed.
+      if (current) {
+        session.translator?.interruptRequested(requestedTurnId)
       }
       return current
     },

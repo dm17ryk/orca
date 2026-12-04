@@ -16,6 +16,12 @@ import { LOOK_AROUND_OFF_NOTE_PRESENTATION } from '../../../bots/bot-look-around
 import { AGENT_SESSION_FORKED_FROM_PRESENTATION } from '../../../agent-session/lifecycle/records/agent-session-fork'
 import { AGENT_SESSION_HARNESS_SWITCHED_PRESENTATION } from '../../../agent-session/lifecycle/provider-switch/agent-session-provider-switch'
 import type { NativeChatBlock, NativeChatTextBlock } from '../../native-chat-types'
+import { formatContextTokenCount } from '../../native-chat-context-usage-summary'
+import type { AgentSessionCompactionTokens } from '../../../agent-session/conversation-context/agent-session-compaction'
+import {
+  readWholeAgentSessionFailureFact,
+  type AgentSessionFailureFact
+} from '../../../agent-session/failures/agent-session-failure'
 import {
   readCodexAutoReviewDenialFrame,
   type CodexAutoReviewDenial
@@ -33,7 +39,9 @@ export type NativeChatNoticeTone = 'warning' | 'error' | 'notice'
 
 export type NativeChatNoticeLook =
   /** A rule across the chat with its label. */
-  | { kind: 'divider'; label: 'compaction' | 'contextCleared' }
+  | { kind: 'divider'; label: 'contextCleared' }
+  /** Where the agent's history was summarized, with the sizes it reported; or the compaction that failed. */
+  | ({ kind: 'compaction'; failure: AgentSessionFailureFact | null } & AgentSessionCompactionTokens)
   /** The rule after a fork's inherited history, naming the chat it came from. */
   | {
       kind: 'forked-from'
@@ -91,7 +99,11 @@ export function nativeChatNoticeBlock(
 export function nativeChatNoticeLook(block: NativeChatTextBlock): NativeChatNoticeLook {
   const { presentation } = block
   if (presentation === 'compaction') {
-    return { kind: 'divider', label: 'compaction' }
+    return { kind: 'compaction', failure: null, ...block.compaction }
+  }
+  const failure = readWholeAgentSessionFailureFact(block.failure)
+  if (failure?.kind === 'compactionFailed' || failure?.kind === 'compactionUnconfirmed') {
+    return { kind: 'compaction', failure }
   }
   if (presentation === 'context-cleared') {
     return { kind: 'divider', label: 'contextCleared' }
@@ -181,4 +193,18 @@ export function nativeChatNoticeLook(block: NativeChatTextBlock): NativeChatNoti
 function forkedFromSourceName(text: string): string {
   const lead = `${NATIVE_CHAT_NOTICE_COPY.forkedFrom} `
   return text.startsWith(lead) ? text.slice(lead.length) : text
+}
+
+/** Which sizes line a compaction row shows, with its formatted values; null when none was reported. */
+export function nativeChatCompactionSizes({
+  tokensBefore,
+  tokensAfter
+}: AgentSessionCompactionTokens): {
+  copy: 'tokens' | 'tokensBefore' | 'tokensAfter'
+  values: { before?: string; after?: string }
+} | null {
+  const before = tokensBefore ? formatContextTokenCount(tokensBefore) : undefined
+  const after = tokensAfter ? formatContextTokenCount(tokensAfter) : undefined
+  const copy = before ? (after ? 'tokens' : 'tokensBefore') : after ? 'tokensAfter' : null
+  return copy ? { copy, values: { before, after } } : null
 }
