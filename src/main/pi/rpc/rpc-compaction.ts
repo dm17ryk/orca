@@ -69,7 +69,12 @@ function piCompactionRow(frame: Record<string, unknown>): ProviderTimelineEvent[
       }
     ]
   }
-  if (frame.aborted === true || typeof frame.errorMessage !== 'string') {
+  // A /compact's failure is its request's rejection, written by the command turn.
+  if (
+    frame.type !== 'auto_compaction_end' ||
+    frame.aborted === true ||
+    typeof frame.errorMessage !== 'string'
+  ) {
     return []
   }
   const failure = agentSessionFailureFact('compactionFailed', {

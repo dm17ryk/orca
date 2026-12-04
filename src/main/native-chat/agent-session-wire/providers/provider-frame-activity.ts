@@ -105,6 +105,12 @@ export function codexProviderFrameActivity(
         : 'Waiting'
     }
   }
+  if (
+    method === 'thread/compacted' ||
+    (method === 'item/completed' && itemType === 'contextCompaction')
+  ) {
+    return null
+  }
   if (method !== 'item/started') {
     return undefined
   }

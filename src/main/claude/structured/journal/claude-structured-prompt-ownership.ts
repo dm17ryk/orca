@@ -79,6 +79,11 @@ export async function cancelClaudeStructuredTurn(input: {
       (liveTurnId === requestedTurnId ||
         (liveTurnId === null && session.dispatchWaiters.length > 0)))
   ) {
+    // A compaction this Stop cuts short is not reported as failed.
+    const stopping = session.translator?.currentTurnId
+    if (stopping) {
+      session.translator?.interruptRequested(stopping)
+    }
     return cancelClaudeConversation(
       session,
       sessions,

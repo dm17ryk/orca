@@ -35,7 +35,10 @@ function isCodexCompactionStart(method: string, params: unknown): boolean {
 }
 
 export class CodexJournalCompactions {
-  private readonly turns = new Map<string, 'item' | 'legacy'>()
+  private readonly turns = new Map<
+    string,
+    { source: 'item' | 'legacy'; sizes?: { before?: number; after?: number } }
+  >()
   /** Per thread: the usage Codex last reported. */
   private readonly usage = new Map<string, { used: number; spent: unknown }>()
   /** Per thread, while compacting: the size it started from and the size after. Before completing
@@ -71,10 +74,11 @@ export class CodexJournalCompactions {
     const key = codexCompactionKey(event.threadId, turnId)
     const source = event.method === 'item/completed' ? 'item' : 'legacy'
     const previous = this.turns.get(key)
-    if (previous === 'item' || previous === source) {
+    if (previous?.source === 'item' || previous?.source === source) {
       return CODEX_JOURNAL_ADMITTED
     }
-    const sizes = this.running.get(event.threadId)
+    // The canonical item replacing its legacy fallback keeps the sizes measured for it.
+    const sizes = this.running.get(event.threadId) ?? previous?.sizes
     const admission = appendCodexLifecycleItem(
       this.sink,
       { provider: 'orca', clientMessageId: `codex-compaction:${key}` },
@@ -88,7 +92,7 @@ export class CodexJournalCompactions {
     if (!published.accepted) {
       return published
     }
-    this.turns.set(key, source)
+    this.turns.set(key, { source, sizes })
     this.running.delete(event.threadId)
     while (this.turns.size > MAX_CODEX_GENERIC_TURN_BUCKETS) {
       const oldest = this.turns.keys().next().value
