@@ -37,6 +37,7 @@ export function ActivityInboxBotItemPopover({
   canOpenInBot = true,
   onOpenChange,
   onOpenInBot,
+  onAnswered,
   renderAnchor
 }: {
   bot: Bot
@@ -45,6 +46,7 @@ export function ActivityInboxBotItemPopover({
   canOpenInBot?: boolean
   onOpenChange: (open: boolean) => void
   onOpenInBot: () => void
+  onAnswered?: () => void
   renderAnchor: (controlsId: string, anchorRef: React.Ref<HTMLDivElement>) => React.ReactNode
 }): React.JSX.Element {
   return (
@@ -55,6 +57,7 @@ export function ActivityInboxBotItemPopover({
       canOpenInBot={canOpenInBot}
       onOpenChange={onOpenChange}
       onOpenInBot={onOpenInBot}
+      onAnswered={onAnswered}
       renderAnchor={renderAnchor}
     >
       {(commentRef) => (
@@ -78,6 +81,7 @@ export function ActivityInboxBotItemPopoverFrame({
   canOpenInBot = true,
   onOpenChange,
   onOpenInBot,
+  onAnswered,
   renderAnchor,
   children
 }: {
@@ -87,6 +91,7 @@ export function ActivityInboxBotItemPopoverFrame({
   canOpenInBot?: boolean
   onOpenChange: (open: boolean) => void
   onOpenInBot: () => void
+  onAnswered?: () => void
   renderAnchor: (controlsId: string, anchorRef: React.Ref<HTMLDivElement>) => React.ReactNode
   children: (commentRef: React.RefObject<BotItemCommentBoxHandle | null>) => React.ReactNode
 }): React.JSX.Element {
@@ -100,6 +105,11 @@ export function ActivityInboxBotItemPopoverFrame({
   const closeFromInside = (): void => {
     dismissedFromInsideRef.current = true
     onOpenChange(false)
+  }
+
+  const handleAnswerSubmitted = (): void => {
+    onAnswered?.()
+    closeFromInside()
   }
 
   const openInBot = (): void => {
@@ -166,6 +176,7 @@ export function ActivityInboxBotItemPopoverFrame({
           commentRef={commentRef}
           canOpenInBot={canOpenInBot}
           onClose={closeFromInside}
+          onAnswerSubmitted={handleAnswerSubmitted}
           onOpenInBot={openInBot}
         >
           {children}
@@ -181,6 +192,7 @@ function ActivityInboxBotItemPopoverPane({
   commentRef,
   canOpenInBot,
   onClose,
+  onAnswerSubmitted,
   onOpenInBot,
   children
 }: {
@@ -189,6 +201,7 @@ function ActivityInboxBotItemPopoverPane({
   commentRef: React.RefObject<BotItemCommentBoxHandle | null>
   canOpenInBot: boolean
   onClose: () => void
+  onAnswerSubmitted: () => void
   onOpenInBot: () => void
   children: (commentRef: React.RefObject<BotItemCommentBoxHandle | null>) => React.ReactNode
 }): React.JSX.Element {
@@ -244,7 +257,7 @@ function ActivityInboxBotItemPopoverPane({
         </Button>
       </div>
       <fieldset disabled={offline} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <BotItemAnswerSubmittedContext value={onClose}>
+        <BotItemAnswerSubmittedContext value={onAnswerSubmitted}>
           {children(commentRef)}
         </BotItemAnswerSubmittedContext>
       </fieldset>

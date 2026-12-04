@@ -1,7 +1,7 @@
 // One notification in the flat inbox, and how each kind draws: an agent (or a bot's own chat), a bot's item in
 // Needs you, or an access request. Every row has one shape: avatar, who, when, what, and where.
-import React from 'react'
-import { CircleHelp, UserPlus } from 'lucide-react'
+import React, { useState } from 'react'
+import { Check, CircleHelp, UserPlus } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store'
 import { reviewAccessRequest, type HostAccessRequest } from '@/lib/bot-access-requests'
@@ -227,6 +227,9 @@ function ItemEntryRow({
   const { bot, item } = entry
   const t = useTranslate()
   const ask = item.question?.gist ?? item.waitingAsk
+  const currentAskKey = item.waitingAsk ?? item.question?.eventId ?? item.lastEventId
+  const [answeredAskKey, setAnsweredAskKey] = useState<string | null>(null)
+  const answered = answeredAskKey === currentAskKey
   const canOpenInBot = !(entry.gone && !botItemLastRead(bot, item.uid))
   const controls = useActivityInboxRowControls(entry)
   const openFullInBot = (): void => {
@@ -244,6 +247,7 @@ function ItemEntryRow({
       canOpenInBot={canOpenInBot}
       onOpenChange={(nextOpen) => onPopoverOpenChange?.(entry.key, nextOpen)}
       onOpenInBot={openFullInBot}
+      onAnswered={() => setAnsweredAskKey(currentAskKey)}
       renderAnchor={(controlsId, anchorRef) => (
         <ActivityInboxRow
           ref={anchorRef}
@@ -253,9 +257,23 @@ function ItemEntryRow({
           title={bot.name}
           timestamp={item.lastActivityAt}
           line={item.title}
-          contextIcon={<CircleHelp className="size-3" aria-hidden />}
-          context={`${formatBotItemNumber(item.number)} · ${ask ? plainLine(ask) : t('activityInbox.itemNeedsYou', 'Needs you')}`}
-          badge={entry.todo && !entry.gone ? t('activityInbox.toDo', 'To do') : undefined}
+          contextIcon={
+            answered ? (
+              <Check className="size-3" aria-hidden />
+            ) : (
+              <CircleHelp className="size-3" aria-hidden />
+            )
+          }
+          context={`${formatBotItemNumber(item.number)} · ${
+            answered
+              ? t('bots.items.ask.answered', 'Answered')
+              : ask
+                ? plainLine(ask)
+                : t('activityInbox.itemNeedsYou', 'Needs you')
+          }`}
+          badge={
+            entry.todo && !entry.gone && !answered ? t('activityInbox.toDo', 'To do') : undefined
+          }
           selected={selected}
           popupExpanded={popoverOpen}
           popupControlsId={controlsId}

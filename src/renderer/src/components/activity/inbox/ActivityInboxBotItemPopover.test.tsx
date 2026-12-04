@@ -25,7 +25,13 @@ const host = vi.hoisted(() => ({
 vi.mock('@/components/bots/items/use-bot-items', () => ({
   showBotItem: host.showBotItem,
   commentOnBotItem: host.commentOnBotItem,
-  setBotItemsStatus: vi.fn(() => Promise.resolve())
+  setBotItemsStatus: vi.fn(() => Promise.resolve()),
+  botItemLastRead: () => null,
+  botItemsLastRead: () => []
+}))
+
+vi.mock('./ActivityInboxRowControls', () => ({
+  useActivityInboxRowControls: () => ({})
 }))
 
 vi.mock('sonner', () => ({
@@ -103,6 +109,7 @@ vi.mock('@/components/dictation/dictation-insertion-target', () => ({
 }))
 
 const { ActivityInboxBotItemPopover } = await import('./ActivityInboxBotItemPopover')
+const { ActivityInboxEntryRow } = await import('./activity-inbox-entries')
 const { BotItemAnswerSubmittedContext } =
   await import('@/components/bots/items/bot-item-answer-submitted-context')
 const { useBotItemPendingComments } =
@@ -336,5 +343,68 @@ describe('ActivityInboxBotItemPopover auto-close on Needs you submit', () => {
     await Promise.resolve()
 
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('updates the Activity row context to a check icon and "#N · Answered" only after submit succeeds', async () => {
+    const { item, events } = makeNeedsYouFixture('item-row-answered-context')
+    host.showBotItem.mockResolvedValue({ item, events })
+    const failedAttempt = createDeferred()
+    const retryAttempt = createDeferred()
+    host.commentOnBotItem
+      .mockReturnValueOnce(failedAttempt.promise)
+      .mockReturnValueOnce(retryAttempt.promise)
+    const onPopoverOpenChange = vi.fn()
+
+    render(
+      <TooltipProvider>
+        <div role="list">
+          <ActivityInboxEntryRow
+            entry={{
+              kind: 'item',
+              key: `item:${TEST_BOT.id}:${item.uid}`,
+              at: item.lastActivityAt,
+              bot: TEST_BOT,
+              item,
+              read: false,
+              todo: true
+            }}
+            selected
+            popoverOpen
+            onPopoverOpenChange={onPopoverOpenChange}
+            onOpened={() => {}}
+            onOpenThread={() => {}}
+          />
+        </div>
+      </TooltipProvider>
+    )
+
+    const rowButton = screen.getByRole('button', { name: /#418 · Approve PR #418\?/ })
+    expect(rowButton.querySelector('svg.lucide-circle-help')).not.toBeNull()
+    expect(rowButton.querySelector('svg.lucide-check')).toBeNull()
+
+    const approveButton = await screen.findByRole('button', { name: /Approve/ })
+    fireEvent.click(approveButton)
+    await waitFor(() => expect(host.commentOnBotItem).toHaveBeenCalledTimes(1))
+
+    // Failed submit keeps the row showing the question and CircleHelp icon.
+    failedAttempt.reject(new Error('host unreachable'))
+    const retryButton = await screen.findByRole('button', { name: 'Retry' })
+    expect(rowButton.textContent).toContain('#418 · Approve PR #418?')
+    expect(rowButton.querySelector('svg.lucide-circle-help')).not.toBeNull()
+    expect(rowButton.querySelector('svg.lucide-check')).toBeNull()
+    expect(onPopoverOpenChange).not.toHaveBeenCalled()
+
+    // Successful retry closes the popover and switches the row context to Check + "#418 · Answered".
+    fireEvent.click(retryButton)
+    await waitFor(() => expect(host.commentOnBotItem).toHaveBeenCalledTimes(2))
+    retryAttempt.resolve({ eventId: 'e5' })
+
+    await waitFor(() =>
+      expect(onPopoverOpenChange).toHaveBeenCalledWith(`item:${TEST_BOT.id}:${item.uid}`, false)
+    )
+    await waitFor(() => expect(rowButton.textContent).toContain('#418 · Answered'))
+    expect(rowButton.textContent).not.toContain('Approve PR #418?')
+    expect(rowButton.querySelector('svg.lucide-check')).not.toBeNull()
+    expect(rowButton.querySelector('svg.lucide-circle-help')).toBeNull()
   })
 })
