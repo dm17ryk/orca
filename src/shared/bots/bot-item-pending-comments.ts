@@ -139,6 +139,8 @@ export type BotItemPendingCommentDelivery = {
   skipped?: boolean
   /** The comment is, or may be, on the host: it took it, or one that may have arrived was discarded. */
   delivered?: (entry: BotItemPendingComment) => void
+  /** The host accepted this post (not called on failure, read reconciliation, or discard). */
+  posted?: (entry: BotItemPendingComment) => void
 }
 
 export type BotItemPendingComments = {
@@ -220,6 +222,7 @@ function deliver(
         delivery.delivered?.(entry)
         // No event: the host had nothing to add, so nothing waits to show.
         update(key, id, eventId ? { eventId, failed: false } : null)
+        delivery.posted?.(entry)
       },
       (error: unknown) => {
         const replaced = entry.questionId !== null && hostCode(error) === 'item_changed'

@@ -1,6 +1,7 @@
 // The desktop's pending comments on an item: sent through the bot's host, a failure as a toast.
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import { useLatestHandler } from '@/lib/use-latest-handler'
 import { botRefKey, type BotRef } from '@/lib/bot-hosts'
 import {
   BOTS_ITEM_COMMENT_PLAIN_RUNTIME_CAPABILITY,
@@ -23,6 +24,7 @@ import { commentOnBotItem } from './use-bot-items'
 import { returnBotItemCommentDraft } from './bot-item-comment-draft'
 import { readNativeChatDraftCache } from '../../native-chat/drafts/native-chat-draft-views'
 import { botItemClearDeliveredAnswers, botItemHeldAnswersScope } from './bot-item-held-answers'
+import { useBotItemAnswerSubmitted } from './bot-item-answer-submitted-context'
 import { rereadBotItemView } from './use-bot-item-view'
 
 const usePendingComments = createBotItemPendingCommentsHook({ useEffect, useSyncExternalStore })
@@ -33,6 +35,19 @@ export function useBotItemPendingComments(
   events: readonly BotItemEvent[]
 ): BotItemPendingComments {
   const t = useTranslate()
+  const onAnswerSubmitted = useBotItemAnswerSubmitted()
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+  const notifyAnswerSubmitted = useLatestHandler(() => {
+    if (mountedRef.current) {
+      onAnswerSubmitted?.()
+    }
+  })
   return usePendingComments(`${botRefKey(bot)}\0${uid}`, events, {
     post: (entry) =>
       commentOnBotItem(
@@ -67,6 +82,11 @@ export function useBotItemPendingComments(
     delivered: ({ intent }) => {
       if (intent && intent.shape.decisions.length > 1) {
         botItemClearDeliveredAnswers(botItemHeldAnswersScope(bot, uid, intent.askId), intent)
+      }
+    },
+    posted: (entry) => {
+      if (entry.intent || entry.origin) {
+        notifyAnswerSubmitted()
       }
     },
     requestIds: botHostTakes(bot, BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY),

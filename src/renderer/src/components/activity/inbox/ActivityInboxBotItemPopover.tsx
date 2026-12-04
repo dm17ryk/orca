@@ -16,6 +16,7 @@ import {
   typeIntoBotItemComment
 } from '@/components/bots/items/bot-item-comment-typing'
 import { registerDictationInputOwner } from '@/components/dictation/dictation-insertion-target'
+import { BotItemAnswerSubmittedContext } from '@/components/bots/items/bot-item-answer-submitted-context'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../shared/bots/bot-items'
 
@@ -243,7 +244,9 @@ function ActivityInboxBotItemPopoverPane({
         </Button>
       </div>
       <fieldset disabled={offline} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {children(commentRef)}
+        <BotItemAnswerSubmittedContext value={onClose}>
+          {children(commentRef)}
+        </BotItemAnswerSubmittedContext>
       </fieldset>
     </div>
   )
