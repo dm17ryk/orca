@@ -39,7 +39,7 @@ export class CodexJournalCompactions {
   /** Per thread: the usage Codex last reported. */
   private readonly usage = new Map<string, { used: number; spent: unknown }>()
   /** Per thread, while compacting: the size it started from and the size after. Before completing
-   *  the item Codex restates the new size, a report that spends nothing yet changes the size. */
+   *  the item Codex restates the new size in a report that spends nothing. */
   private readonly running = new Map<string, { before?: number; after?: number }>()
 
   constructor(
@@ -106,8 +106,9 @@ export class CodexJournalCompactions {
     }
     const previous = this.usage.get(threadId)
     const sizes = this.running.get(threadId)
-    if (sizes && previous && previous.spent === usage.spent && previous.used !== usage.used) {
-      sizes.after = usage.used
+    if (sizes) {
+      // The newest report wins unless it is the summarization request's own, which spends tokens.
+      sizes.after = previous && previous.spent !== usage.spent ? undefined : usage.used
     }
     this.usage.set(threadId, usage)
   }
