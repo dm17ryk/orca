@@ -32505,8 +32505,8 @@
     "dontShowAgain": "Don't show again",
     "codexHistory": {
       "title": "Free up space from Codex history",
-      "description": "Orca found at least {{size}} of Codex history eligible for cleanup.",
-      "descriptionWithoutSize": "Review automatic cleanup for history from deleted workspaces.",
+      "description": "Orca found {{size}} of Codex history eligible for cleanup.",
+      "descriptionAtLeast": "Orca found at least {{size}} of Codex history eligible for cleanup.",
       "review": "Review setting"
     }
   },

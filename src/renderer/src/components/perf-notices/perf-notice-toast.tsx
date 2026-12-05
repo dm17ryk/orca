@@ -13,7 +13,7 @@ import { recordPerfNoticeShown, snoozePerfNotice } from './perf-notice-ledger'
 export type PerfNotice =
   | { id: 'hidden-browser-tabs'; count: number; hours: number }
   | { id: 'disk-almost-full' }
-  | { id: 'codex-history'; freeableBytes: number }
+  | { id: 'codex-history'; freeableBytes: number; complete: boolean }
 
 type Copy = {
   title: string
@@ -93,17 +93,17 @@ function copyFor(notice: PerfNotice): Copy {
     case 'codex-history':
       return {
         title: translate('perfNotices.codexHistory.title', 'Free up space from Codex history'),
-        description:
-          notice.freeableBytes > 0
-            ? translate(
-                'perfNotices.codexHistory.description',
-                'Orca found at least {{size}} of Codex history eligible for cleanup.',
-                { size: formatBytes(notice.freeableBytes, true) }
-              )
-            : translate(
-                'perfNotices.codexHistory.descriptionWithoutSize',
-                'Review automatic cleanup for history from deleted workspaces.'
-              ),
+        description: notice.complete
+          ? translate(
+              'perfNotices.codexHistory.description',
+              'Orca found {{size}} of Codex history eligible for cleanup.',
+              { size: formatBytes(notice.freeableBytes, true) }
+            )
+          : translate(
+              'perfNotices.codexHistory.descriptionAtLeast',
+              'Orca found at least {{size}} of Codex history eligible for cleanup.',
+              { size: formatBytes(notice.freeableBytes, true) }
+            ),
         action: {
           label: (
             <span className="inline-flex items-center gap-1.5">
@@ -130,10 +130,18 @@ function perfNoticeToastId(id: PerfNotice['id']): string {
   return `perf-notice-${id}`
 }
 
-export function showPerfNotice(notice: PerfNotice, now: number): void {
+function renderPerfNoticeToast(notice: PerfNotice, onClose?: () => void): void {
   const id = notice.id
-  recordPerfNoticeShown(id, now)
   const copy = copyFor(notice)
+  const action = copy.action
+    ? {
+        label: copy.action.label,
+        onClick: () => {
+          onClose?.()
+          copy.action?.onClick()
+        }
+      }
+    : undefined
   toast(copy.title, {
     id: perfNoticeToastId(id),
     description: copy.description,
@@ -141,15 +149,32 @@ export function showPerfNotice(notice: PerfNotice, now: number): void {
     icon: <Lightbulb className="size-4 text-muted-foreground" />,
     duration: Infinity,
     classNames: TRAILING_ACTIONS_CLASS_NAMES,
-    action: copy.action,
+    action,
     cancel: {
       label: translate('perfNotices.dontShowAgain', "Don't show again"),
       onClick: () => {
+        onClose?.()
         const { settings, updateSettings } = useAppStore.getState()
         void updateSettings({ perfNoticesOff: withPerfNoticeOff(settings, id, true) })
       }
     },
     // Why: the close button is "not now": the notice stays quiet for its snooze window.
-    onDismiss: () => snoozePerfNotice(id, Date.now())
+    onDismiss: () => {
+      onClose?.()
+      snoozePerfNotice(id, Date.now())
+    }
   })
+}
+
+export function showPerfNotice(notice: PerfNotice, now: number, onClose?: () => void): void {
+  recordPerfNoticeShown(notice.id, now)
+  renderPerfNoticeToast(notice, onClose)
+}
+
+export function updateCodexHistoryPerfNotice(freeableBytes: number): void {
+  renderPerfNoticeToast({ id: 'codex-history', freeableBytes, complete: true })
+}
+
+export function dismissPerfNoticeToast(id: PerfNotice['id']): void {
+  toast.dismiss(perfNoticeToastId(id))
 }

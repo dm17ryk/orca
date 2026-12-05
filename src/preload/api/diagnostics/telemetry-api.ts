@@ -40,9 +40,9 @@ export type DiagnosticsUploadPayload =
 export type MemoryApi = {
   getSnapshot: (admission?: ResourceViewAdmission) => Promise<MemorySnapshot | null>
   readPerfNoticeSignals: () => Promise<PerfNoticeSignals | null>
-  /** Null when unknown: failed, interrupted or past its deadline. */
-  readCodexHistory: () => Promise<CodexHistoryNoticeReading | null>
-  /** This window stopped waiting for its reading. */
+  /** Null when cancelled, disabled, or unavailable; passes waitForComplete to await the final total. */
+  readCodexHistory: (waitForComplete?: boolean) => Promise<CodexHistoryNoticeReading | null>
+  /** Cancels any running Codex history notice scan immediately. */
   releaseCodexHistory: () => Promise<void>
   countHiddenBrowserPages: (hiddenForMs: number) => Promise<number>
   resourceWindowVisible: () => Promise<boolean>

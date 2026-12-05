@@ -12,12 +12,15 @@ import {
   type PerfNoticeId
 } from '../../../../shared/perf-notices/perf-notice-settings'
 import { canShowPerfNotice, restPerfNotice } from './perf-notice-ledger'
-import {
-  type CodexHistoryNoticeReading,
-  isDiskAlmostFull
-} from '../../../../shared/diagnostics/perf-notice-signals'
+import { isDiskAlmostFull } from '../../../../shared/diagnostics/perf-notice-signals'
 import { HIDDEN_TAB_MIN } from './perf-notice-rules'
-import { memorySaverHours, showPerfNotice, type PerfNotice } from './perf-notice-toast'
+import {
+  dismissPerfNoticeToast,
+  memorySaverHours,
+  showPerfNotice,
+  updateCodexHistoryPerfNotice,
+  type PerfNotice
+} from './perf-notice-toast'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -49,7 +52,7 @@ type Gate = () => boolean
 async function nextNotice(
   now: number,
   blocked: Gate,
-  tracking: { hiddenTabsCheckedAt: number; codexHistoryReading: boolean; codexHistoryLeft: boolean }
+  tracking: { hiddenTabsCheckedAt: number; codexHistoryRequested: boolean }
 ): Promise<PerfNotice | null> {
   // Why: a notice that can't show (off, snoozed, capped) never pays for its reading.
   if (mayShow('disk-almost-full', now)) {
@@ -83,34 +86,27 @@ async function nextNotice(
     useAppStore.getState().settings?.deleteAgentTranscriptsWithWorkspace !== true &&
     mayShow('codex-history', now)
   ) {
-    tracking.codexHistoryReading = true
-    tracking.codexHistoryLeft = false
-    let reading: CodexHistoryNoticeReading | null = null
-    try {
-      reading = await window.api.memory.readCodexHistory()
-    } finally {
-      tracking.codexHistoryReading = false
-    }
-    // Why: a reading this window walked away from (blur) says nothing; an hour's rest bounds the
-    // walks repeated focus changes could restart, and the notice can still show after it.
-    if (tracking.codexHistoryLeft) {
-      if (!reading) {
-        restPerfNotice('codex-history', Date.now(), 'abandoned')
-      }
+    tracking.codexHistoryRequested = true
+    const reading = await window.api.memory.readCodexHistory()
+    if (!reading) {
       return null
     }
-    if (reading?.status !== 'large') {
+    if (reading.status !== 'large') {
       restPerfNotice(
         'codex-history',
         Date.now(),
-        reading?.status === 'small' ? 'settled' : 'unknown'
+        reading.status === 'small' ? 'settled' : 'unknown'
       )
       return null
     }
-    if (!blocked()) {
-      return { id: 'codex-history', freeableBytes: reading.freeableBytes }
+    // Why: if blurred or typing when a reading lands, main keeps the small result for return.
+    if (!blocked() && reading.freeableBytes > 0) {
+      return {
+        id: 'codex-history',
+        freeableBytes: reading.freeableBytes,
+        complete: reading.complete
+      }
     }
-    restPerfNotice('codex-history', Date.now(), 'abandoned')
   }
   return null
 }
@@ -118,11 +114,12 @@ async function nextNotice(
 /** One read at a time, only while this window is focused and the user is present (shared presence
  *  tracker); input or focus restarts it after the user comes back. */
 function startPerfNoticeLoop(): () => void {
-  const tracking = { hiddenTabsCheckedAt: 0, codexHistoryReading: false, codexHistoryLeft: false }
+  const tracking = { hiddenTabsCheckedAt: 0, codexHistoryRequested: false }
   let timer: ReturnType<typeof setTimeout> | null = null
   let reading = false
   let disposed = false
   let lastKeyAt = 0
+  let interimToastOpen = false
   const isQuietTime = (): boolean =>
     Date.now() - lastKeyAt < TYPING_QUIET_MS ||
     useAppStore.getState().activeModal !== 'none' ||
@@ -131,11 +128,6 @@ function startPerfNoticeLoop(): () => void {
   const isIdle = (): boolean => disposed || !document.hasFocus() || !isPresenceConfirmed()
   const blocked: Gate = () => isIdle() || isQuietTime()
   const clear = (): void => {
-    // Why: a window that stops watching leaves the history walk, which stops once no reader waits.
-    if (tracking.codexHistoryReading && !tracking.codexHistoryLeft) {
-      tracking.codexHistoryLeft = true
-      void window.api.memory.releaseCodexHistory().catch(() => undefined)
-    }
     if (timer !== null) {
       clearTimeout(timer)
       timer = null
@@ -162,7 +154,35 @@ function startPerfNoticeLoop(): () => void {
       const shownAt = Date.now()
       // Why: during the read, another window may have shown a toast, or the user changed a setting.
       if (notice && !blocked() && mayShow(notice.id, shownAt) && stillApplies(notice)) {
-        showPerfNotice(notice, shownAt)
+        if (notice.id === 'codex-history' && !notice.complete) {
+          interimToastOpen = true
+          showPerfNotice(notice, shownAt, () => {
+            interimToastOpen = false
+            void window.api.memory.releaseCodexHistory().catch(() => undefined)
+          })
+          void window.api.memory
+            .readCodexHistory(true)
+            .then((finalReading) => {
+              if (
+                !disposed &&
+                interimToastOpen &&
+                finalReading?.status === 'large' &&
+                finalReading.complete &&
+                finalReading.freeableBytes > 0 &&
+                stillApplies({
+                  id: 'codex-history',
+                  freeableBytes: finalReading.freeableBytes,
+                  complete: true
+                })
+              ) {
+                interimToastOpen = false
+                updateCodexHistoryPerfNotice(finalReading.freeableBytes)
+              }
+            })
+            .catch(() => undefined)
+        } else {
+          showPerfNotice(notice, shownAt)
+        }
       }
     } catch {
       // A failed reading waits for the next interval instead of retrying hot.
@@ -179,14 +199,27 @@ function startPerfNoticeLoop(): () => void {
   const onKey = (): void => {
     lastKeyAt = Date.now()
   }
+  const unsubscribeSettings = useAppStore.subscribe((state) => {
+    const disabled =
+      state.settings?.deleteAgentTranscriptsWithWorkspace === true ||
+      isPerfNoticeOff(state.settings, 'codex-history')
+    if (disabled && (tracking.codexHistoryRequested || interimToastOpen)) {
+      tracking.codexHistoryRequested = false
+      interimToastOpen = false
+      dismissPerfNoticeToast('codex-history')
+      void window.api.memory.releaseCodexHistory().catch(() => undefined)
+    }
+  })
   window.addEventListener('blur', clear)
   window.addEventListener('keydown', onKey, { capture: true, passive: true })
   const unsubscribe = subscribeAutoAckPresenceSignals(onActivity, onActivity)
   onActivity()
   return () => {
     disposed = true
+    interimToastOpen = false
     clear()
     unsubscribe()
+    unsubscribeSettings()
     window.removeEventListener('blur', clear)
     window.removeEventListener('keydown', onKey, { capture: true })
   }

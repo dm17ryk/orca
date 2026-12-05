@@ -98,10 +98,10 @@ export function snoozePerfNotice(id: PerfNoticeId, now: number): void {
   }
 }
 
-const REST_MS = { settled: WEEK, unknown: DAY, abandoned: 60 * MINUTE } as const
+const REST_MS = { settled: WEEK, unknown: DAY } as const
 
-/** A costly reading that found nothing to suggest (a week), couldn't tell (a day), or was left
- *  before it ended (an hour): the notice skips that reading for that long, across restarts and windows. */
+/** A costly reading that found nothing to suggest (a week) or couldn't tell (a day): the notice
+ *  skips that reading for that long, across restarts and windows. */
 export function restPerfNotice(id: PerfNoticeId, now: number, outcome: keyof typeof REST_MS): void {
   const ledger = read()
   const record = ledger.notices[id] ?? { lastShownAt: 0, snoozedUntil: 0 }

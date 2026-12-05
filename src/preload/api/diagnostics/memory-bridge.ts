@@ -13,8 +13,8 @@ export const memoryApi = {
     ipcRenderer.invoke('memory:getSnapshot', admission),
   readPerfNoticeSignals: (): Promise<PerfNoticeSignals> =>
     ipcRenderer.invoke('memory:readPerfNoticeSignals'),
-  readCodexHistory: (): Promise<CodexHistoryNoticeReading | null> =>
-    ipcRenderer.invoke('memory:readCodexHistory'),
+  readCodexHistory: (waitForComplete?: boolean): Promise<CodexHistoryNoticeReading | null> =>
+    ipcRenderer.invoke('memory:readCodexHistory', waitForComplete),
   releaseCodexHistory: (): Promise<void> => ipcRenderer.invoke('memory:releaseCodexHistory'),
   countHiddenBrowserPages: (hiddenForMs: number): Promise<number> =>
     ipcRenderer.invoke('memory:countHiddenBrowserPages', hiddenForMs),
