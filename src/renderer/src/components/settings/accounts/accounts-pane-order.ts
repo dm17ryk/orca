@@ -23,8 +23,11 @@ export type AccountsPaneOrder = {
 }
 
 const EMPTY_ORDER: ProviderAccountOrder = {}
+// COMPAT: older hosts reporting experimentalAccountSwitching: false reject order and auto-switch writes.
 const readAccountOrder = (settings: HostSettingsReply) =>
-  readHostOwnedSetting(settings, 'providerAccountOrder')
+  'experimentalAccountSwitching' in settings && settings.experimentalAccountSwitching === false
+    ? undefined
+    : readHostOwnedSetting(settings, 'providerAccountOrder')
 
 export function useAccountsPaneOrder(
   environmentId: string | null,

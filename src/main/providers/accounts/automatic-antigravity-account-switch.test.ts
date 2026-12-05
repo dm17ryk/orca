@@ -304,10 +304,10 @@ async function fixture(
     settings: () => settings,
     request,
     moves,
-    consent: (acceptedAt: number | undefined) => {
+    setEnabled: (on: boolean) => {
       settings = {
         ...settings,
-        automaticAccountSwitching: acceptedAt === undefined ? undefined : { acceptedAt }
+        automaticAccountSwitching: on
       }
     },
     disableUsage: () => {
@@ -343,7 +343,7 @@ async function fixture(
 
 it('does not prepare a hold or read quota evidence without atomic exchange support', async () => {
   const rig = await fixture({ exchangeUnavailable: true })
-  rig.consent(NOW - 3)
+  rig.setEnabled(true)
   expect(await rig.tick()).toBeUndefined()
   expect(rig.preflights()).toBe(0)
   expect(rig.history()).toBeUndefined()
@@ -355,10 +355,10 @@ it.runIf(exchangeSupported)(
   async () => {
     const rig = await fixture()
     await rig.tick()
-    rig.consent(0)
+    rig.setEnabled(false)
     await rig.tick()
     expect(await rig.native()).toBe(SOURCE)
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     rig.request.cuts[1].cut.resetsAt = RESET + 1
     expect(await rig.tick()).toMatchObject({ id: 'one', movedTo: 'b@example.invalid' })
     expect(await rig.native()).toBe(DESTINATION)
@@ -380,7 +380,7 @@ it.runIf(exchangeSupported)(
   'resumes the same conversation and model through the host after a verified automatic selection',
   async () => {
     const accounts = await fixture()
-    accounts.consent(NOW - 1_000)
+    accounts.setEnabled(true)
     const accountHome = accounts.request.cuts[0].home
     const baseSpec = acpLaunchSpecFor('antigravity')!
     const hostSpec = acpLaunchSpecForAccount(baseSpec, accountHome)
@@ -618,7 +618,7 @@ it.runIf(exchangeSupported).each(['unknown', 'stale', 'locked'] as const)(
   'declines a cut with %s evidence',
   async (gap) => {
     const rig = await fixture({ [gap]: true })
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     expect(await rig.tick()).toBeUndefined()
     expect(rig.written()).toBe(false)
     expect(await rig.native()).toBe(SOURCE)
@@ -629,7 +629,7 @@ it.runIf(exchangeSupported).each([100, 1_000])(
   'bounds repeated preflight on the same quota reading across %i affected chats',
   async (count) => {
     const rig = await fixture({ unknown: true })
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     rig.request.cuts = Array.from({ length: count }, (_, index) => ({
       ...rig.request.cuts[0],
       id: String(index)
@@ -645,7 +645,7 @@ it.runIf(exchangeSupported)(
   'advances a later cut when the first conversation has no transcript',
   async () => {
     const rig = await fixture()
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     rig.request.cuts[0].record.providerHandleChain[0].handle.nativeId = 'not-on-disk'
     expect(await rig.tick()).toBeUndefined()
     expect(await rig.tick()).toMatchObject({ id: 'two' })
@@ -657,7 +657,7 @@ it.runIf(exchangeSupported)(
   'keeps pending verification tied to the grant saved before the native write',
   async () => {
     const rig = await fixture({ failReadback: true })
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     await expect(rig.tick()).rejects.toThrow('native readback failed')
     await rig.replaceNative(credential('b', 4))
     await rig.restart()
@@ -666,11 +666,11 @@ it.runIf(exchangeSupported)(
   }
 )
 
-it.runIf(exchangeSupported).each(['stop', 'consent', 'usage', 'manual'] as const)(
+it.runIf(exchangeSupported).each(['stop', 'setting', 'usage', 'manual'] as const)(
   'rechecks %s after flushing the hold, before publishing the login',
   async (change) => {
     const rig = await fixture()
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     let manual: ReturnType<typeof rig.manual> | undefined
     expect(
       await rig.tick(() => {
@@ -681,8 +681,8 @@ it.runIf(exchangeSupported).each(['stop', 'consent', 'usage', 'manual'] as const
           case 'stop':
             rig.stop()
             break
-          case 'consent':
-            rig.consent(undefined)
+          case 'setting':
+            rig.setEnabled(false)
             break
           case 'usage':
             rig.disableUsage()
@@ -704,7 +704,7 @@ it.runIf(exchangeSupported)(
   'keeps the durable hold when the native write lands and readback fails',
   async () => {
     const rig = await fixture({ failReadback: true })
-    rig.consent(NOW - 3)
+    rig.setEnabled(true)
     await expect(rig.tick()).rejects.toThrow('native readback failed')
     expect(rig.unverified).toEqual(['a'])
     expect(await rig.native()).toBe(DESTINATION)

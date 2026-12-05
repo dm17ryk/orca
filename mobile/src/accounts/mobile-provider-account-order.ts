@@ -16,6 +16,8 @@ const readOrder = bindDeferredRpcOperation(
       'provider-account-order',
       z.object({
         settings: z.object({
+          // COMPAT: older hosts explicitly report false when the retired experiment is off.
+          experimentalAccountSwitching: z.boolean().optional(),
           providerAccountOrder: ProviderAccountOrderSchema.optional()
         })
       })
@@ -30,13 +32,15 @@ export const accountOrderQuery = defineHostQuery({
   family: 'settings.providerAccountOrder',
   staleTime: 0,
   refetchOnWindowFocus: true,
-  signal: settingsSignal(['providerAccountOrder']),
+  signal: settingsSignal(['experimentalAccountSwitching', 'providerAccountOrder']),
   fetch: async (
     client,
     _target,
     _input: typeof NO_ACCOUNT_ORDER_INPUT
   ): Promise<ProviderAccountOrder> => {
     const reply = readOrder.interpret(await readOrder.request(client))
-    return reply.accepted ? (reply.value.settings.providerAccountOrder ?? {}) : {}
+    return reply.accepted && reply.value.settings.experimentalAccountSwitching !== false
+      ? (reply.value.settings.providerAccountOrder ?? {})
+      : {}
   }
 })

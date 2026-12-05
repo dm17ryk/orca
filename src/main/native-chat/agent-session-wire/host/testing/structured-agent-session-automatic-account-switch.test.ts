@@ -165,16 +165,14 @@ it.each(['new evidence', 'restart', 'Stop', 'setting off'] as const)(
       expect(automaticAccountSwitchAfter(settings, 'codex')).toBe(Infinity)
       expect(switches).toEqual([])
       expect(transcriptReads).toBe(0)
-      settings = { ...settings, automaticAccountSwitching: { acceptedAt: 0 } }
-      await host.usageLimitContinue.tick()
-      settings = { ...settings, automaticAccountSwitching: { acceptedAt: NOW + 1 } }
+      settings = { ...settings, automaticAccountSwitching: false }
       await host.usageLimitContinue.tick()
       expect(switches).toEqual([])
       expect(transcriptReads).toBe(0)
 
       accountQueueIdle = false
-      settings = { ...settings, automaticAccountSwitching: { acceptedAt: NOW - 1 } }
-      expect(automaticAccountSwitchAfter(settings, 'codex')).toBe(NOW - 2)
+      settings = { ...settings, automaticAccountSwitching: true }
+      expect(automaticAccountSwitchAfter(settings, 'codex')).toBe(0)
       await host.usageLimitContinue.tick()
       expect(transcriptReads).toBe(0)
       accountQueueIdle = true
@@ -203,8 +201,8 @@ it.each(['new evidence', 'restart', 'Stop', 'setting off'] as const)(
           }
           settings = { ...settings, ...applied }
         }
-        update({ automaticAccountSwitching: null })
-        update({ automaticAccountSwitching: { acceptedAt: now } })
+        update({ automaticAccountSwitching: false })
+        update({ automaticAccountSwitching: true })
       }
       observations = indexAccountUsageObservations(exhausted, [
         { accountId: 'later', rateLimits: reading('later', 30) },

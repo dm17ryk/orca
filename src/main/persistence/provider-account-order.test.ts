@@ -140,7 +140,7 @@ describe('provider account order', () => {
     expect(store.getSettings().providerAccountOrder?.claude).toEqual(['work', 'personal', 'side'])
   })
 
-  it('drops the retired experiment key on load without activating auto-switching for opted-out profiles', async () => {
+  it('migrates retired experiment and legacy accept records on load without activating opted-out profiles', async () => {
     const personal = claude('personal')
     const work = claude('work')
     const persisted = { claude: ['work', 'personal'] }
@@ -156,7 +156,7 @@ describe('provider account order', () => {
     const optedOut = createStore()
     expect('experimentalAccountSwitching' in optedOut.getSettings()).toBe(false)
     expect(optedOut.getSettings().automaticAccountSwitching).toBeUndefined()
-    expect(projectHostOwnedSettings(optedOut.getSettings()).automaticAccountSwitching).toBeNull()
+    expect(projectHostOwnedSettings(optedOut.getSettings()).automaticAccountSwitching).toBe(false)
     expect(optedOut.getSettings().providerAccountOrder).toEqual(persisted)
     await closeTestStores()
 
@@ -171,13 +171,19 @@ describe('provider account order', () => {
     })
     const optedIn = createStore()
     expect('experimentalAccountSwitching' in optedIn.getSettings()).toBe(false)
-    expect(optedIn.getSettings().automaticAccountSwitching).toEqual({ acceptedAt: 456 })
-    expect(projectHostOwnedSettings(optedIn.getSettings()).automaticAccountSwitching).toEqual({
-      acceptedAt: 456
-    })
+    expect(optedIn.getSettings().automaticAccountSwitching).toBe(true)
+    const projected = projectHostOwnedSettings(optedIn.getSettings())
+    expect(projected.automaticAccountSwitching).toBe(true)
+    expect(projected.experimentalAccountSwitching).toBe(true)
+    expect(projected.hostSettingWrites).not.toContain('experimentalAccountSwitching')
     const reorder = SettingsUpdate.parse({ providerAccountOrder: { claude: ['personal', 'work'] } })
     optedIn.updateSettings({ providerAccountOrder: reorder.providerAccountOrder })
     expect(optedIn.getSettings().providerAccountOrder).toEqual({ claude: ['personal', 'work'] })
+    optedIn.updateSettings({ automaticAccountSwitching: false })
+    expect(optedIn.getSettings().automaticAccountSwitching).toBe(false)
+    expect(optedIn.getSettings().automaticAccountSwitchHistory?.claude?.through).toEqual(
+      expect.any(Number)
+    )
   })
 
   it('returns exactly the current accounts and appends missing IDs in roster order', () => {

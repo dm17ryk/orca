@@ -19,10 +19,7 @@ import {
 /** Where a setting is saved: on the host the Settings picker names, or on the computer showing Settings. */
 export type SettingScope = 'host' | 'this-computer'
 
-export const AutomaticAccountSwitchingSchema = lazyZodSchema(() =>
-  z.strictObject({ acceptedAt: z.number().int().positive() }).nullable()
-)
-export type AutomaticAccountSwitching = z.output<typeof AutomaticAccountSwitchingSchema>
+export type AutomaticAccountSwitching = boolean
 export type AutomaticAccountSwitchProvider = OrderedAccountProvider | 'antigravity'
 export type AutomaticAccountSwitchHistory = Partial<
   Record<
@@ -54,18 +51,13 @@ export function cancelAutomaticAccountSwitchCuts(
   automaticAccountSwitchHistoryWrites.add(patch)
   return patch
 }
-export function automaticAccountSwitchAcceptedAt(settings?: AutomaticAccountSwitching) {
-  const timestamp = settings?.acceptedAt
-  return timestamp && Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : undefined
-}
 export function automaticAccountSwitchAfter(
   settings: AutomaticAccountSwitchSettings,
   provider: AutomaticAccountSwitchProvider
 ): number {
-  const acceptedAt = automaticAccountSwitchAcceptedAt(settings.automaticAccountSwitching)
-  return acceptedAt === undefined
-    ? Infinity
-    : Math.max(acceptedAt - 1, settings.automaticAccountSwitchHistory?.[provider]?.through ?? 0)
+  return settings.automaticAccountSwitching === true
+    ? (settings.automaticAccountSwitchHistory?.[provider]?.through ?? 0)
+    : Infinity
 }
 
 /** Settings a host reads for its own work, so Settings edits them on the host its picker names. */
@@ -77,7 +69,7 @@ const HostOwnedSettingsSchema = z.object({
   localBaseRefSuggestionDismissed: z.boolean(),
   codexShareHistoryAcrossAccounts: z.boolean(),
   providerAccountOrder: ProviderAccountOrderSchema,
-  automaticAccountSwitching: AutomaticAccountSwitchingSchema,
+  automaticAccountSwitching: z.boolean(),
   deleteChatHistoryWithWorkspace: z.boolean(),
   deleteOrcaChatsWithWorkspace: z.boolean(),
   deleteAgentTranscriptsWithWorkspace: z.boolean(),
@@ -114,7 +106,7 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   localBaseRefSuggestionDismissed: false,
   codexShareHistoryAcrossAccounts: true,
   providerAccountOrder: {},
-  automaticAccountSwitching: null,
+  automaticAccountSwitching: false,
   deleteChatHistoryWithWorkspace: false,
   deleteOrcaChatsWithWorkspace: false,
   deleteAgentTranscriptsWithWorkspace: false,
@@ -143,6 +135,8 @@ export type WithholdableHostOwnedSettingKey = 'artifactSharingEnabled' | 'agentS
 /** What a host reports: every key it has, each one it also accepts listed in `hostSettingWrites`. */
 export type ReportedHostOwnedSettings = Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey> &
   Partial<Pick<HostOwnedSettings, WithholdableHostOwnedSettingKey>> & {
+    // COMPAT: older desktop/mobile clients require this key in settings.get to expose saved order and auto-switch opt-out.
+    experimentalAccountSwitching?: true
     hostSettingWrites: (HostOwnedSettingKey | HostOwnedIntegration)[]
   }
 
@@ -232,6 +226,7 @@ export function projectHostOwnedSettings(
     ...(Object.fromEntries(
       reported.map((key) => [key, resolveHostOwnedSetting(settings, key)])
     ) as Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey>),
+    experimentalAccountSwitching: true,
     hostSettingWrites: [...reported, ...HOST_OWNED_INTEGRATIONS]
   }
 }

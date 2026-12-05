@@ -175,11 +175,3 @@ export const switchOn1024 = defineFixture({
   width: 1024,
   render: () => <AccountsSwitchFixture initialEnabled={true} />
 })
-
-export const acceptDialog720 = defineFixture({
-  width: 720,
-  render: () => <AccountsSwitchFixture initialEnabled={false} />,
-  interact: (frame) => {
-    frame.querySelector<HTMLButtonElement>('[role="switch"]')?.click()
-  }
-})
