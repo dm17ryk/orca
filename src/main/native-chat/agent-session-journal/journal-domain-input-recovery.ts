@@ -192,20 +192,30 @@ function holdUnsent(
       if (!attempt) {
         throw new Error('journal recovery lost its selected current attempt')
       }
-      const body = unsentSendKeptAsCard(
-        {
-          ...submission,
-          // Admission source and family remain authoritative after presentation normalization.
-          queuedMessageId: attempt.admission.familyId ?? undefined,
-          origin: attempt.admission.origin ?? undefined,
-          source:
-            attempt.admission.sourceKind === null
-              ? undefined
-              : { kind: attempt.admission.sourceKind }
-        },
+      const rawBody =
         attempt.admission.body ??
-          readJournalDomainSubmissionBody(db, target, submission.clientMessageId)
-      )
+        readJournalDomainSubmissionBody(db, target, submission.clientMessageId)
+      const body =
+        unsentSendKeptAsCard(
+          {
+            ...submission,
+            // Admission source and family remain authoritative after presentation normalization.
+            queuedMessageId: attempt.admission.familyId ?? undefined,
+            origin: attempt.admission.origin ?? undefined,
+            source:
+              attempt.admission.sourceKind === null
+                ? undefined
+                : { kind: attempt.admission.sourceKind }
+          },
+          rawBody
+        ) ??
+        (operation.keepHostPrompt &&
+        attempt.admission.familyId === null &&
+        attempt.admission.sourceKind === null &&
+        attempt.admission.origin === 'host' &&
+        rawBody?.kind === 'message'
+          ? rawBody
+          : null)
       const step = journalDomainInputCommit(result.cursor, undefined)
       if (body && !journalDomainQueueRow(db, target, submission.clientMessageId)) {
         const card = {

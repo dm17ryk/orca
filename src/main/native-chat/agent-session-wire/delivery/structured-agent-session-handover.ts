@@ -68,7 +68,7 @@ export async function beginSubmissionHandover(
       ctx.workChanged
     )
     const settled = await ctx.journal.reads.submission(clientMessageId)
-    if (settled && settled.dispatchState !== 'rejected') {
+    if (settled && settled.dispatchState !== 'rejected' && settled.dispatchState !== 'unknown') {
       ctx.onAdmitted?.(body)
     }
     return null

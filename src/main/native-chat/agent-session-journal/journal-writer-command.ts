@@ -144,6 +144,7 @@ export type JournalWriterInputOperation =
       fence: number
       hold: { cause: 'hostRestarted' } | { cause: 'chatClosed'; select?: JournalSubmissionSelector }
       unrun?: true | JournalSubmissionSelector
+      keepHostPrompt?: true
     }
   | {
       kind: 'stop-accept'

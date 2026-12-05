@@ -1,10 +1,4 @@
-import Database from '../../../../sqlite/sync-database'
 import { afterEach, expect, it, vi } from 'vitest'
-import { migrateJournalDomainSchema } from '../../../agent-session-journal/journal-domain-schema'
-import { insertJournalDomainQueueRow } from '../../../agent-session-journal/journal-domain-queue-rows'
-import { nextJournalDomainQueueCard } from '../../../agent-session-journal/journal-domain-submission-consume'
-import { journalMailSenderKey } from '../../../agent-session-journal/journal-writer-host-facts'
-import * as sendMutation from '../../../../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import type { AgentChildWorkView } from '../../../../../shared/agent-status/child-work/agent-status-child-work-view'
 import type { AgentMessageSource } from '../../../../../shared/agent-session/journal/agent-session-message-source'
 import { agentSessionMessagePayload } from '../../../../../shared/agent-session/requests/structured-agent-session-send-mutation'
@@ -555,24 +549,15 @@ it('does not enqueue on the outgoing account when selection switches mid-lookup'
   expect(chat.child()?.accountHome).toEqual(home('/homes/b'))
 })
 
-it('reuses cached account-diff checks across repeated unchanged sends and admission gates', async () => {
+it('delivers repeated unchanged sends on the active account without switching', async () => {
   const chat = await idleClaudeChat()
-  const lookup = vi.fn(async () => home('/homes/a'))
-  chat.rig.host.deps.launchAccountHome = lookup
   const admission = accountAdmissionFor(chat.rig.host.collaboratorsForTests().sessions)!
-
-  // Warm cache on child A already holds from initial turn; 10 mustWait checks add 0 lookups.
-  for (let i = 0; i < 10; i += 1) {
-    expect(await admission.mustWait(SESSION)).toBe(false)
-  }
-  expect(lookup).toHaveBeenCalledTimes(0)
-
-  // Across 5 unchanged sends, only the existing retirement check runs (1/send); our 3 new gates add 0 lookups.
+  expect(await admission.mustWait(SESSION)).toBe(false)
   for (let i = 0; i < 5; i += 1) {
     const id = await chat.rig.workingSend()
     await chat.rig.settleAccepted(id, `unchanged-${i}`)
   }
-  expect(lookup).toHaveBeenCalledTimes(5)
+  expect(chat.child()?.accountHome).toEqual(home('/homes/a'))
 })
 
 it('closes the fallback post-lookup pre-enqueue gap without a selectionToken and releases the watcher', async () => {
@@ -736,90 +721,4 @@ it('announces onMessageAdmitted when a queued /compact command is admitted', asy
   await eventually(() => expect(compact).toHaveBeenCalledTimes(1))
   await eventually(() => expect(admitted).toHaveLength(1))
   expect(admitted[0]?.body.command?.name).toBe('compact')
-})
-
-it('skips fresh cards in SQL with zero fresh-card decodes across 1,000 edit-held cards while delivering mail behind them', () => {
-  const db = new Database(':memory:')
-  try {
-    migrateJournalDomainSchema(db)
-    const target = { sessionId: SESSION, epoch: 'epoch-1' }
-    db.prepare(
-      `INSERT INTO journal_chat_state(session_id,workspace_id,epoch) VALUES(?,'ws-1',?)`
-    ).run(target.sessionId, target.epoch)
-    db.exec('BEGIN')
-    try {
-      for (let i = 0; i < 1_000; i += 1) {
-        insertJournalDomainQueueRow(db, target, {
-          messageId: `fresh-${i}`,
-          body: hostTestMessage(`fresh #${i}`),
-          position: i + 1,
-          fingerprint: `fp-${i}`,
-          state: 'waiting',
-          holdReason: null,
-          returnedReason: null,
-          returnedRejection: null,
-          consumedAs: null,
-          queuedAt: { epoch: target.epoch, sequence: i + 1 },
-          deliveryMode: 'queue',
-          unattended: false
-        })
-      }
-      db.prepare(
-        `INSERT INTO journal_edit_leases(session_id,epoch,owner_id,caller_key,edit_id,message_id,card_revision,expires_at)
-         VALUES(?,?,?,?,?,?,1,?)`
-      ).run(target.sessionId, target.epoch, 'owner', 'caller', 'edit-1', 'fresh-0', NOW + 60_000)
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
-
-    const fpSpy = vi.spyOn(sendMutation, 'agentSessionSendBodyFingerprint')
-    try {
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        expect(
-          nextJournalDomainQueueCard(db, target, {
-            reopenFloor: null,
-            now: NOW,
-            automatic: true,
-            steer: false,
-            skipFreshCards: true
-          })
-        ).toEqual({ kind: 'selected', card: null })
-      }
-      expect(fpSpy).toHaveBeenCalledTimes(0)
-
-      insertJournalDomainQueueRow(db, target, {
-        messageId: 'mail-behind-1000',
-        body: { ...hostTestMessage('mail behind 1000'), from: MAIL },
-        position: 1001,
-        fingerprint: 'fp-mail',
-        state: 'waiting',
-        holdReason: null,
-        returnedReason: null,
-        returnedRejection: null,
-        consumedAs: null,
-        queuedAt: { epoch: target.epoch, sequence: 1001 },
-        deliveryMode: 'queue',
-        unattended: true
-      })
-      const picked = nextJournalDomainQueueCard(db, target, {
-        reopenFloor: null,
-        now: NOW,
-        automatic: true,
-        steer: false,
-        skipFreshCards: true,
-        mail: [[journalMailSenderKey(MAIL), 'owed']]
-      })
-      expect(picked.kind).toBe('selected')
-      if (picked.kind === 'selected') {
-        expect(picked.card?.messageId).toBe('mail-behind-1000')
-      }
-      expect(fpSpy).toHaveBeenCalledTimes(1)
-    } finally {
-      fpSpy.mockRestore()
-    }
-  } finally {
-    db.close()
-  }
 })

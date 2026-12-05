@@ -1,8 +1,8 @@
 // Commit action receipts with effects so lost replies replay without ledger admission.
 // Published cards own rendered text; mutation answers carry none.
 
-import { orchestrationMailNotice } from '../../../../shared/agent-session/journal/agent-session-message-source'
 import { accountAdmissionFor } from './structured-agent-session-account-admission'
+import { holdQueuedSendForAccountMove } from './structured-agent-session-account-wakes'
 import { contextStructuredAgentSessionCurrentWork } from '../observations/structured-agent-session-current-work'
 import { isSystemMailWithdrawalCaller } from '../../agent-session-journal/writing/mail-withdrawal-receipts'
 import type { AgentJournalSubmission } from '../../../../shared/agent-session/journal/agent-session-journal-types'
@@ -144,13 +144,11 @@ export function sendQueuedStructuredAgentMessage(
           (await ctx.journal.queuedMessages.steerWhenReady(messageId, picksOtherAgent)) ?? row
         return { ok: true, value: { clientMessageId: operationId, queued: queuedReceipt(card) } }
       }
-      if (
-        !row.body.command &&
-        !orchestrationMailNotice(row.body.from) &&
-        (await accountAdmissionFor(context.sessions)?.mustWait(ctx.sessionId))
-      ) {
-        const card = (await ctx.journal.queuedMessages.steerWhenReady(messageId, true)) ?? row
-        return { ok: true, value: { clientMessageId: operationId, queued: queuedReceipt(card) } }
+      const held = await holdQueuedSendForAccountMove(ctx.journal, ctx.fence, row, () =>
+        accountAdmissionFor(context.sessions)?.mustWait(ctx.sessionId)
+      )
+      if (held) {
+        return { ok: true, value: { clientMessageId: operationId, queued: queuedReceipt(held) } }
       }
       const submissionId = operationId
       const unstaged = picksOtherAgent

@@ -63,10 +63,17 @@ export function wireStructuredAgentSessionQueuedMessages(
         checking.set(sessionId, false)
         let retry = false
         try {
-          holdFreshBySession.set(
-            sessionId,
-            (await accountAdmissionFor(sessions)?.mustWait(sessionId)) === true
-          )
+          let wait = true
+          try {
+            wait = (await accountAdmissionFor(sessions)?.mustWait(sessionId)) === true
+          } catch (error) {
+            context().deps.logger.warn('checking account admission before queued drain failed', {
+              scope: 'queued-drain',
+              sessionId,
+              error
+            })
+          }
+          holdFreshBySession.set(sessionId, wait)
           retry = checking.get(sessionId) === true
           checking.delete(sessionId)
           return await task()

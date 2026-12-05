@@ -66,7 +66,8 @@ export function createStructuredAgentSessionAccountAdmission(input: {
     retireIfIdle: boolean,
     expected?: Child,
     contId?: string,
-    keepWatch = false
+    keepWatch = false,
+    attempt = 0
   ) => {
     const s = sessions.get(sid)
     const child = expected ?? s?.child
@@ -102,10 +103,14 @@ export function createStructuredAgentSessionAccountAdmission(input: {
         ? (markWait(sid), { kind: 'wait' as const })
         : { kind: 'retire-needed' as const }
     }
+    if (!checked.stillCurrent() && attempt < 1) {
+      return decide(sid, retireIfIdle, expected, contId, keepWatch, attempt + 1)
+    }
     await input
       .stopOutgrownAgent(
         sid,
         () =>
+          checked.stillCurrent() &&
           s.child === child &&
           !child.close &&
           sameJournalCursor(cursor, s.journal.cursor()) &&
@@ -114,15 +119,15 @@ export function createStructuredAgentSessionAccountAdmission(input: {
           !open()
       )
       .catch((error: unknown) => warn('retiring outgoing-account agent failed', sid, error))
-    return sessions.get(sid)?.child === child && !child.close
-      ? (markWait(sid), { kind: 'wait' as const })
-      : (clearWait(sid),
-        {
-          kind: 'ready' as const,
-          retired: true as const,
-          stillCurrent: () => false,
-          release: noop
-        })
+    if (sessions.get(sid)?.child === child && !child.close) {
+      return !checked.stillCurrent() && attempt < 1
+        ? decide(sid, retireIfIdle, expected, contId, keepWatch, attempt + 1)
+        : (markWait(sid), { kind: 'wait' as const })
+    }
+    return (
+      clearWait(sid),
+      { kind: 'ready' as const, retired: true as const, stillCurrent: () => false, release: noop }
+    )
   }
   const readFresh = async (s: Session, sub: Sub) => {
     const raw = await s.journal.reads.itemBody(agentJournalSubmissionKey(sub.clientMessageId))
@@ -180,33 +185,32 @@ export function createStructuredAgentSessionAccountAdmission(input: {
       }
       let joinsRunningTurn = await readJoining()
       const onAdmitted = (body?: AgentJournalMessageItem) => {
-        const [msg, active, rec, notify] = [
-          body ?? fallback,
-          sessions.get(sid),
-          deps.store.getRecord(sid),
-          deps.onMessageAdmitted
-        ]
+        const msg = body ?? fallback
+        const active = sessions.get(sid)
+        const rec = deps.store.getRecord(sid)
+        const notify = deps.onMessageAdmitted
         if (
-          msg &&
-          active &&
-          rec &&
-          notify &&
-          !isCont(active, id) &&
-          sub.usageLimitContinuation === undefined &&
-          !announced.get(active)?.has(id)
+          !msg ||
+          !active ||
+          !rec ||
+          !notify ||
+          isCont(active, id) ||
+          sub.usageLimitContinuation !== undefined ||
+          announced.get(active)?.has(id)
         ) {
-          addWeak(announced, active, id)
-          try {
-            notify({
-              sessionId: sid,
-              workspaceId: rec.location.workspaceId,
-              clientMessageId: id,
-              body: msg,
-              joinsRunningTurn
-            })
-          } catch (error) {
-            warn('announcing admitted message failed', sid, error)
-          }
+          return
+        }
+        addWeak(announced, active, id)
+        try {
+          notify({
+            sessionId: sid,
+            workspaceId: rec.location.workspaceId,
+            clientMessageId: id,
+            body: msg,
+            joinsRunningTurn
+          })
+        } catch (error) {
+          warn('announcing admitted message failed', sid, error)
         }
       }
       return {

@@ -137,8 +137,7 @@ export async function admitStructuredAgentSessionSend(
     params.continuation === true || params.usageLimitContinuationOfTurnItemId !== undefined
   const accountAdmission = accountAdmissionFor(context.sessions)
   const passesAccountMoveCards =
-    params.usageLimitContinuationOfTurnItemId !== undefined &&
-    (await accountAdmission?.mustWait(ctx.sessionId, false)) === true
+    isCont && (await accountAdmission?.mustWait(ctx.sessionId, false)) === true
   const forceQueue =
     !passesAccountMoveCards &&
     !isCont &&
@@ -235,13 +234,17 @@ export async function admitStructuredAgentSessionSend(
     }
     return agentSessionAdmissionWriteRefusal(ctx, error)
   } finally {
-    if (
-      trackCont &&
-      !admitted &&
-      !(await ctx.journal.reads?.submission(opId)) &&
-      !(await ctx.journal.queuedMessages?.get(opId))
-    ) {
-      accountAdmission?.clearContinuation(ctx.sessionId, opId)
+    if (trackCont && !admitted) {
+      const read = <T>(fn: () => T) =>
+        Promise.resolve()
+          .then(fn)
+          .catch(() => undefined)
+      if (
+        !(await read(() => ctx.journal.reads?.submission(opId))) &&
+        !(await read(() => ctx.journal.queuedMessages?.get(opId)))
+      ) {
+        accountAdmission?.clearContinuation(ctx.sessionId, opId)
+      }
     }
   }
 }

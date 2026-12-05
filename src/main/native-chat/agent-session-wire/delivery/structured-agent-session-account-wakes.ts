@@ -1,10 +1,10 @@
 // Event-driven wakes, cached account-diff check, and unsent-hold helper for account moves.
 import type { StructuredAgentId } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 import { orchestrationMailNotice } from '../../../../shared/agent-session/journal/agent-session-message-source'
-import { agentJournalSubmissionKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import type { AgentJournalSubmission } from '../../../../shared/agent-session/journal/agent-session-journal-types'
-import { agentSessionFailureFact } from '../../../../shared/agent-session/failures/agent-session-failure'
-import { agentSessionFailureWords } from '../../../../shared/agent-session/failures/agent-session-failure-words'
+import { queuePauseHolding } from '../../agent-session-journal/queued-messages/queued-message-pause'
+import type { QueuedMessageRow } from '../../agent-session-journal/queued-messages/queued-message-table'
+import { resumeStructuredQueue } from './structured-agent-session-queued-pause'
 import {
   restoreJournalSqlFailure,
   type JournalWriterSettled
@@ -24,6 +24,21 @@ export const noop = () => {}
 let defaultWakes: StructuredAgentSessionAccountMoveWakes | null = null
 export const setDefaultAccountMoveWakes = (w: StructuredAgentSessionAccountMoveWakes | null) =>
   void (defaultWakes = w)
+export async function holdQueuedSendForAccountMove(
+  journal: Session['journal'],
+  fence: number,
+  row: QueuedMessageRow,
+  mustWait: () => Promise<boolean> | undefined
+): Promise<QueuedMessageRow | null> {
+  if (row.body.command || orchestrationMailNotice(row.body.from) || !(await mustWait())) {
+    return null
+  }
+  const card = (await journal.queuedMessages.steerWhenReady(row.messageId, true)) ?? row
+  if (queuePauseHolding(await journal.queuedMessages.pauses(), card)) {
+    await resumeStructuredQueue(journal, fence)
+  }
+  return card
+}
 export async function holdAccountMoveSubmission(
   deps: Pick<Deps, 'store'>,
   session: Session | undefined,
@@ -35,46 +50,12 @@ export async function holdAccountMoveSubmission(
     throw new Error('holding a fresh send for an account switch failed: session closed')
   }
   const fence = structuredAgentSessionConversationFence(deps.store, sessionId)
-  const id = only.clientMessageId
-  const sub = await session.journal.reads.submission?.(id)
-  const hostDirect =
-    sub &&
-    sub.dispatchState !== 'rejected' &&
-    !sub.queuedMessageId &&
-    !sub.source &&
-    sub.origin === 'host'
-  const body = hostDirect
-    ? await session.journal.reads.itemBody(agentJournalSubmissionKey(id))
-    : null
-  if (sub && body?.kind === 'message' && !body.command && !orchestrationMailNotice(body.from)) {
-    if (!(await session.journal.queuedMessages.get(id))) {
-      await session.journal.queuedMessages.insert({
-        messageId: id,
-        body,
-        deliveryMode: 'queue',
-        unattended: true,
-        ...(sub.options ? { options: sub.options } : {})
-      })
-    }
-    const w = agentSessionFailureWords(agentSessionFailureFact('chatClosed'), {
-      surface: 'rejection'
-    })
-    await session.journal.resolveDispatch({
-      clientMessageId: id,
-      state: 'rejected',
-      ...w,
-      ...(handedOver ? { rejection: { ...w.rejection, neverReachedAgent: true } } : {}),
-      fence,
-      recovered: true,
-      keptAsQueuedMessageId: id
-    })
-    return
-  }
   const commit = await session.journal.write({
     kind: 'hold-unsent',
     fence,
     ...(handedOver ? { unrun: { only } } : {}),
-    hold: { cause: 'chatClosed', select: { only } }
+    hold: { cause: 'chatClosed', select: { only } },
+    keepHostPrompt: true
   })
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: hold-unsent returns its settled writer result.
   const result = commit.value as JournalWriterSettled<number | null>

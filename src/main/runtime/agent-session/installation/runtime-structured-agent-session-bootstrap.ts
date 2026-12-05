@@ -35,8 +35,63 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { hostAntigravityChatCanSwitchAccount } from '../../../antigravity/antigravity-chat-can-switch-account'
 import type { StructuredAgentSessionStatusSink } from '../../../native-chat/agent-session-wire/observations/structured-agent-session-status-ownership'
+import { hasAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
+import { getManagedDataAccountService } from '../../../managed-data-accounts/service'
+import { AGY_HOST_SELECTION } from '../../../antigravity/agy-account-selection'
 import { setDefaultAccountMoveWakes } from '../../../native-chat/agent-session-wire/delivery/structured-agent-session-account-wakes'
-import { accountMoveReleases } from '../environment/account-move-releases'
+
+const ACCOUNT_MOVE_ENV = [
+  'agentDefaultEnv',
+  'nativeChatInheritShellEnvironment',
+  'nativeChatShellEnvironmentVariables'
+] as const
+const ACCOUNT_MOVE_KEYS = {
+  claude: [
+    'activeClaudeManagedAccountId',
+    'activeClaudeManagedAccountIdsByRuntime',
+    'claudeManagedAccounts'
+  ],
+  codex: [
+    'activeCodexManagedAccountId',
+    'activeCodexManagedAccountIdsByRuntime',
+    'codexManagedAccounts'
+  ]
+} as const
+function accountMoveReleases(
+  settings: () => Pick<RuntimeStore, 'onSettingsChanged' | 'getSettings'> | null
+) {
+  return {
+    subscribe: (wake: (p?: 'claude' | 'codex' | 'acp' | 'antigravity') => void) => {
+      const stops = [
+        settings()?.onSettingsChanged?.((u) => {
+          if (ACCOUNT_MOVE_ENV.some((k) => k in u)) {
+            wake()
+            return
+          }
+          for (const p of ['claude', 'codex'] as const) {
+            if (ACCOUNT_MOVE_KEYS[p].some((k) => k in u)) {
+              wake(p)
+            }
+          }
+        }),
+        hasAppEnvironment()
+          ? getManagedDataAccountService().onChanged(() => wake('acp'))
+          : undefined,
+        AGY_HOST_SELECTION.onChanged(() => wake('antigravity'))
+      ]
+      return () => stops.forEach((s) => s?.())
+    },
+    selectionToken: (p: string) => {
+      if (p === 'antigravity') {
+        return AGY_HOST_SELECTION.target()
+      }
+      const s = settings()?.getSettings?.()
+      return s && (p === 'claude' || p === 'codex')
+        ? JSON.stringify([...ACCOUNT_MOVE_KEYS[p], ...ACCOUNT_MOVE_ENV].map((k) => s[k]))
+        : null
+    }
+  }
+}
 
 type StructuredHostDeps = Exclude<
   Parameters<typeof installStructuredAgentSessionHost>[0],
