@@ -151,10 +151,9 @@ export function wireStructuredAgentSessionQueuedMessages(
       context().deps.isProviderSwitchReleased?.() ?? isAgentSessionProviderSwitchReleased(),
     logger: deferredStructuredAgentSessionLogger(() => context().deps.logger)
   })
-  const rawSchedule = drain.schedule.bind(drain)
-  drain.schedule = (id: string) =>
-    checking.has(id) ? void checking.set(id, true) : rawSchedule(id)
-  registerAccountMoveDrainWake(sessions, drain.schedule)
+  const scheduleDrain = (id: string) =>
+    checking.has(id) ? void checking.set(id, true) : drain.schedule(id)
+  registerAccountMoveDrainWake(sessions, scheduleDrain)
   /** Sessions with a republish waiting in their lane: more wakes before it runs add nothing. */
   const republishing = new Set<string>()
   /** Publish the queue again and look for work: what it can hand over may have changed with no write. */
@@ -172,7 +171,7 @@ export function wireStructuredAgentSessionQueuedMessages(
         })
         .catch(() => republishing.delete(sessionId))
     }
-    drain.schedule(sessionId)
+    scheduleDrain(sessionId)
   }
   return {
     drain,
@@ -200,7 +199,7 @@ export function wireStructuredAgentSessionQueuedMessages(
             })
           )
       })
-      drain.schedule(sessionId)
+      scheduleDrain(sessionId)
     },
     queuedMessageUpdate: (
       caller: StructuredAgentSessionCaller,
@@ -220,7 +219,7 @@ export function wireStructuredAgentSessionQueuedMessages(
         if (j?.queuedMessages.waitingCount() === 0 && j.reopenFloor() === null) {
           accountAdmissionFor(sessions)?.clearWait(sessionId)
         }
-        drain.schedule(sessionId)
+        scheduleDrain(sessionId)
       }
     },
     queuedMessageSend: (
