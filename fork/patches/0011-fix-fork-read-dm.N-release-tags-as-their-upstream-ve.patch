@@ -1,0 +1,97 @@
+From 642a18c5dc77bf49ead6f1981e42f6456df23649 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 23:30:38 +0200
+Subject: [PATCH] fix(fork): read -dm.N release tags as their upstream version
+
+Fork releases are tagged v<upstream version>-dm.<n>, but the app inside
+carries the plain upstream version. The updater read the tag as a
+prerelease, so the default channel and the stable fallback both dropped
+every fork release. normalizeTagToVersion now strips the -dm.<n> suffix.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../updater-daemon-protocol-guard.test.ts     | 30 +++++++++++++++++++
+ .../releases/updater-prerelease-feed.ts       |  8 ++---
+ src/shared/updater/release-channel.ts         |  6 +++-
+ 3 files changed, 39 insertions(+), 5 deletions(-)
+
+diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
+index f412da7440f..b4e3a157abb 100644
+--- a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
++++ b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
+@@ -161,4 +161,34 @@ describe.each(LEGS)('daemon protocol guard on $platform $arch', ({ platform, arc
+       })
+     ).resolves.toEqual({ tags: ['v1.4.281'], state: 'ready' })
+   })
++
++  // Fork patch: fork builds are tagged v<upstream version>-dm.<n> but carry the upstream version.
++  it('offers fork-tagged releases to stable installs', async () => {
++    serveReleases(
++      [
++        { tag: 'v1.4.291-dm.1', protocol: 64 },
++        { tag: 'v1.4.290-dm.1', protocol: 64 }
++      ],
++      manifest,
++      'v1.4.291-dm.1'
++    )
++    const { fetchNewerReleaseTagsWithReadiness } = await import('./updater-prerelease-feed')
++    const { fetchLatestStableReleaseTag } = await import('./updater-latest-stable-release')
++
++    await expect(
++      fetchNewerReleaseTagsWithReadiness('1.4.290', 1, {
++        includePrerelease: false,
++        runningDaemonProtocolVersion: 64
++      })
++    ).resolves.toEqual({ tags: ['v1.4.291-dm.1'], state: 'ready' })
++    await expect(fetchLatestStableReleaseTag('1.4.290', 64)).resolves.toEqual({
++      tag: 'v1.4.291-dm.1'
++    })
++    await expect(
++      fetchNewerReleaseTagsWithReadiness('1.4.291', 1, {
++        includePrerelease: false,
++        runningDaemonProtocolVersion: 64
++      })
++    ).resolves.toEqual({ tags: [], state: 'no-newer', hadChannelCandidates: true })
++  })
+ })
+diff --git a/src/main/updater/releases/updater-prerelease-feed.ts b/src/main/updater/releases/updater-prerelease-feed.ts
+index 91b51ed8e9c..e48e7f68d3b 100644
+--- a/src/main/updater/releases/updater-prerelease-feed.ts
++++ b/src/main/updater/releases/updater-prerelease-feed.ts
+@@ -13,11 +13,11 @@ import {
+   type ReleaseDelayResult
+ } from './updater-release-delay'
+ 
+-const MAX_MANIFEST_PROBE_CANDIDATES = 6
++import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+ 
+-export function normalizeTagToVersion(tag: string): string {
+-  return tag.replace(/^v/i, '')
+-}
++export { normalizeTagToVersion }
++
++const MAX_MANIFEST_PROBE_CANDIDATES = 6
+ 
+ type ReleaseFeedTag = DatedReleaseTag
+ 
+diff --git a/src/shared/updater/release-channel.ts b/src/shared/updater/release-channel.ts
+index 719754d5435..737d3ff7c9f 100644
+--- a/src/shared/updater/release-channel.ts
++++ b/src/shared/updater/release-channel.ts
+@@ -89,8 +89,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
+   return CHANNEL_RELEASE_REPOS[channel]
+ }
+ 
++// Fork patch: fork releases are tagged v<upstream version>-dm.<n>, while the app inside carries
++// the plain upstream version. Read the tag as that version so stable installs see the release.
++const FORK_BUILD_SUFFIX = /-dm\.\d+$/
++
+ export function normalizeTagToVersion(tag: string): string {
+-  return tag.replace(/^v/i, '')
++  return tag.replace(/^v/i, '').replace(FORK_BUILD_SUFFIX, '')
+ }
+ 
+ /** Timestamp versions prevent electron-updater treating successive builds as identical (1.4.160-hourly.202607281400). */
+-- 
+2.56.1.windows.1
+

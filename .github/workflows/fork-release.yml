@@ -10,8 +10,10 @@ name: Fork release
 #      binaries from the official T installer. The template pins their checksums.
 #   4. Build, package and publish the installer. The updater reads the release marked latest.
 #
-# A tag that already has its v<version>-dm.1 release here is skipped. `dry_run` builds and
-# uploads the installer as a workflow artifact without publishing anything.
+# A tag that already has its v<version>-dm.1 release here is skipped, unless `rebuild` is set:
+# then the build is published as the next free v<version>-dm.<n>. The app inside carries the
+# plain upstream version either way. `dry_run` builds and uploads the installer as a workflow
+# artifact without publishing anything.
 # See fork/README.md for how the patches are kept.
 
 on:
@@ -25,6 +27,11 @@ on:
         type: string
       dry_run:
         description: Build and upload the installer as an artifact, without publishing
+        required: false
+        type: boolean
+        default: false
+      rebuild:
+        description: If the tag already has a fork release, publish the next -dm.<n>
         required: false
         type: boolean
         default: false
@@ -45,6 +52,7 @@ jobs:
       UPSTREAM_REPO: stablyai/orca
       UPSTREAM_TAG_INPUT: ${{ inputs.upstream_tag }}
       DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      REBUILD: ${{ inputs.rebuild || 'false' }}
       SEVEN_ZIP: C:/Program Files/7-Zip/7z.exe
     steps:
       - name: Check out this fork's main
@@ -64,18 +72,28 @@ jobs:
             tag="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)"
           fi
           version="${tag#v}"
-          release="v${version}-dm.1"
+          build_number=1
           build=true
-          if [ "$DRY_RUN" != "true" ] && gh release view "$release" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            build=false
+          released() {
+            gh release view "v${version}-dm.$1" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1
+          }
+          if [ "$DRY_RUN" != "true" ] && released "$build_number"; then
+            if [ "$REBUILD" = "true" ]; then
+              while released "$build_number"; do
+                build_number=$((build_number + 1))
+              done
+            else
+              build=false
+            fi
           fi
+          release="v${version}-dm.${build_number}"
           {
             echo "tag=$tag"
             echo "version=$version"
             echo "release=$release"
             echo "build=$build"
           } >> "$GITHUB_OUTPUT"
-          echo "upstream $tag -> $release (build: $build, dry run: $DRY_RUN)"
+          echo "upstream $tag -> $release (build: $build, rebuild: $REBUILD, dry run: $DRY_RUN)"
 
       - name: Keep the fork patches while the source moves to the upstream tag
         if: steps.plan.outputs.build == 'true'
@@ -90,14 +108,14 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.plan.outputs.tag }}
-          VERSION: ${{ steps.plan.outputs.version }}
+          RELEASE: ${{ steps.plan.outputs.release }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
           git fetch --no-tags upstream "refs/tags/$TAG:refs/tags/$TAG"
-          git checkout -B "release/v${VERSION}-dm.1" "$TAG"
+          git checkout -B "release/${RELEASE}" "$TAG"
           # A patch that no longer applies fails the job here, before anything is built.
           git am --3way "$RUNNER_TEMP"/patches/*.patch
 
@@ -228,7 +246,7 @@ jobs:
           gh release create "$RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
             --target "release/${RELEASE}" \
-            --title "Orca ${VERSION}-dm.1 (fork of ${TAG})" \
+            --title "Orca ${RELEASE#v} (fork of ${TAG})" \
             --notes "Fork build of stablyai/orca ${TAG} with the fork patches on top. Unsigned Windows installer; the updater skips the publisher check. Includes the official orcad template." \
             --latest \
             dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
