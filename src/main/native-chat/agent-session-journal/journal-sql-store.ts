@@ -299,10 +299,9 @@ export class SqlAgentSessionJournal extends SqlJournalAppends {
 
   readWork<K extends JournalWorkRead['kind']>(
     capture: () => JournalCurrentWorkAuthority,
-    operation: Extract<JournalWorkRead, { kind: K }>,
-    signal?: AbortSignal
+    operation: Extract<JournalWorkRead, { kind: K }>
   ): Promise<JournalWorkAnswer<K>> {
-    return readJournalSqlWorkAnswer(this, capture, operation, signal)
+    return readJournalSqlWorkAnswer(this, capture, operation)
   }
 
   /** Refuse admission now; already admitted work retains its ownership until it drains. */
@@ -313,7 +312,8 @@ export class SqlAgentSessionJournal extends SqlJournalAppends {
     this.queuedMessages.editLeases.dispose()
     const released = this.write({ kind: 'edit-lease', operation: { kind: 'release-owner' } })
     this.closed = true
-    return (this.closing = released.then(() => undefined))
+    this.closing = released.then(() => undefined)
+    return this.closing
   }
 
   private admit<T>(

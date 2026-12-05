@@ -138,18 +138,6 @@ export async function beginSubmissionHandover(
     released()
     throw error
   }
-  let baselineCaptured = false
-  const captureBaselineOnce = async (): Promise<void> => {
-    if (baselineCaptured || isSignalAborted(attempt?.signal) || !ownsChild()) {
-      return
-    }
-    baselineCaptured = true
-    await ctx.captureTurnBaseline?.(
-      clientMessageId,
-      attempt?.signal,
-      body.origin === 'automation-run'
-    )
-  }
   const prepareFresh = async (fence: number): Promise<AgentJournalMessageItem> => {
     ctx.fence = fence
     carried = await ctx.journal.prepareHandover({
@@ -160,7 +148,6 @@ export async function beginSubmissionHandover(
     })
     await loadProviderHandoff()
     await rideAlong.claim(fence, AGENT_JOURNAL_THREAD_SCOPE)
-    await captureBaselineOnce()
     return outgoing()
   }
   // Preserve handover time so turn-open cannot re-anchor elapsed work.
@@ -188,9 +175,6 @@ export async function beginSubmissionHandover(
               )
               if (attempt?.signal.aborted !== true && ownsChild()) {
                 await rideAlong.prepareCatchUp(attempt?.signal)
-                if (turnScope.kind === 'thread') {
-                  await captureBaselineOnce()
-                }
               }
               unwritten = attempt?.signal.aborted === true
               outcome = unwritten
@@ -292,8 +276,4 @@ export async function beginSubmissionHandover(
       }
     }
   }
-}
-
-function isSignalAborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true
 }

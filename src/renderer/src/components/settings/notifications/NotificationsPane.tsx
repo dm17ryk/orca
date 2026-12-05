@@ -266,7 +266,7 @@ export function NotificationsPane({
           }
         />
 
-        <PerfNoticeToggles settings={settings} />
+        <PerfNoticeToggles settings={settings} updateSettings={updateSettings} />
 
         <div data-settings-row="" className="flex flex-wrap items-center gap-2 py-2">
           <Button

@@ -16,7 +16,10 @@ import { adapterSupportsCreateIfDeclared } from '../providers/structured-agent-s
 import { readHostStructuredAgentSessionWork } from '../observations/structured-agent-session-read-work'
 import { structuredAgentSessionChildOwesWork } from '../recovery/structured-agent-session-outgrown-child'
 import type { StructuredAgentSessionMutationContext } from './structured-agent-session-mutation-context'
-import * as switchRecord from '../../../runtime/agent-session/records/agent-session-record-provider-switch'
+import {
+  canRestorePreviousProviderHandleChain,
+  isProviderHandoffBoundaryIntact
+} from '../../../runtime/agent-session/records/agent-session-record-provider-switch'
 import {
   holdProviderSwitchQueuedTurns,
   pickedSendTakenBack
@@ -112,11 +115,11 @@ export async function commitProviderSwitchOnRecord(
     session.journal,
     record.lease.runtimeFence
   )
-  const previousHandoff = switchRecord.isProviderHandoffBoundaryIntact(record)
+  const previousHandoff = isProviderHandoffBoundaryIntact(record)
     ? record.providerHandoff
     : undefined
   const fromProvider = previousHandoff?.fromProvider ?? record.provider
-  const restorePrevious = switchRecord.canRestorePreviousProviderHandleChain(
+  const restorePrevious = canRestorePreviousProviderHandleChain(
     record,
     target.provider,
     target.accountHome

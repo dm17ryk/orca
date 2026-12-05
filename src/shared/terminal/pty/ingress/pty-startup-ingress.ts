@@ -58,9 +58,7 @@ export class PtyStartupIngress {
     this.delivery = new PtyStartupReplyDelivery(
       this.ownerBackend,
       options.write,
-      Date.now() + (options.intent?.deadlineMs ?? DEFAULT_STARTUP_WINDOW_MS),
-      options.fencedWrite,
-      options.readForegroundGroup
+      Date.now() + (options.intent?.deadlineMs ?? DEFAULT_STARTUP_WINDOW_MS)
     )
     this.onEmission = options.onEmission
     this.scope = {

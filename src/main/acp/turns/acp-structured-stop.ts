@@ -4,7 +4,6 @@ import {
 } from '../session/children/acp-structured-child'
 import type { StructuredAgentSessionAdapter } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
-import type { AcpPromptCancel } from '../acp-dialects/acp-dialect'
 import type { AcpStructuredSession } from '../session/acp-structured-session-contract'
 import {
   acpModeTakesLive,
@@ -32,18 +31,15 @@ export function acpStopHasWork(session: AcpStoppableSession): boolean {
 }
 
 /** Do not await the cancel write; grace expiry must still close an unresponsive child. */
-export function interruptAcpTurn(
-  session: AcpStoppableSession,
-  reason: Exclude<AcpPromptCancel, 'steer'> = 'stop'
-): void {
-  session.turns.stop(Date.now(), reason)
+export function interruptAcpTurn(session: AcpStoppableSession): void {
+  session.turns.stop(Date.now())
   // An open request means the agent's own work is waiting on the person.
   if (!acpTurnInFlight(session) && session.prompts.size === 0) {
     return
   }
   session.prompts.withdrawAll()
   void session.connection.cancel().catch(() => undefined)
-  session.lane.agentTurn.end('cancelled', reason)
+  session.lane.agentTurn.end('cancelled')
 }
 
 /** Wait for turn completion or grace expiry using the Date.now clock. */
@@ -86,7 +82,7 @@ export async function windDownAcpTurn(
     return
   }
   if (turns.stoppedAt === null) {
-    interruptAcpTurn(session, 'close')
+    interruptAcpTurn(session)
   }
   await awaitAcpTurnEnd(session, turns.stoppedAt ?? Date.now(), graceMs)
 }

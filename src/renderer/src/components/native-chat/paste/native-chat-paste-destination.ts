@@ -3,7 +3,6 @@ import { insertNativeChatComposerDraftText } from '../drafts/native-chat-compose
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { captureNativeChatEditDraftDestination } from '../drafts/native-chat-composer-draft-memory'
 import { nativeChatPasteUnavailableNotice } from '@/components/native-chat/paste/native-chat-paste-request'
-import { stripHiddenPromptCharacters } from '../../../../../shared/text/prompt-hidden-characters'
 
 function captureNativeChatPasteDestination(
   scope: string | undefined,
@@ -26,12 +25,7 @@ function captureNativeChatPasteDestination(
       return
     }
     if (destination) {
-      // The composer is gone, so nothing is left to show a warning in.
-      insertNativeChatComposerDraftText(
-        destination.scopeKey,
-        stripHiddenPromptCharacters(text).text,
-        { paste: true }
-      )
+      insertNativeChatComposerDraftText(destination.scopeKey, text, { paste: true })
     } else {
       setNotice(nativeChatPasteUnavailableNotice())
     }

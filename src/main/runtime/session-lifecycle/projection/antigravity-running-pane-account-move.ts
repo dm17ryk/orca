@@ -40,8 +40,6 @@ export type AntigravityHostSwitch = {
   /** The switching client's choice; absent, this host's setting decides. */
   runningSessions?: ClaudeAccountSwitchRunningSessions
   keepRunning?: true
-  /** True when repairing drift on the already-selected account; unnoted terminals stay on `to` when `from` is a saved account. */
-  repair?: true
 }
 
 export type AntigravityUnheldTerminalsMove = {
@@ -103,8 +101,7 @@ export abstract class OrcaRuntimeWithAntigravityRunningPaneAccountMove extends O
       this.askedAgyMove = undefined
       const left = (await this.listAgyTerminals(accountId)).filter(
         (terminal) =>
-          AGY_HOST_SELECTION.matchesMoveFrom(terminal.account, asked.from) &&
-          (!asked.ptyIds || asked.ptyIds.has(terminal.pty.ptyId))
+          terminal.account === asked.from && (!asked.ptyIds || asked.ptyIds.has(terminal.pty.ptyId))
       )
       return this.restartAgyTerminals(left)
     }, undefined)
@@ -135,21 +132,26 @@ export abstract class OrcaRuntimeWithAntigravityRunningPaneAccountMove extends O
       this.askedAgyMove = undefined
     }
     const from = change.from ?? NO_ACCOUNT
-    const unnoted = change.repair && change.from !== null && change.to !== null ? change.to : from
-    const terminals = await this.listAgyTerminals(unnoted, change.keepRunning)
+    const terminals = await this.listAgyTerminals(from, change.keepRunning)
     if (change.to === null) {
       return {}
     }
     const off = terminals.filter(({ account }) => account !== change.to)
+    const accountEmails = Object.fromEntries(
+      [from, change.to, ...off.map((terminal) => terminal.account)].flatMap((account) => {
+        const email = account === NO_ACCOUNT ? null : AGY_HOST_SELECTION.email(account)
+        return email ? [[account, email]] : []
+      })
+    )
     // Sent even when empty: a window's open question about an earlier switch is answered by this one.
     const runningTerminals: AntigravityAccountSelectionChange = {
       previousAccountId: change.from,
       accountId: change.to,
       terminals: off.map(({ pty, account }) => ({
         ptyId: pty.ptyId,
-        accountId: AGY_HOST_SELECTION.terminalAccountIdForMove(account, change.from)
+        accountId: account === NO_ACCOUNT ? null : account
       })),
-      accountEmails: AGY_HOST_SELECTION.emailsFor([from, change.to, ...off.map((t) => t.account)]),
+      accountEmails,
       ...(change.keepRunning ? { keepRunning: true } : {})
     }
     if (change.movesRunningSessions) {
@@ -178,9 +180,7 @@ export abstract class OrcaRuntimeWithAntigravityRunningPaneAccountMove extends O
       ptyIds?: ReadonlySet<string>
     }
   ): ClaudeHostRunningSessionsMove | undefined {
-    const onPrevious = terminals.filter((terminal) =>
-      AGY_HOST_SELECTION.matchesMoveFrom(terminal.account, move.from)
-    )
+    const onPrevious = terminals.filter((terminal) => terminal.account === move.from)
     if (move.policy === 'keep' || onPrevious.length === 0) {
       return undefined
     }

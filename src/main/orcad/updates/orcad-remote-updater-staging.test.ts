@@ -506,7 +506,6 @@ async function extractedRelease(
   await writeFile(join(orcadDir, '.version'), fullVersion)
   await writeFile(join(orcadDir, '.runtime-node'), `${nodeSha256}\n`)
   return {
-    runtime: 'node',
     stagingDir,
     topDir: join(stagingDir, 'orca-server'),
     orcadDir,

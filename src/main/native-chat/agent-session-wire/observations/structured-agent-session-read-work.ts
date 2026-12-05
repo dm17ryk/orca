@@ -24,8 +24,7 @@ type WorkHost = {
 export async function readHostStructuredAgentSessionWork<K extends JournalWorkRead['kind']>(
   host: WorkHost,
   sessionId: string,
-  operation: Extract<JournalWorkRead, { kind: K }>,
-  signal?: AbortSignal
+  operation: Extract<JournalWorkRead, { kind: K }>
 ): Promise<JournalWorkAnswer<K>> {
   const session = host.sessions.get(sessionId)
   if (!session) {
@@ -34,8 +33,7 @@ export async function readHostStructuredAgentSessionWork<K extends JournalWorkRe
   const { journal } = session
   return journal.readWork(
     () => captureHostStructuredAgentSessionWork(host, sessionId, journal),
-    operation,
-    signal
+    operation
   )
 }
 

@@ -322,7 +322,6 @@ export function MobileNativeChatOverlayContent({
                       collapsedPrompt={controller.nativeChatCollapsedPrompt}
                       question={controller.nativeChatQuestion}
                       onAnswerQuestion={controller.handleNativeChatQuestionAnswer}
-                      questionAttachTo={controller.nativeChatQuestionAttachTo}
                       permission={controller.nativeChatPermission}
                       workerApprovals={controller.nativeChatWorkerApprovals}
                       onRespondPermission={controller.handleNativeChatRespondPermission}

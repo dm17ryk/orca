@@ -46,8 +46,7 @@ export const commandReceiptResultSchema = lazyZodSchema(() =>
             z.strictObject({
               questionId: z.string(),
               optionIds: z.array(z.string()),
-              other: z.string().optional(),
-              attachments: z.array(z.string()).optional()
+              other: z.string().optional()
             })
           )
           .optional(),

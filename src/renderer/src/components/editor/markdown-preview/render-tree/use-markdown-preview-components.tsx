@@ -202,6 +202,7 @@ export function useMarkdownPreviewComponents({
   const {
     markdownDocumentIndex,
     activateMarkdownLink,
+    isDark,
     isMac,
     imageRuntimeContext,
     sourceRoutingWorktreeId,
@@ -353,7 +354,11 @@ export function useMarkdownPreviewComponents({
                 handleMarkdownPreviewLinkAuxClick(linkAction(event, mermaidLinkHref(event)))
               }
             >
-              <MermaidBlock content={String(children).trimEnd()} onExpand={expandMermaidDiagram} />
+              <MermaidBlock
+                content={String(children).trimEnd()}
+                isDark={isDark}
+                onExpand={expandMermaidDiagram}
+              />
             </div>
           )
         }
@@ -368,6 +373,7 @@ export function useMarkdownPreviewComponents({
     filePath,
     activateMarkdownLink,
     expandMermaidDiagram,
+    isDark,
     isMac,
     markdownDocumentIndex,
     onOpenDocument,

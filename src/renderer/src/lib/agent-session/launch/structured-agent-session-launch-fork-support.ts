@@ -88,13 +88,11 @@ async function requiresInheritedOriginal(
   const agents = decodeAgentSessionAgentsResult(
     await callStructuredAgentSession(intent.target, AGENT_SESSION_AGENTS_METHOD, {})
   )
-  const capabilities = agents?.find((row) => row.agent === intent.agent)?.capabilities
-  const fork = capabilities?.fork
+  const fork = agents?.find((row) => row.agent === intent.agent)?.capabilities.fork
   if (!fork) {
     throw new Error('Fork support is unavailable')
   }
-  // Orca copies a reply the agent's own latest-only fork can't, so no original is needed.
-  if (fork !== 'tip' || capabilities.portableFork) {
+  if (fork === 'checkpoint') {
     return false
   }
   const pages: AgentSessionHistoryPage[] = []

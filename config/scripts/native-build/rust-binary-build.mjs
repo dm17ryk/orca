@@ -153,50 +153,17 @@ function appendStaticCrtEnv(baseEnv) {
   }
 }
 
-function resolveGlibcFloorProfile(floorName = 'desktop') {
-  if (floorName === 'server') {
-    return glibcVerification.SERVER_SLOT_GLIBC_FLOOR
-  }
-  if (floorName === 'compat') {
-    return glibcVerification.COMPAT_SLOT_GLIBC_FLOOR
-  }
-  if (floorName === 'desktop') {
-    return glibcVerification.DESKTOP_GLIBC_FLOOR
-  }
-  throw new Error(
-    `Unknown --glibc-floor value '${floorName}' (expected desktop, server, or compat)`
-  )
-}
-
-export function parseGlibcFloorArg(argv = process.argv.slice(2)) {
-  const flag = argv.find((arg) => arg.startsWith('--glibc-floor='))
-  if (flag) {
-    return flag.slice('--glibc-floor='.length)
-  }
-  const idx = argv.indexOf('--glibc-floor')
-  if (idx !== -1) {
-    const next = argv[idx + 1]
-    if (!next || next.startsWith('-')) {
-      throw new Error('Missing value for --glibc-floor (expected desktop, server, or compat)')
-    }
-    return next
-  }
-  return 'desktop'
-}
-
 export function rustBinaryFingerprint(
   { crateName, wrapperScript },
   root,
   platform,
   arch,
-  targetTriple = 'host',
-  glibcFloor = 'desktop'
+  targetTriple = 'host'
 ) {
   const deployTag = platform === 'darwin' ? `:macos=${MACOS_DEPLOYMENT_TARGET}` : ''
-  const floorTag = platform === 'linux' ? `:glibc-floor=${glibcFloor}` : ''
   const rustflagsTag = cargoRustflagsTag(targetTriple, platform, arch)
   const hash = createHash('sha256').update(
-    `${platform}:${arch}:${targetTriple}${deployTag}${floorTag}${rustflagsTag}`
+    `${platform}:${arch}:${targetTriple}${deployTag}${rustflagsTag}`
   )
   const staticFiles = [
     `native/${crateName}/Cargo.toml`,
@@ -235,11 +202,9 @@ export function buildRustBinary(
   spec,
   output,
   arch = process.arch,
-  { platform = process.platform, optional = false, glibcFloor = 'desktop' } = {}
+  { platform = process.platform, optional = false } = {}
 ) {
   const { crateName, fallbackLabel } = spec
-  const validatedFloorProfile = resolveGlibcFloorProfile(glibcFloor)
-  const glibcFloorProfile = platform === 'linux' ? validatedFloorProfile : undefined
   const root = resolve(import.meta.dirname, '../../..')
   const crateRoot = join(root, 'native', crateName)
   mkdirSync(dirname(output), { recursive: true })
@@ -251,7 +216,7 @@ export function buildRustBinary(
     throw new Error(`Unsupported ${crateName} cross-build target: ${platform}/${arch}`)
   }
   const expectedStampLine = (targetTriple) => {
-    const fp = rustBinaryFingerprint(spec, root, platform, arch, targetTriple, glibcFloor)
+    const fp = rustBinaryFingerprint(spec, root, platform, arch, targetTriple)
     const outSha = existsSync(output)
       ? createHash('sha256').update(readFileSync(output)).digest('hex')
       : ''
@@ -291,10 +256,7 @@ export function buildRustBinary(
       }
       verifyBuiltRustBinary(crateName, output, platform, arch)
       if (platform === 'linux') {
-        glibcVerification.verifyLinuxGlibcFloor(output, {
-          targetArch: arch,
-          glibcFloor: glibcFloorProfile
-        })
+        glibcVerification.verifyLinuxGlibcFloor(output, { targetArch: arch })
       }
       return true
     } catch {
@@ -319,14 +281,7 @@ export function buildRustBinary(
   if (tryCacheHit([resolvedTargetLabel])) {
     return output
   }
-  const fingerprint = rustBinaryFingerprint(
-    spec,
-    root,
-    platform,
-    arch,
-    resolvedTargetLabel,
-    glibcFloor
-  )
+  const fingerprint = rustBinaryFingerprint(spec, root, platform, arch, resolvedTargetLabel)
 
   const removeOwnedOutput = () => {
     rmSync(output, { force: true })
@@ -391,10 +346,7 @@ export function buildRustBinary(
 
   if (platform === 'linux') {
     try {
-      glibcVerification.verifyLinuxGlibcFloor(output, {
-        targetArch: arch,
-        glibcFloor: glibcFloorProfile
-      })
+      glibcVerification.verifyLinuxGlibcFloor(output, { targetArch: arch })
     } catch (error) {
       rmSync(output, { force: true })
       if (optional) {

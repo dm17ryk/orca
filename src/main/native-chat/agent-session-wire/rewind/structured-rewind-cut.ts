@@ -56,13 +56,12 @@ export async function rewindJournalCut(
   const alreadyReplaced = (await journal.reads.cursor()).epoch !== rewind.expectedEpoch
   const head = record && agentSessionProviderHandleChainHead(record.providerHandleChain)?.handle
   const cut =
-    alreadyReplaced || !record || (!head && !rewind.portable)
+    alreadyReplaced || !record || !head
       ? null
       : await structuredRewindCut(journal, {
           itemId: rewind.itemId,
           provider: record.provider,
-          nativeId: head?.nativeId ?? '',
-          portable: rewind.portable
+          nativeId: head.nativeId
         })
   return { alreadyReplaced, cut }
 }

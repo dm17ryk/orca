@@ -68,13 +68,10 @@ type SendRecipientWarning = {
   message: string
 }
 
-type SendForQuestionReceipt = { question: string; linked: boolean; why?: string }
-
 export type OrchestrationSendResult = { next?: string; interrupt?: SendInterruptStatus } & (
   | {
       message: { id: string; run_id?: string }
       lifecycle?: LifecycleSendResult
-      forQuestion?: SendForQuestionReceipt
       warnings?: SendRecipientWarning[]
     }
   | {
@@ -92,7 +89,6 @@ export type OrchestrationSendResult = { next?: string; interrupt?: SendInterrupt
         accepted: true
       }
       lifecycle?: LifecycleSendResult
-      forQuestion?: SendForQuestionReceipt
       warnings?: SendRecipientWarning[]
     }
   | { recorded: { item: number; bot: string }; warnings?: SendRecipientWarning[] }

@@ -25,16 +25,14 @@ export type NativeChatForkSupport =
  *  `session` is the chat's options answer about its installed agent; absent until that read lands. */
 export function nativeChatForkSupport(
   host: StructuredAgentSessionHostCapabilityState,
-  agent: { capabilities: Pick<AgentSessionCapabilities, 'fork' | 'portableFork'> } | undefined,
+  agent: { capabilities: Pick<AgentSessionCapabilities, 'fork'> } | undefined,
   session: AgentSessionOptionsResult['forkSupport'],
   inheritedOriginal: StructuredAgentSessionHostCapabilityState = 'unknown'
 ): NativeChatForkSupport {
-  // Orca copies the replies an agent's own latest-only fork can't reach, so every reply offers Fork.
-  const declared = agent?.capabilities
-  const fork = declared?.fork === 'tip' && declared.portableFork ? 'portable' : declared?.fork
+  const fork = agent?.capabilities.fork
   if (
     host === 'unsupported' ||
-    (agent && fork !== 'checkpoint' && fork !== 'tip' && fork !== 'portable') ||
+    (agent && fork !== 'checkpoint' && fork !== 'tip') ||
     session === 'unsupported'
   ) {
     return { kind: 'none' }
@@ -121,7 +119,7 @@ export function nativeChatRowOffersFork(
     sequence !== undefined &&
     sequence > chat.contextFloorSequence &&
     (chat.support.kind === 'unknown' ||
-      chat.support.fork !== 'tip' ||
+      chat.support.fork === 'checkpoint' ||
       row.inLatestTurn ||
       (chat.support.inheritedOriginal === true && sequence <= (chat.inheritedThroughSequence ?? 0)))
   )
@@ -130,7 +128,7 @@ export function nativeChatRowOffersFork(
 /** Nonlatest copied replies of tip-only agents need the host's original-resolution extension. */
 export function nativeChatForkRequiresInheritedOriginal(
   items: readonly AgentJournalRenderItem[],
-  fork: NonNullable<AgentSessionCapabilities['fork']>,
+  fork: 'tip' | 'checkpoint',
   throughItemId: string,
   journal: Omit<NativeChatTurnJournal, 'items'> = { submissions: [] }
 ): boolean {

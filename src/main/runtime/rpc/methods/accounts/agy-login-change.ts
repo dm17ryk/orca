@@ -79,7 +79,7 @@ export async function refreshAntigravityUsageAfterSignIn(
     .getUsageRateLimits?.()
     ?.refreshForAntigravityAccountChange(
       { runtime: 'host', wslDistro: null },
-      outgoingAccountId ? { outgoingAccountId } : undefined
+      { outgoingAccountId }
     )
     .catch(() => {})
 }

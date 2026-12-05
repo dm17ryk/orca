@@ -25,24 +25,27 @@ export function persistRewindRecord(
   return store.updateRecord(sessionId, { kind: 'rewind', fence, rewind: current })
 }
 
-/** Refuse rewinds that never ran (pre-fork Claude, interrupted portable) without blocking the chat. */
-export async function settleUnranRewind(
+/** Pre-fork Claude rewinds never ran; refuse them without blocking the already-attached chat. */
+export async function settleUnsupportedClaudeRewind(
   { store, logger }: RewindRecoveryDeps,
   sessionId: string,
   fence: number,
-  rewind: AgentSessionRewindRecord,
-  reason: 'unsupported' | 'provider-refused'
+  rewind: AgentSessionRewindRecord
 ): Promise<void> {
-  const refusal = rewindRefusal(reason).refusal
+  const refusal = rewindRefusal('unsupported').refusal
   try {
-    await persistRewindRecord(store, sessionId, fence, { ...rewind, phase: 'refused', reason })
+    await persistRewindRecord(store, sessionId, fence, {
+      ...rewind,
+      phase: 'refused',
+      reason: 'unsupported'
+    })
     await store.recordOperationOutcome({
       callerKey: rewind.callerKey,
       operationId: rewind.operationId,
-      outcome: { status: 'failed', code: refusal.code, rewindReason: reason }
+      outcome: { status: 'failed', code: refusal.code, rewindReason: 'unsupported' }
     })
   } catch (error) {
-    logger.warn('a pending rewind that never ran was not settled', {
+    logger.warn('a pending Claude rewind was not settled', {
       scope: 'rewind-unsupported-settlement',
       sessionId,
       operationId: rewind.operationId,

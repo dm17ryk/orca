@@ -186,7 +186,7 @@ export class PiRpcTurns {
         return
       case 'compaction_end':
       case 'auto_compaction_end':
-        this.deps.lane.apply(this.compaction.end(frame))
+        this.deps.lane.apply(this.compaction.end(frame.result))
         if (frame.willRetry === true) {
           this.failure = undefined
         }

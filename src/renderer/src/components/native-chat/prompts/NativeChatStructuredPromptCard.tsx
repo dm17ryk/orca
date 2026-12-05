@@ -14,7 +14,6 @@ import {
   useNativeChatDockJoinedCard
 } from '../pane/dock/native-chat-dock-joined-card'
 import type { useStructuredPromptResponseHold } from './use-structured-prompt-response-hold'
-import type { NativeChatQuestionAttachTo } from './use-native-chat-question-attachments'
 
 type PromptResponse = ReturnType<typeof useStructuredPromptResponseHold>
 type PromptItem = Parameters<PromptResponse['holds']>[0]
@@ -26,15 +25,13 @@ export function NativeChatStructuredPromptCard({
   promptResponse,
   onCancel,
   shouldFocus,
-  answerInputRef,
-  attachTo
+  answerInputRef
 }: {
   prompt: PromptItem | null
   promptResponse: PromptResponse
   onCancel: () => void
   shouldFocus: boolean
   answerInputRef: RefObject<HTMLTextAreaElement | null>
-  attachTo?: NativeChatQuestionAttachTo
 }): React.JSX.Element | null {
   const joined = useNativeChatDockJoinedCard('prompt')
   const promptKey = prompt ? `${prompt.itemId}:${prompt.revision}` : undefined
@@ -81,8 +78,6 @@ export function NativeChatStructuredPromptCard({
             // Detached while collapsed so a paste cannot edit the hidden draft.
             answerInputRef={collapsed ? undefined : answerInputRef}
             joinedAbove={collapsed ? null : joined}
-            attachTo={attachTo}
-            collapsed={collapsed}
           />
         </div>
         {/* No composer follows the strip, so it keeps the card's bottom gutter. */}

@@ -513,10 +513,6 @@
       "defaultTitle": "Визуализация",
       "openFullscreen": "Открыть «{{title}}» на весь экран",
       "retryHint": "Повторяет попытку загрузки",
-      "imageNotFound": "Изображение не найдено",
-      "imageNotAnImage": "Это не файл изображения",
-      "imageTooLarge": "Изображение слишком большое",
-      "imageUnavailable": "Изображение недоступно",
       "unavailable": "Визуализация недоступна"
     },
     "notice": {
@@ -538,11 +534,7 @@
       "autoReviewDenied": "Автоматическая проверка {{agent}} отклонила: {{action}}",
       "notSignedIn": "Вход в {{agent}} не выполнен.",
       "signInAccountHint": "Повторно входит в этот аккаунт на компьютере, где работает этот чат",
-      "signedInSendAgain": "Вход выполнен. Отправьте снова.",
-      "compactionTokens": "{{before}} → {{after}} токенов",
-      "compactionTokensBefore": "было {{before}} токенов",
-      "compactionTokensAfter": "сейчас {{after}} токенов",
-      "idleCompaction": "Контекст сжат в простое"
+      "signedInSendAgain": "Вход выполнен. Отправьте снова."
     },
     "ciResultLine": {
       "failingLead": "CI с ошибками в",
@@ -871,8 +863,7 @@
       "toggleDetails": "Показать или скрыть подробности ответа",
       "workedFor": "Работал {{value0}}",
       "working": "Работает…",
-      "workingFor": "Работает {{value0}}",
-      "compacting": "Сжатие контекста…"
+      "workingFor": "Работает {{value0}}"
     },
     "usageLimit": {
       "reached": "{{agent}} достиг лимита использования.",
@@ -4318,6 +4309,7 @@
       "deleteWord": "Удалить слово",
       "deleteLine": "Удалить до начала строки",
       "shortcuts": "Сочетания клавиш",
+      "functionKeys": "Функциональные клавиши",
       "add": "Добавить"
     },
     "terminalPaneView": {

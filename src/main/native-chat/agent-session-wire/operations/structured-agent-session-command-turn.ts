@@ -49,18 +49,14 @@ import {
 
 export const STRUCTURED_AGENT_SESSION_COMPACT_COMMAND = 'compact'
 
-export function structuredAgentSessionCompactBody(
-  instructions?: string,
-  idle?: true
-): AgentJournalMessageItem {
+export function structuredAgentSessionCompactBody(instructions?: string): AgentJournalMessageItem {
   return {
     kind: 'message',
     role: 'user',
     blocks: [{ type: 'text', text: agentSessionCompactCommandText(instructions) }],
     command: {
       name: STRUCTURED_AGENT_SESSION_COMPACT_COMMAND,
-      ...(instructions ? { instructions } : {}),
-      ...(idle ? { idle } : {})
+      ...(instructions ? { instructions } : {})
     }
   }
 }
@@ -182,13 +178,7 @@ export async function handOverStructuredAgentSessionCommand(
     admission = await ctx.adapter.compact!({
       sessionId: ctx.sessionId,
       fence: ctx.fence,
-      command: {
-        clientMessageId,
-        ...turn,
-        running,
-        ...(instructions ? { instructions } : {}),
-        ...(body.command?.idle ? { idle: true } : {})
-      }
+      command: { clientMessageId, ...turn, running, ...(instructions ? { instructions } : {}) }
     })
   } catch (error) {
     // Ready-child writes can lose replies after running; never infer non-delivery from throws.

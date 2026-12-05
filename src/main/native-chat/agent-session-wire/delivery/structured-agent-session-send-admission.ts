@@ -20,11 +20,7 @@ import {
   agentSessionAdmissionWriteRefusal
 } from '../operations/structured-agent-session-turns'
 import { captureStructuredExecutionOptions } from '../options/structured-agent-session-execution-options'
-import {
-  filterSupportedSwitchOptions,
-  queuedPickApprovalRefusal
-} from '../operations/structured-agent-session-provider-handoff'
-import { refuse } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
+import { filterSupportedSwitchOptions } from '../operations/structured-agent-session-provider-handoff'
 import { isAgentSessionProviderSwitchReleased } from '../../../../shared/agent-session/lifecycle/provider-switch/agent-session-provider-switch-release'
 
 export type StructuredSendAdmissionParams = {
@@ -39,21 +35,12 @@ export type StructuredSendAdmissionParams = {
   userSend?: true
   personsMessage?: true
   usageLimitContinuationOfTurnItemId?: string
-  failedTurnContinuationOfTurnItemId?: string
   usageLimitContinuation?: { turnItemId: string; resetsAt: number; resetFromSwitch: true }
   expectedContinuationLaunch?: JournalContinuationLaunch
   expectedEpoch?: string
   /** Asked inside the admission write, right before it commits; a throw refuses the send as itself. */
   admitting?: () => void
 }
-
-export type StructuredSendHostParams = Pick<
-  StructuredSendAdmissionParams,
-  | 'expectedContinuationLaunch'
-  | 'expectedEpoch'
-  | 'admitting'
-  | 'failedTurnContinuationOfTurnItemId'
->
 
 type SendContext = Pick<
   AgentSessionTurnContext,
@@ -109,21 +96,6 @@ export async function admitStructuredAgentSessionSend(
     (await ctx.currentWork?.())?.working() === true
   ) {
     targetSelection = undefined
-  }
-  // Refused now, with a reason the composer words, rather than as a card that can never send.
-  const approvalRefusal =
-    targetSelection && record && targetSelection.agent !== record.provider
-      ? queuedPickApprovalRefusal(targetSelection.agent, record)
-      : undefined
-  if (approvalRefusal) {
-    return {
-      ok: false as const,
-      refusal: refuse(
-        'agent_session_operation_invalid',
-        { reason: 'pickDropsApprovals' },
-        approvalRefusal
-      )
-    }
   }
   const staleOptionsAgent = Boolean(
     params.optionsAgent && record && params.optionsAgent !== record.provider
@@ -187,12 +159,7 @@ export async function admitStructuredAgentSessionSend(
         ...(queueOnly ? { queueOnly: true } : {}),
         ...(params.usageLimitContinuationOfTurnItemId !== undefined
           ? { continuationOfTurnItemId: params.usageLimitContinuationOfTurnItemId }
-          : params.failedTurnContinuationOfTurnItemId !== undefined
-            ? {
-                continuationOfTurnItemId: params.failedTurnContinuationOfTurnItemId,
-                continuationMode: 'failed-turn' as const
-              }
-            : {}),
+          : {}),
         ...(params.expectedContinuationLaunch
           ? { expectedContinuationLaunch: params.expectedContinuationLaunch }
           : {}),

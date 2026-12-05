@@ -13,28 +13,40 @@ import { AcpConnectionClosedError } from '../transport/acp-errors'
 import type { AcpJsonRpcPeer } from '../transport/acp-json-rpc-peer'
 import type { AcpSharedServerSpec } from './acp-shared-server-key'
 import { AcpSharedServerLease } from './acp-shared-server-lease'
-import * as sharedProcess from './acp-shared-server-process'
+import {
+  afterProviderOutputDrains,
+  authenticateSharedServerPeer,
+  awaitSharedServerSpawn,
+  createSharedServerPeer,
+  initializeSharedServerPeer,
+  notifySharedServerExitListeners,
+  redactSharedServerStderr,
+  sharedServerExitError,
+  startSharedServerProcess
+} from './acp-shared-server-process'
 import { AcpSharedServerSessionRouter } from './acp-shared-server-session-router'
-import type * as serverTypes from './acp-shared-server-types'
+import type {
+  AcpSharedServerConfig,
+  AcpSharedServerHost,
+  AcpSharedServerProcess,
+  AcpSharedServerRetireMode
+} from './acp-shared-server-types'
 
 const HANDSHAKE_TIMEOUT_MS = 60_000
 const MAX_LATE_CREATE_CLEANUP_HANDLERS = 256
 
-export class AcpSharedServer
-  implements serverTypes.AcpSharedServerHost, ProviderAcquisitionConnection
-{
+export class AcpSharedServer implements AcpSharedServerHost, ProviderAcquisitionConnection {
   readonly leases = new Set<AcpSharedServerLease>()
-  readonly relayPlacement: serverTypes.AcpSharedServerConfig['relayPlacement']
+  readonly relayPlacement: AcpSharedServerConfig['relayPlacement']
   private readonly router = new AcpSharedServerSessionRouter()
   private readonly exitListeners = new Set<() => void>()
-  private readonly managed: serverTypes.AcpSharedServerProcess
+  private readonly managed: AcpSharedServerProcess
   private readonly peer: AcpJsonRpcPeer
   private readonly authPromises = new Map<string, Promise<AuthenticateResponse>>()
   private initialized?: Promise<InitializeResponse>
   private initializeInFlight = false
   private authInFlightCount = 0
-  private retireMode: serverTypes.AcpSharedServerRetireMode | null = null
-  private loginInvalidatedState = false
+  private retireMode: AcpSharedServerRetireMode | null = null
   private closing = false
   private closeInFlight: Promise<boolean> | null = null
   private error?: Error
@@ -46,13 +58,12 @@ export class AcpSharedServer
 
   constructor(
     readonly spec: AcpSharedServerSpec,
-    private readonly config: serverTypes.AcpSharedServerConfig
+    private readonly config: AcpSharedServerConfig
   ) {
     this.relayPlacement = config.relayPlacement
-    this.managed =
-      config.managed ?? sharedProcess.startSharedServerProcess(spec.launch, config.spawnProcess)
+    this.managed = config.managed ?? startSharedServerProcess(spec.launch, config.spawnProcess)
     const { child } = this.managed
-    this.peer = sharedProcess.createSharedServerPeer({
+    this.peer = createSharedServerPeer({
       child,
       router: this.router,
       onDiagnostic: config.onDiagnostic,
@@ -60,7 +71,7 @@ export class AcpSharedServer
       onClose: (err) => this.onPeerClosed(err),
       onProcessError: (err) => (this.processError ??= err)
     })
-    this.spawned = sharedProcess.awaitSharedServerSpawn(child)
+    this.spawned = awaitSharedServerSpawn(child)
     this.managed.onExit((exit) => this.onProcessExit(exit))
   }
 
@@ -72,9 +83,6 @@ export class AcpSharedServer
   }
   get retired(): boolean {
     return this.retireMode !== null
-  }
-  get loginInvalidated(): boolean {
-    return this.loginInvalidatedState
   }
   get hasActiveLeases(): boolean {
     return [...this.leases].some((lease) => !lease.closed)
@@ -95,7 +103,7 @@ export class AcpSharedServer
     return this.lost
   }
 
-  stderrTail = (): string => sharedProcess.redactSharedServerStderr(this.managed)
+  stderrTail = (): string => redactSharedServerStderr(this.managed)
 
   attachLease(options: AcpAgentConnectionOptions): AcpSharedServerLease {
     const lease = new AcpSharedServerLease(
@@ -116,12 +124,7 @@ export class AcpSharedServer
     this.markRetired()
   }
 
-  drain = (loginInvalidated = false): void => {
-    if (loginInvalidated) {
-      this.loginInvalidatedState = true
-    }
-    this.markRetired('drain')
-  }
+  drain = (): void => this.markRetired('drain')
 
   retireForOrphan = (): void => this.markRetired('guard')
 
@@ -156,8 +159,7 @@ export class AcpSharedServer
     if (!this.initialized) {
       this.initializeInFlight = true
       const timeoutMs = this.config.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS
-      this.initialized = sharedProcess
-        .initializeSharedServerPeer(this.peer, this.config, timeoutMs)
+      this.initialized = initializeSharedServerPeer(this.peer, this.config, timeoutMs)
         .catch((err) => {
           this.initialized = undefined
           this.markRetired()
@@ -177,8 +179,7 @@ export class AcpSharedServer
     }
     this.authInFlightCount += 1
     const timeoutMs = this.config.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS
-    const promise = sharedProcess
-      .authenticateSharedServerPeer(this.peer, methodId, timeoutMs)
+    const promise = authenticateSharedServerPeer(this.peer, methodId, timeoutMs)
       .catch((err) => {
         this.authPromises.delete(methodId)
         this.markRetired()
@@ -191,7 +192,7 @@ export class AcpSharedServer
     return promise
   }
 
-  invoke: serverTypes.AcpSharedServerHost['invoke'] = (_l, m, p, s, a, r, t = null, o) =>
+  invoke: AcpSharedServerHost['invoke'] = (_l, m, p, s, a, r, t = null, o) =>
     callAcpSession(this.peer, m, p, s, a, r, t, o)
 
   requestRaw = (
@@ -261,7 +262,7 @@ export class AcpSharedServer
     return done
   }
 
-  private markRetired(mode: serverTypes.AcpSharedServerRetireMode = 'guard'): void {
+  private markRetired(mode: AcpSharedServerRetireMode = 'guard'): void {
     if (this.retireMode === mode || this.retireMode === 'drain') {
       return
     }
@@ -296,7 +297,7 @@ export class AcpSharedServer
     const expected = this.closing
     const finish = (): void => {
       clearTimeout(this.outputEndTimer)
-      const err = sharedProcess.sharedServerExitError({
+      const err = sharedServerExitError({
         managed: this.managed,
         command: this.spec.launch.command,
         existingError: this.error,
@@ -308,14 +309,14 @@ export class AcpSharedServer
       const active = Array.from(this.leases)
       this.leases.clear()
       active.forEach((lease) => lease.handleServerExited(err, exit, expected))
-      sharedProcess.notifySharedServerExitListeners(this.exitListeners)
+      notifySharedServerExitListeners(this.exitListeners)
       void this.config.cleanupTemp?.().catch(() => undefined)
       this.config.onFreed(this)
     }
     if (this.closing || exit.processless || this.peer.closed) {
       finish()
     } else {
-      this.finishExit = sharedProcess.afterProviderOutputDrains(
+      this.finishExit = afterProviderOutputDrains(
         this.managed.child.stdout,
         finish,
         this.managed.child
