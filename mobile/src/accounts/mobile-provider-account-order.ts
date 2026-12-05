@@ -16,7 +16,8 @@ const readOrder = bindDeferredRpcOperation(
       'provider-account-order',
       z.object({
         settings: z.object({
-          automaticAccountSwitching: z.boolean().optional(),
+          // COMPAT: older hosts report null or { acceptedAt }; accept any wire shape and check boolean below.
+          automaticAccountSwitching: z.unknown().optional(),
           // COMPAT: older hosts explicitly report false when the retired experiment is off.
           experimentalAccountSwitching: z.boolean().optional(),
           providerAccountOrder: ProviderAccountOrderSchema.optional()
