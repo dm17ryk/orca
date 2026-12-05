@@ -9,7 +9,7 @@ import {
   isAgentSessionContextClear
 } from '../../conversation-context/agent-session-context-clear'
 
-/** User messages past `floor` the host can rewind to; a native rewind needs each message's provider id. */
+/** User messages past `floor` the host can rewind to. */
 export function agentSessionRewindTargetIds(
   {
     items,
@@ -17,8 +17,7 @@ export function agentSessionRewindTargetIds(
   }: Pick<StructuredAgentSessionState, 'submissions'> & {
     items: readonly AgentJournalRenderItem[]
   },
-  floor: number,
-  portable = false
+  floor: number
 ): ReadonlySet<string> {
   const opener = turnOpeners(items)
   const keys = savedRewindKeys(submissions)
@@ -27,9 +26,7 @@ export function agentSessionRewindTargetIds(
       .filter(
         (item) =>
           item.sequence > floor &&
-          (portable
-            ? !keys.omitted.has(item.itemId)
-            : keys.nativeIdentity(item.itemId) !== null || !keys.hasSubmission(item.itemId)) &&
+          (keys.nativeIdentity(item.itemId) !== null || !keys.hasSubmission(item.itemId)) &&
           isAgentSessionRewindTarget(item, (turn) => opener.get(turn))
       )
       .map((item) => item.itemId)

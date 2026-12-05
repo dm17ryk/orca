@@ -8,21 +8,14 @@ import { useTranslate } from '@/i18n/use-translate'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 import { openBotHostPageOrSay } from '@/lib/bot-host-page'
 import type { BotRef } from '@/lib/bot-hosts'
-import { connectorBrowserChoices } from '@/lib/connector-page-browser-policy'
+import { openSystemHttpLinkReportingOutcome } from '@/lib/browser/navigation/http-link-routing'
 import type { BrowserOpenResult } from '@/lib/browser/navigation/browser-link-destination'
 import {
   SLACK_CONFIG_REFRESH_TOKEN_PREFIX,
   slackConfigTokenKind
 } from '../../../../../shared/connector-bot-slack-contract'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import { ConnectorPageBrowserPicker } from '../ConnectorPageBrowserPicker'
-
-export type SlackBrowserHandoff = (
-  opening: Promise<boolean>,
-  cancel: () => void
-) => { beforeWorkspaceReveal: () => void } | void
-
-const SLACK_APPS_URL = 'https://api.slack.com/apps'
+import { SlackConfigTokenBrowser, SLACK_APPS_URL } from './SlackConfigTokenBrowser'
 
 /** Paste a workspace's configuration refresh token; it is cleared the moment it is sent. */
 export function SlackConfigTokenForm({
@@ -60,7 +53,6 @@ export function SlackConfigTokenForm({
     bot: BotRef
     draft?: string
     clearSavedDraft: () => void
-    onLocalBrowserOpen?: SlackBrowserHandoff
     stepAside: (token: string, localPage?: BrowserOpenResult) => void
   }
 }): React.JSX.Element {
@@ -114,25 +106,19 @@ export function SlackConfigTokenForm({
       openBotHostPageOrSay(hostId, SLACK_APPS_URL, { local: 'system' }) !== 'unrouted'
     )
   }
+  const openRegularBrowser = (): void => {
+    reads.current++
+    awaitingCopy.current = openSystemHttpLinkReportingOutcome(SLACK_APPS_URL)
+  }
   const browserButton = browser && !compact && !isPairedWebClientWindow() && (
-    <ConnectorPageBrowserPicker
+    <SlackConfigTokenBrowser
       bot={browser.bot}
-      url={SLACK_APPS_URL}
-      service="Slack"
-      label={t('bots.slack.token.open', 'Get config token')}
-      choices={connectorBrowserChoices('paste', { hostId: browser.bot.hostId })}
-      onBeforeOpen={(destination, opening, cancel) => {
+      onOpenRegular={openRegularBrowser}
+      onOpeningInOrca={() => {
+        awaitingCopy.current = null
         reads.current++
-        awaitingCopy.current = destination === 'regular' ? opening : null
-        if (destination === 'local' && !browser.bot.hostId.startsWith('runtime:')) {
-          return browser.onLocalBrowserOpen?.(opening, cancel)
-        }
       }}
-      onOpened={(destination, localPage) => {
-        if (destination !== 'regular') {
-          browser.stepAside(currentToken.current, localPage)
-        }
-      }}
+      onOpenedInOrca={(localPage) => browser.stepAside(currentToken.current, localPage)}
     />
   )
 

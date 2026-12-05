@@ -1,6 +1,7 @@
 // Bot items as this host serves them: per-profile store, wire views and linked workers; startup sends any owed mail.
 import type { Bot } from '../../shared/bot-types'
 import type { BotItem, BotItemEvent } from '../../shared/bots/bot-items'
+import { botItemsNeedingOwnerByBot, botNeedsYouCutoffs } from '../../shared/bots/bot-item-groups'
 import {
   botItemsChangeScope,
   type BotChangeScope,
@@ -18,11 +19,8 @@ import {
   type BotItemAutomations,
   type BotItemGitHubCache
 } from './bot-items-link-join'
-import {
-  readBotNeedsYouCounts,
-  type BotItemsRemote,
-  type BotNeedsYouCountOptions
-} from './bot-items-ops'
+import type { BotItemsRemote } from './bot-items-ops'
+import { botItemListScope, botItemsOfPeople } from './bot-item-access'
 import type { ItemWaitEnded } from '../../shared/automations/item-wait-events'
 import { eventViewOf } from './bot-items-rows'
 import type { BotItemMail, BotItemRecord, BotItemSource } from './bot-items-schema'
@@ -266,14 +264,18 @@ export class BotItemsHost {
     return this.mailing
   }
 
-  /** Visible Needs you items for the owner or for a teammate on their shared bot. */
+  /** Each bot's unstale Needs you items, counted at `now`; null when unreadable, never a false zero.
+   *  One person's own, as their list's default shows: the owner's (null), or a teammate's. */
   async needsYouCounts(
     now: number,
-    options: BotNeedsYouCountOptions = {}
+    account: string | null = null
   ): Promise<BotNeedsYouCounts | null> {
     const bots = this.deps.bots()
-    const read = (store: BotItemsRemote | null) => readBotNeedsYouCounts(store, bots, now, options)
-    return bots.length ? this.existingStore().then(read).catch(warn) : read(null)
+    const scope = botItemListScope(botItemsOfPeople(account === null ? null : [account]))
+    const read = (s: BotItemsRemote | null) =>
+      s ? s.needsYou(scope, botNeedsYouCutoffs(bots, now)) : []
+    const rows = bots.length ? await this.existingStore().then(read).catch(warn) : []
+    return rows && { ...botItemsNeedingOwnerByBot(rows, bots, now), at: now }
   }
 
   /** Items as the wire shows them, links joined in one batch; `summary` leaves out the long texts a

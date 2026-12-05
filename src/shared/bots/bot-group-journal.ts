@@ -89,11 +89,7 @@ function buildBotGroupJournalIndex(
     operationId: string,
     workerDispatchIds: readonly string[] = []
   ): AgentJournalRenderItem[] => {
-    const { submission, turnId } = readOperation(operationId)
-    if (submission?.dispatchState === 'accepted' && submission.answeredInTurn?.via === 'steer') {
-      const turn = items.get(submission.answeredInTurn.turnItemId)
-      return turn ? [turn] : []
-    }
+    const { turnId } = readOperation(operationId)
     return turnId
       ? [...(byTurn.get(turnId) ?? []), ...workerDispatchIds.flatMap((id) => workers.get(id) ?? [])]
       : []
@@ -132,11 +128,10 @@ export function botGroupTurnOperation(snapshot: GroupJournal, turnItemId: string
   const anchor = structuredAgentTurnAnchors(snapshot.items, snapshot.submissions).get(turnItemId)
   const submission = snapshot.submissions.find(
     (submission) =>
-      submission.answeredInTurn?.via !== 'steer' &&
-      (submission.answeredInTurn?.turnItemId === turnItemId ||
-        (anchor !== undefined &&
-          (submission.providerItemId === anchor ||
-            agentJournalSubmissionKey(submission.clientMessageId) === anchor)))
+      submission.answeredInTurn?.turnItemId === turnItemId ||
+      (anchor !== undefined &&
+        (submission.providerItemId === anchor ||
+          agentJournalSubmissionKey(submission.clientMessageId) === anchor))
   )
   return submission ? (submission.queuedMessageId ?? submission.clientMessageId) : null
 }

@@ -60,11 +60,6 @@ function pick(draftKey: string, by: 1 | -1): void {
   listeners.get(draftKey)?.forEach((listener) => listener())
 }
 
-/** Photos still being read or fitted for a draft, before their chips exist. */
-export function botDraftImagesPicking(draftKey: string): boolean {
-  return (picking.get(draftKey) ?? 0) > 0
-}
-
 function subscribe(draftKey: string, listener: () => void): () => void {
   const set = listeners.get(draftKey) ?? new Set()
   set.add(listener)
@@ -93,8 +88,7 @@ export function useBotDraftImages({
   sessionId,
   editText,
   showToast,
-  markersInText = true,
-  admits
+  markersInText = true
 }: {
   client: RpcClient | null
   draftKey: string
@@ -105,7 +99,6 @@ export function useBotDraftImages({
   showToast: (message: string) => void
   /** False keeps the words free of [Image #N], as a chat's composer does; the photos ride in order. */
   markersInText?: boolean
-  admits?: () => boolean
 }) {
   const t = useMobileTranslation()
   const picker = useMediaPicker()
@@ -244,7 +237,7 @@ export function useBotDraftImages({
     try {
       // Stream one picked photo at a time so multi-select doesn't hold every raw base64 in memory at once.
       for await (const picked of picker.pickImages('library')) {
-        if (!draft.active || admits?.() === false) {
+        if (!draft.active) {
           return
         }
         try {
@@ -267,9 +260,6 @@ export function useBotDraftImages({
           ) {
             break
           }
-        }
-        if (admits?.() === false) {
-          return
         }
       }
     } catch (error) {

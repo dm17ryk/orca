@@ -37,10 +37,8 @@ export function useMobileNativeChatFileAttachments(args: {
   scopeKey: string | null
   enabled: boolean
   showToast: ShowToast
-  /** False once the draft holds all it can send: the pick stops before reading more. */
-  admits?: () => boolean
 }): MobileNativeChatFileAttachments {
-  const { client, sessionId, scopeKey, enabled, showToast, admits } = args
+  const { client, sessionId, scopeKey, enabled, showToast } = args
 
   const picker = useMediaPicker()
   const files = useMobileNativeChatDraftInputs(scopeKey, 'files')
@@ -70,7 +68,7 @@ export function useMobileNativeChatFileAttachments(args: {
       }))
       try {
         await uploadPickedNativeChatFiles({
-          canContinue: () => destination.active && admits?.() !== false,
+          canContinue: () => destination.active,
           picked: picked(),
           upload: (file) =>
             uploadMobileAgentSessionAttachment(client, {
@@ -101,7 +99,7 @@ export function useMobileNativeChatFileAttachments(args: {
         }))
       }
     },
-    [admits, client, enabled, scopeKey, sessionId, showToast, updateScope]
+    [client, enabled, scopeKey, sessionId, showToast, updateScope]
   )
   const attachFiles = useCallback(() => attach(() => picker.pickFiles()), [attach, picker])
   const attachPastedText = useCallback(

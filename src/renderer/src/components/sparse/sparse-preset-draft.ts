@@ -79,27 +79,16 @@ export function resolveSparsePresetDraftState(
 
 export function dismissVisibleSparsePresetEditor(container: HTMLElement | null): boolean {
   const editor = container?.querySelector('[data-sparse-preset-editor]')
-  if (!(editor instanceof HTMLElement)) {
-    return false
-  }
   if (
-    editor.offsetParent === null ||
-    editor.closest('[inert]') ||
-    editor.closest('[aria-hidden="true"]') ||
-    editor.closest('.hidden')
+    editor instanceof HTMLElement &&
+    editor.offsetParent !== null &&
+    !editor.closest('[inert]') &&
+    !editor.closest('.hidden')
   ) {
-    return false
+    editor.dispatchEvent(new CustomEvent('orca:dismiss-sparse-editor'))
+    return true
   }
-  const style = getComputedStyle(editor)
-  if (style.display === 'none' || style.visibility === 'hidden') {
-    return false
-  }
-  const rect = editor.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) {
-    return false
-  }
-  editor.dispatchEvent(new CustomEvent('orca:dismiss-sparse-editor'))
-  return true
+  return false
 }
 
 export function focusSparseSearchIfOwned(
@@ -112,21 +101,5 @@ export function focusSparseSearchIfOwned(
     (!active || active === document.body || active === trigger || content.contains(active))
   ) {
     content.querySelector<HTMLInputElement>('[data-slot="command-input"]')?.focus()
-  }
-}
-
-export function focusSparseNameIfOwned(
-  input: HTMLInputElement | null,
-  trigger: HTMLElement | null
-): void {
-  if (!input) {
-    return
-  }
-  const active = document.activeElement
-  const editor = input.closest('[data-sparse-preset-editor]')
-  if (!active || active === document.body || active === trigger || editor?.contains(active)) {
-    input.focus()
-    input.select()
-    editor?.scrollIntoView({ block: 'start' })
   }
 }

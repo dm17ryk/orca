@@ -7,7 +7,6 @@ import { WORKER_FOLLOW_UP_VIEW } from '../workers/worker-start-agent-view'
 import { withResolvedNextCommands } from '../recovery/orchestration-mutation-recovery'
 import {
   getOptionalStringFlag,
-  getOptionalStringFlagAllowingEmpty,
   getRepeatedStringFlag,
   getRequiredStringFlag
 } from '../../arguments/flags'
@@ -16,7 +15,6 @@ import { readTextOrFileFlag } from '../../arguments/command-body-input'
 import { readInjectedAgentSessionId } from '../../../shared/agent-session/lifecycle/launch/agent-session-caller-env'
 import {
   INTERRUPT_UNAVAILABLE,
-  SEND_FOR_QUESTION_EMPTY_ERROR,
   sendInterruptArgumentError,
   WORKER_DONE_BLANK_BODY_ERROR,
   type SendInterruptStatus
@@ -61,11 +59,6 @@ export const ORCHESTRATION_SEND_HANDLER: Record<string, CommandHandler> = {
     // Older runtimes read '' as no body and complete the Task without its report.
     if (type === 'worker_done' && body?.trim() === '') {
       throw new RuntimeClientError('invalid_argument', WORKER_DONE_BLANK_BODY_ERROR)
-    }
-    const rawForQuestion = getOptionalStringFlagAllowingEmpty(flags, 'for')
-    const forQuestion = rawForQuestion?.trim()
-    if (rawForQuestion !== undefined && forQuestion === '') {
-      throw new RuntimeClientError('invalid_argument', SEND_FOR_QUESTION_EMPTY_ERROR)
     }
     await refuseAgentServerRoute('send', ctx)
     await requirePeerMailCarrier(ctx)
@@ -112,7 +105,6 @@ export const ORCHESTRATION_SEND_HANDLER: Record<string, CommandHandler> = {
       to,
       chat: getOptionalStringFlag(flags, 'chat'),
       item: getOptionalStringFlag(flags, 'item'),
-      ...(forQuestion !== undefined ? { forQuestion } : {}),
       ...attachedFiles(flags, cwd),
       run: getOptionalStringFlag(flags, 'run'),
       on: getOptionalStringFlag(flags, 'on'),
@@ -194,12 +186,10 @@ export const ORCHESTRATION_SEND_HANDLER: Record<string, CommandHandler> = {
         : result
     printResult(rendered, json, (value) => {
       const warnings = 'warnings' in value ? (value.warnings ?? []) : []
-      const unlinked = formatUnlinkedQuestion(value)
       const withWarnings = (line: string): string =>
         withReceiptNext(
           [
             line,
-            ...(unlinked ? [`Question not linked: ${unlinked}`] : []),
             ...warnings.map((warning) => `Warning: ${warning.message}`),
             ...(value.interrupt
               ? [`interrupt: ${escapeTerminalControlCharacters(value.interrupt, true)}`]
@@ -224,18 +214,24 @@ export const ORCHESTRATION_SEND_HANDLER: Record<string, CommandHandler> = {
         )
       }
       if ('recorded' in value) {
+        if ('item' in value.recorded) {
+          return withWarnings(
+            `Status recorded on item ${value.recorded.item} of ${value.recorded.bot}`
+          )
+        }
         return withWarnings(
-          'item' in value.recorded
-            ? `Status recorded on item ${value.recorded.item} of ${value.recorded.bot}`
-            : `Progress note recorded on task ${value.recorded.taskId} (${value.recorded.dispatchId})`
+          `Progress note recorded on task ${value.recorded.taskId} (${value.recorded.dispatchId})`
         )
       }
       if ('relay' in value) {
-        const target =
-          value.relay.destination === 'worker'
-            ? `worker Dispatch ${value.relay.dispatchId}`
-            : `Run home (Dispatch ${value.relay.dispatchId})`
-        return withWarnings(`Queued ${value.relay.messageId} for ${target}`)
+        if (value.relay.destination === 'worker') {
+          return withWarnings(
+            `Queued ${value.relay.messageId} for worker Dispatch ${value.relay.dispatchId}`
+          )
+        }
+        return withWarnings(
+          `Queued ${value.relay.messageId} for Run home (Dispatch ${value.relay.dispatchId})`
+        )
       }
       return withWarnings(
         `Sent ${value.messages.length} message${value.messages.length === 1 ? '' : 's'} to ${value.recipients} recipient${value.recipients === 1 ? '' : 's'}`
@@ -254,15 +250,9 @@ type SendFields = {
   queuedFor?: 'run_home' | 'worker'
   lifecycle?: string
   autoReleaseAt?: string
-  questionNotLinked?: string
   warnings?: string[]
   interrupt?: SendInterruptStatus
   next?: string
-}
-
-function formatUnlinkedQuestion(value: OrchestrationSendResult): string | undefined {
-  const fq = 'forQuestion' in value ? value.forQuestion : undefined
-  return fq && !fq.linked ? `${fq.question}: ${fq.why ?? 'not linked'}` : undefined
 }
 
 // The message row echoes what the caller just sent; only its id is new.
@@ -271,7 +261,6 @@ function sendFields(value: Exclude<OrchestrationSendResult, { delivery: string }
   const common = {
     lifecycle: lifecycle?.action,
     autoReleaseAt: lifecycle && 'autoReleaseAt' in lifecycle ? lifecycle.autoReleaseAt : undefined,
-    questionNotLinked: formatUnlinkedQuestion(value),
     warnings: value.warnings?.length ? value.warnings.map((warning) => warning.message) : undefined,
     interrupt: value.interrupt,
     next: value.next
@@ -280,9 +269,14 @@ function sendFields(value: Exclude<OrchestrationSendResult, { delivery: string }
     return { messageId: value.message.id, ...common }
   }
   if ('recorded' in value) {
-    return 'item' in value.recorded
-      ? { recordedOnItem: value.recorded.item, ...common }
-      : { recordedOnTask: value.recorded.taskId, dispatchId: value.recorded.dispatchId, ...common }
+    if ('item' in value.recorded) {
+      return { recordedOnItem: value.recorded.item, ...common }
+    }
+    return {
+      recordedOnTask: value.recorded.taskId,
+      dispatchId: value.recorded.dispatchId,
+      ...common
+    }
   }
   if ('relay' in value) {
     return {

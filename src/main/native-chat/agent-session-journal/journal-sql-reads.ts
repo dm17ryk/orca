@@ -188,8 +188,7 @@ export function journalSqlReads(
     receiptFor: async (clientMessageId) =>
       (await read({ kind: 'acceptance', clientMessageId })).receipt,
     lastProviderActivityAt: async (fence) => (await read({ kind: 'provider-activity', fence })).at,
-    runningTurn: async (options) =>
-      (await read({ kind: 'running-turn', root: options?.root }, options)).running,
+    runningTurn: async () => (await read({ kind: 'running-turn' })).running,
     threadGoalSource: async () => (await read({ kind: 'thread-goal-source' })).source,
     claudeSnapshot: async () => (await read({ kind: 'claude-snapshot' })).snapshot,
     contextUsage: async () => (await read({ kind: 'context-usage' })).usage,

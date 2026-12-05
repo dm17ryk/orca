@@ -170,8 +170,7 @@ export function MobileBotGroupTurn({
   const lifecycle = items.find((item) => item.body.kind === 'turn')?.body
   const clock = lifecycle?.kind === 'turn' ? lifecycle : null
   const queued = session?.queued.holds(turn.operationId)
-  const finished = turn.reply != null
-  const working = !finished && clock?.state === 'running' && !turn.revoked
+  const working = clock?.state === 'running' && !turn.revoked
   const source = useMemo(() => ({ client, sessionId: turn.sessionId }), [client, turn.sessionId])
   const rawMessages = useMemo(
     () => transcript.messages(items).filter((message) => message.role !== 'user'),
@@ -209,7 +208,7 @@ export function MobileBotGroupTurn({
     }),
     [turn.botId, turn.botName, turn.avatar, turn.avatarColor, turn.avatarOutfit]
   )
-  const settled = finished || (clock !== null && !working)
+  const settled = clock !== null && !working
   const undrawn = useMemo(() => {
     const turnKeys = messages.map(() => turn.operationId)
     return nativeChatUndrawnQuietAnswers(messages, turnKeys, {
@@ -231,7 +230,6 @@ export function MobileBotGroupTurn({
   )
   // The answer a member asked for closes what shows, unless the shown words already said it: folding
   // may hide the prose that held it.
-  const answer = turn.answer ?? (items.length === 0 ? (turn.reply ?? undefined) : undefined)
   const shown = useMemo(
     () =>
       withBotGroupTurnAnswer(
@@ -241,9 +239,9 @@ export function MobileBotGroupTurn({
             !undrawn.has(index) &&
             !isAgentSessionReplyBoundary(message)
         ),
-        { operationId: turn.operationId, answer }
+        { operationId: turn.operationId, answer: turn.answer }
       ),
-    [messages, fold, undrawn, turn.operationId, answer]
+    [messages, fold, undrawn, turn.operationId, turn.answer]
   )
   return (
     // Group turns keep the action sheet for every link; the phone's link setting isn't read here.
@@ -258,9 +256,9 @@ export function MobileBotGroupTurn({
             <View style={styles.turn}>
               <MobileNativeChatTurnStatus
                 pendingLabel={
-                  turn.revoked && !finished && clock?.state !== 'completed'
+                  turn.revoked && clock?.state !== 'completed'
                     ? t('bots.groups.memberRemoved', 'Member removed')
-                    : !clock && !finished
+                    : !clock
                       ? queued
                         ? t('chat.queuedMessages.queuedState', 'Queued')
                         : turn.error
@@ -279,7 +277,7 @@ export function MobileBotGroupTurn({
                     : undefined
                 }
                 trailing={
-                  !settled && !turn.revoked && !turn.error ? (
+                  !turn.revoked && !turn.error && (working || !clock) ? (
                     // The chat's Stop glyph, in the time line's 24pt box.
                     <Pressable
                       accessibilityRole="button"

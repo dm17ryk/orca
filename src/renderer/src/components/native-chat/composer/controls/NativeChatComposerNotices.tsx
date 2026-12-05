@@ -1,4 +1,4 @@
-import { AlertCircle, EyeOff, Paperclip, ServerOff, Smartphone, X } from 'lucide-react'
+import { AlertCircle, Paperclip, ServerOff, Smartphone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -98,11 +98,9 @@ function NoticeRow({ notice }: { notice: NativeChatComposerNotice }): React.JSX.
       ? ServerOff
       : notice.kind === 'device'
         ? Smartphone
-        : notice.kind === 'hidden-characters'
-          ? EyeOff
-          : isError
-            ? AlertCircle
-            : Paperclip
+        : isError
+          ? AlertCircle
+          : Paperclip
   const dismissLabel = t('components.native-chat.notices.dismiss', 'Dismiss')
   return (
     <li data-notice-kind={notice.kind} className={cn(isError && 'bg-destructive/5')}>

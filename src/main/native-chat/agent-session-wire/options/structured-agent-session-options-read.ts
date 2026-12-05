@@ -247,9 +247,7 @@ export async function readStructuredAgentSessionOptions(
     ...options,
     ...recovery,
     forkSupport:
-      capabilities?.fork === 'checkpoint' ||
-      capabilities?.fork === 'portable' ||
-      capabilities?.portableFork
+      capabilities?.fork === 'checkpoint'
         ? 'supported'
         : capabilities?.fork === 'tip'
           ? (live?.forkSupport ?? readAcpForkSupport(agent))

@@ -164,14 +164,13 @@ export function createWorktreeEventRuntime(
     await state.fetchWorktrees(
       repoId,
       options?.forceLocalOwner
-        ? { forceLocalOwner: true, forceFresh: true }
+        ? { forceLocalOwner: true }
         : options?.executionHostId
           ? {
               executionHostId: options.executionHostId,
-              suppressRemoteLineageRefresh: true,
-              forceFresh: true
+              suppressRemoteLineageRefresh: true
             }
-          : { forceFresh: true }
+          : undefined
     )
     const lineageOwner = parseExecutionHostId(options?.executionHostId)
     if (

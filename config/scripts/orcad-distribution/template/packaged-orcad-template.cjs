@@ -108,22 +108,7 @@ function resealOrcadTemplateManifest(templateDir, signedPaths) {
     const filename = segments.slice(2).join('/')
     const digest = () => sha256(join(templateDir, ...segments))
     if (target?.files && Object.hasOwn(target.files, filename)) {
-      const newDigest = digest()
-      target.files[filename] = newDigest
-      // Signing mutates `orcad` / `orcad.exe` bytes, so refresh `.build-hash` to match the signed binary.
-      if (
-        (filename === 'orcad' || filename === 'orcad.exe') &&
-        Object.hasOwn(target.files, '.build-hash')
-      ) {
-        const buildHashPath = join(
-          templateDir,
-          ORCAD_TEMPLATE_TARGETS_DIR,
-          segments[1],
-          '.build-hash'
-        )
-        writeFileSync(buildHashPath, `${newDigest.slice(0, 16)}\n`)
-        target.files['.build-hash'] = sha256(buildHashPath)
-      }
+      target.files[filename] = digest()
     } else if (target && target.browserName === filename) {
       target.browserSha256 = digest()
     } else if (!target && Object.hasOwn(manifest.commonSha256 ?? {}, path)) {

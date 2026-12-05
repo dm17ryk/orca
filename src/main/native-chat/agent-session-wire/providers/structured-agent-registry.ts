@@ -11,20 +11,16 @@ export type StructuredAgentRegistration = {
 
 type AdapterMethod = keyof StructuredAgentSessionAdapter
 
-/** Rewind may use provider recovery, a fork on next launch, or a fresh session (portable). */
+/** Rewind may use provider recovery or a fork on next launch. */
 function requiredAdapterMethods(
   capabilities: AgentSessionCapabilities,
   adapter: StructuredAgentSessionAdapter
 ): AdapterMethod[] {
   return [
-    ...(capabilities.fork && capabilities.fork !== 'portable'
-      ? (['copyConversation'] as const)
-      : []),
+    ...(capabilities.fork ? (['copyConversation'] as const) : []),
     ...(capabilities.compact ? (['compact'] as const) : []),
     ...(capabilities.threadGoal ? (['changeThreadGoal'] as const) : []),
-    ...(capabilities.rewind && !capabilities.portableRewind && !adapter.forkForRewind
-      ? (['rewind', 'recoverRewind'] as const)
-      : [])
+    ...(capabilities.rewind && !adapter.forkForRewind ? (['rewind', 'recoverRewind'] as const) : [])
   ]
 }
 

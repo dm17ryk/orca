@@ -13,7 +13,6 @@ import {
 import {
   daemonHostExeName,
   daemonHostProcessPackageDir,
-  daemonHostRustPtyBinPath,
   daemonHostWindowsRegistryDir,
   WINDOWS_REGISTRY_REQUIRED,
   destPath,
@@ -161,15 +160,13 @@ export function daemonHostBuildRuntimeMatches(
   // Compute expected paths once, not once per inventory file.
   const registryRel = toPosixRelative(sources.appDir, daemonHostWindowsRegistryDir(sources))
   const processHostManifest = `${toPosixRelative(sources.appDir, daemonHostProcessPackageDir(sources))}/package.json`
-  const rustPtyBinRel = toPosixRelative(sources.appDir, daemonHostRustPtyBinPath(sources))
   const hasFile = (path: string): boolean => inventory.files.some((file) => file.path === path)
   return (
     inventory.runtimeVersion === runtimeVersion() &&
     inventory.executableName === daemonHostExeName(sources.execPath) &&
     inventory.entryRelPath === sources.entryRelPath &&
     WINDOWS_REGISTRY_REQUIRED.every((relative) => hasFile(`${registryRel}/${relative}`)) &&
-    hasFile(processHostManifest) &&
-    hasFile(rustPtyBinRel)
+    hasFile(processHostManifest)
   )
 }
 

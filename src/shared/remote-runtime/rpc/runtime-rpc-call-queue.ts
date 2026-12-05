@@ -81,8 +81,7 @@ function isBulkReadRuntimeMethod(method: string): boolean {
     method === 'files.readChunk' ||
     method === 'files.readDocPreviewChunk' ||
     method === 'files.readTerminalArtifactChunk' ||
-    method === 'agentSessionAttachment.readTextChunk' ||
-    method === 'agentSession.readVisualImage'
+    method === 'agentSessionAttachment.readTextChunk'
   )
 }
 

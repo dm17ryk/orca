@@ -3,10 +3,7 @@ import {
   type UsageLimitContinueIdentity
 } from '../../../../shared/agent-session/lifecycle/stopping/agent-session-usage-limit-continue'
 import type { AgentJournalCursor } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
-import {
-  portableRewindContextId,
-  type AgentSessionRewindRecord
-} from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
+import type { AgentSessionRewindRecord } from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
 import type { AgentSessionStoreState } from './agent-session-store-state'
 import { withoutAgentSessionInstructionsKey } from './agent-session-instructions-receipt'
 import { settleAgentSessionOperationInto } from '../ownership/agent-session-operation-admission'
@@ -82,18 +79,7 @@ export function commitAgentSessionRewindCompletion(
     ...(childBoundary && record.forkedFrom
       ? { forkedFrom: { ...record.forkedFrom, childBoundary } }
       : {}),
-    // A fresh session as after /clear: no handle reopens the old one; the kept history replaces any owed handoff.
-    ...(rewind.portable
-      ? {
-          providerHandoff: undefined,
-          providerContextBoundary: {
-            operationId: portableRewindContextId(rewind.operationId),
-            afterFence: fence,
-            clearedAt: Date.now()
-          }
-        }
-      : {}),
-    providerHandleChain: rewind.portable ? [] : rewindProviderChain(record, rewind, fence),
+    providerHandleChain: rewindProviderChain(record, rewind, fence),
     rewind: {
       ...current,
       phase: 'completed',
@@ -110,9 +96,7 @@ export function commitAgentSessionRewindCompletion(
       rewind: {
         itemId: rewind.itemId,
         epoch: cursor.epoch,
-        ...(rewind.contextClearOperationId ? { sequence: cursor.sequence } : {}),
-        ...(rewind.filesRestored !== undefined ? { filesRestored: rewind.filesRestored } : {}),
-        ...(rewind.filesRollbackIncomplete ? { filesRollbackIncomplete: true } : {})
+        ...(rewind.contextClearOperationId ? { sequence: cursor.sequence } : {})
       }
     }
   })

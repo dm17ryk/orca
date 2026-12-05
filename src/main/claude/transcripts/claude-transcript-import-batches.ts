@@ -8,7 +8,7 @@ import {
 } from '../../native-chat/agent-session-wire/acquisition/structured-agent-session-history-catch-up'
 import { createHistoryCatchUpBatches } from '../../native-chat/agent-session-wire/acquisition/structured-agent-session-history-catch-up-batches'
 import type { ClaudeTranscriptItemReader } from './claude-transcript-item-reader'
-import { isAgentSessionCompactionRow } from '../../../shared/agent-session/conversation-context/agent-session-compaction'
+import { isCompactionRow } from './claude-transcript-compaction-recovery'
 
 /** Turns an imported transcript's rows into catch-up commits, with the "continued outside" divider. */
 export async function claudeTranscriptImportBatches(input: {
@@ -43,7 +43,7 @@ export async function claudeTranscriptImportBatches(input: {
     (row) =>
       row.kind === 'item' &&
       row.body.kind !== 'turn' &&
-      !isAgentSessionCompactionRow(row.body) &&
+      !isCompactionRow(row.body) &&
       !dependencies.has(agentJournalItemKey(row.identity))
   )
   if (input.rewound !== null && firstCreated) {

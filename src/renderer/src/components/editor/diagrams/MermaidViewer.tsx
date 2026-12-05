@@ -5,6 +5,7 @@ import {
 } from '@/components/editor/model-lifetime/retention/editor-view-state-cache'
 import MermaidBlock from './MermaidBlock'
 import { useMermaidDiagramExpand } from './use-mermaid-diagram-expand'
+import { useDocumentDarkTheme } from '@/hooks/theme/use-document-dark-theme'
 
 type MermaidViewerProps = {
   content: string
@@ -18,9 +19,9 @@ export default function MermaidViewer({
 }: MermaidViewerProps): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null)
   const pendingScrollTopRef = useRef<number | undefined>(undefined)
-  // The source last drawn: a loaded renderer draws before this viewer's own layout effects run.
-  const drawnSourceRef = useRef<string | null>(null)
+  const renderCompleteRef = useRef(false)
   const restoreObserverRef = useRef<ResizeObserver | null>(null)
+  const isDark = useDocumentDarkTheme()
   const expandDiagram = useMermaidDiagramExpand()
   const diagramSource = content.trim()
 
@@ -36,16 +37,16 @@ export default function MermaidViewer({
       return
     }
     const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight)
-    if (drawnSourceRef.current !== diagramSource && maxScrollTop < targetScrollTop) {
+    if (!renderCompleteRef.current && maxScrollTop < targetScrollTop) {
       return
     }
     container.scrollTop = Math.min(targetScrollTop, maxScrollTop)
     cancelPendingScroll()
-  }, [cancelPendingScroll, diagramSource])
+  }, [cancelPendingScroll])
   const onRenderComplete = useCallback(() => {
-    drawnSourceRef.current = diagramSource
+    renderCompleteRef.current = true
     restorePendingScroll()
-  }, [diagramSource, restorePendingScroll])
+  }, [restorePendingScroll])
 
   useLayoutEffect(() => {
     const container = rootRef.current
@@ -82,6 +83,7 @@ export default function MermaidViewer({
     const container = rootRef.current
     const targetScrollTop = scrollTopCache.get(scrollCacheKey)
     pendingScrollTopRef.current = targetScrollTop
+    renderCompleteRef.current = false
     if (!container || targetScrollTop === undefined) {
       return
     }
@@ -98,6 +100,7 @@ export default function MermaidViewer({
     return () => {
       observer?.disconnect()
       cancelPendingScroll()
+      renderCompleteRef.current = false
       userScrollEvents.forEach((type) => container.removeEventListener(type, cancelPendingScroll))
     }
   }, [scrollCacheKey, diagramSource, restorePendingScroll, cancelPendingScroll])
@@ -107,6 +110,7 @@ export default function MermaidViewer({
       <div className="mermaid-viewer-canvas">
         <MermaidBlock
           content={diagramSource}
+          isDark={isDark}
           onRenderComplete={onRenderComplete}
           onExpand={expandDiagram}
         />

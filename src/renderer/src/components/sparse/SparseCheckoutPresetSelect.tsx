@@ -5,7 +5,6 @@ import { SparsePresetChooser } from './SparsePresetChooser'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAppStore } from '@/store'
 import {
-  focusSparseNameIfOwned,
   focusSparseSearchIfOwned,
   parseSparsePresetDirectories,
   resolveSparsePresetDraftState,
@@ -161,7 +160,11 @@ export default function SparseCheckoutPresetSelect({
       cancelNameInputFocusFrame()
       nameInputFocusFrameRef.current = requestAnimationFrame(() => {
         nameInputFocusFrameRef.current = null
-        focusSparseNameIfOwned(nameInputRef.current, triggerRef.current)
+        nameInputRef.current?.focus()
+        nameInputRef.current?.select()
+        nameInputRef.current
+          ?.closest('[data-sparse-preset-editor]')
+          ?.scrollIntoView({ block: 'start' })
       })
     },
     [cancelNameInputFocusFrame, disabled, presetsLoaded]

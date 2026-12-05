@@ -110,18 +110,17 @@ export async function currentAcpLaunchAccount<
     AcpStructuredLaunch,
     'spec' | 'env' | 'antigravityChatAuth' | 'preparedAccount' | 'release'
   > & { envToDelete?: readonly string[] }
->(launch: Launch, closedBeforeSpawn: () => void, options?: { force?: boolean }): Promise<Launch> {
+>(launch: Launch, closedBeforeSpawn: () => void): Promise<Launch> {
   const prepared = launch.preparedAccount
   const current = launch.spec.launchAccount?.current()
   const { prepare } = launch.spec.account
-  if (!prepared || 'foreign' in prepared || !prepare) {
-    return launch
-  }
-  const alreadyCurrent =
+  if (
+    !prepared ||
+    'foreign' in prepared ||
+    !prepare ||
     current == null ||
-    (current === prepared.target &&
-      (prepared.key === current || launch.spec.launchAccount?.target?.() !== current))
-  if (!options?.force && alreadyCurrent) {
+    current === prepared.target
+  ) {
     return launch
   }
   const again = await prepare(

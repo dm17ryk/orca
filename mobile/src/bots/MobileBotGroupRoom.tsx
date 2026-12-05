@@ -27,6 +27,7 @@ import { botGroupReplyDraft } from '../../../src/shared/bots/bot-group-mentions'
 import { useMobileBotGroupComposer } from './use-mobile-bot-group-composer'
 import { MobileBotGroupDeleteConfirm } from './MobileBotGroupDeleteConfirm'
 import { botGroupMenuActions } from './bot-group-menu-actions'
+import { botGroupRoomOrder } from '../../../src/shared/bots/bot-group-room-order'
 import { groupNewThread, groupSend, groupStop } from './bot-group-operations'
 import { MobileBotGroupRoomBar } from './MobileBotGroupRoomBar'
 import { MobileBotFaceStack } from './MobileBotFaceStack'
@@ -112,6 +113,8 @@ export function MobileBotGroupRoom({
     () => new Map(bots.map((bot) => [bot.id, bot.folderWorkspaceId] as const)),
     [bots]
   )
+  const messages = data?.messages
+  const orderedMessages = useMemo(() => botGroupRoomOrder(messages ?? []), [messages])
   const group = data?.group
   const { recipientId, roomMentions, faces, audience, photos, attachPhotos } =
     useMobileBotGroupComposer(group, bots, composerDraft, client, takesPhotos, setError)
@@ -235,7 +238,7 @@ export function MobileBotGroupRoom({
           onLoadEarlier={() => void transcript.loadEarlier()}
         >
           {(fontScale) =>
-            transcript.timeline.map((message) => (
+            orderedMessages.map((message) => (
               <MobileBotGroupPost
                 key={message.id}
                 message={message}

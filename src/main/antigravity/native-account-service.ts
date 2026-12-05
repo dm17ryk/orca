@@ -28,7 +28,6 @@ import type { AntigravityUsageReadDeps } from './native-account-usage-reading'
 import {
   AntigravitySelectionSuperseded,
   type AntigravityAccountLogin,
-  type AntigravityAccountSwitchedCallback,
   commitAntigravityAccountSelection,
   type AntigravityCredentialBackend,
   reconcilePendingAntigravitySelection,
@@ -37,7 +36,8 @@ import {
   type AntigravitySelectionGuard
 } from './native-account-selection-commit'
 
-export type { AntigravityLaunchRestore, AntigravityCredentialBackend }
+export type { AntigravityLaunchRestore }
+export type { AntigravityCredentialBackend } from './native-account-selection-commit'
 
 export class AntigravityAccountService {
   private mutation: Promise<unknown> = Promise.resolve()
@@ -190,7 +190,7 @@ export class AntigravityAccountService {
    *  with the selection it replaced (read in this serialized step, so each sees its own). */
   selectAccount(
     id: string,
-    switched?: AntigravityAccountSwitchedCallback,
+    switched?: (previous: string | null) => void,
     guard?: AntigravitySelectionGuard
   ): Promise<AntigravityAccountState> {
     if (guard && !this.automaticSelectionIdle()) {

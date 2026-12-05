@@ -1,48 +1,47 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import type {
   AccountDeletionPreviewResult,
   AccountDeletionStartResult
 } from '../../../shared/orca-profiles/account-deletion'
 import type { OrcaProfileAuthStatus } from '../../../shared/orca-profiles/orca-profiles'
 
-const TRUSTED_WEB_CONTENTS_ID = 7
+const mockState = vi.hoisted(
+  (): {
+    senderWindow: BrowserWindow | null
+    showMessageBox: ReturnType<
+      typeof vi.fn<(...args: unknown[]) => Promise<{ response: number; checkboxChecked: boolean }>>
+    >
+  } => ({
+    senderWindow: null,
+    showMessageBox:
+      vi.fn<(...args: unknown[]) => Promise<{ response: number; checkboxChecked: boolean }>>()
+  })
+)
 
 vi.mock('electron', () => ({
-  BrowserWindow: {},
+  BrowserWindow: {
+    fromWebContents: () => mockState.senderWindow
+  },
+  dialog: {
+    showMessageBox: (...args: unknown[]) => mockState.showMessageBox(...args)
+  },
   ipcMain: {
     handle: vi.fn()
-  },
-  webContents: {}
+  }
 }))
 
-import { setTrustedUIRendererWebContentsId } from '../ui'
 import { registerOrcaProfileAccountDeletionHandlers } from './orca-profile-account-deletion-handlers'
 
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
-function createSenderEvent(
-  options: {
-    id?: number
-    type?: ReturnType<WebContents['getType']>
-    destroyed?: boolean
-    fromSubframe?: boolean
-    missingFrame?: boolean
-  } = {}
-): IpcMainInvokeEvent {
-  const mainFrame = options.missingFrame ? null : {}
-  const sender = {
-    id: options.id ?? TRUSTED_WEB_CONTENTS_ID,
-    mainFrame,
-    isDestroyed: () => options.destroyed ?? false,
-    getType: () => options.type ?? 'window',
-    getURL: () => 'file:///orca/index.html'
-  }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test double supplies only sender and senderFrame read by isTrustedUIRendererMainFrame.
+function createFakeWindow(options: { visible?: boolean; minimized?: boolean } = {}): BrowserWindow {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test double implements only the visibility checks read by confirmAccountDeletionInWindow.
   return {
-    sender,
-    senderFrame: options.missingFrame ? null : options.fromSubframe ? {} : mainFrame
-  } as unknown as IpcMainInvokeEvent
+    isDestroyed: () => false,
+    isVisible: () => options.visible ?? true,
+    isMinimized: () => options.minimized ?? false
+  } as unknown as BrowserWindow
 }
 
 const SIGNED_IN_AUTH_STATUS: OrcaProfileAuthStatus = {
@@ -65,14 +64,17 @@ describe('orcaProfiles account deletion IPC security boundary', () => {
   let accountDeletionStart: ReturnType<
     typeof vi.fn<(email: string, expectedUserId: string) => Promise<AccountDeletionStartResult>>
   >
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test double supplies only event.sender passed to BrowserWindow.fromWebContents.
+  const fakeEvent = { sender: {} } as unknown as IpcMainInvokeEvent
 
   beforeEach(() => {
-    setTrustedUIRendererWebContentsId(TRUSTED_WEB_CONTENTS_ID)
     handlers = new Map<string, Handler>()
     getAuthStatus = vi.fn<() => OrcaProfileAuthStatus>(() => SIGNED_IN_AUTH_STATUS)
     accountDeletionPreview = vi.fn<() => Promise<AccountDeletionPreviewResult>>()
     accountDeletionStart =
       vi.fn<(email: string, expectedUserId: string) => Promise<AccountDeletionStartResult>>()
+    mockState.senderWindow = createFakeWindow()
+    mockState.showMessageBox.mockReset()
     registerOrcaProfileAccountDeletionHandlers(
       { getAuthStatus, accountDeletionPreview, accountDeletionStart },
       {
@@ -83,65 +85,73 @@ describe('orcaProfiles account deletion IPC security boundary', () => {
     )
   })
 
-  afterEach(() => {
-    setTrustedUIRendererWebContentsId(null)
-  })
-
-  it('rejects untrusted senders before reading auth state or invoking account deletion', async () => {
+  it('sends nothing when native confirmation is declined', async () => {
+    mockState.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
     const start = handlers.get('orcaProfiles:accountDeletionStart')!
-    const preview = handlers.get('orcaProfiles:accountDeletionPreview')!
 
-    const untrustedEvents = [
-      createSenderEvent({ id: 999 }),
-      createSenderEvent({ type: 'webview' }),
-      createSenderEvent({ fromSubframe: true }),
-      createSenderEvent({ missingFrame: true }),
-      createSenderEvent({ destroyed: true })
-    ]
+    const result = await start(fakeEvent, { email: 'jane@example.com' })
 
-    for (const event of untrustedEvents) {
-      await expect(start(event, { email: 'jane@example.com' })).resolves.toEqual({
-        status: 'failed',
-        error: 'unauthorized_sender',
-        errorCode: 'unauthorized_sender'
-      })
-      await expect(preview(event)).resolves.toEqual({
-        status: 'failed',
-        error: 'unauthorized_sender'
-      })
-    }
-
-    expect(getAuthStatus).not.toHaveBeenCalled()
-    expect(accountDeletionPreview).not.toHaveBeenCalled()
+    expect(result).toEqual({ status: 'cancelled' })
+    expect(mockState.showMessageBox).toHaveBeenCalledTimes(1)
     expect(accountDeletionStart).not.toHaveBeenCalled()
   })
 
-  it('rejects missing or mismatched email before starting deletion', async () => {
+  it('refuses to start without a visible window to confirm in', async () => {
+    mockState.senderWindow = createFakeWindow({ visible: false })
     const start = handlers.get('orcaProfiles:accountDeletionStart')!
-    const trustedEvent = createSenderEvent()
 
-    for (const rawArgs of [{ email: '   ' }, { email: 'someone-else@example.com' }]) {
-      const result = await start(trustedEvent, rawArgs)
-      expect(result).toEqual({
-        status: 'failed',
-        error: 'email_mismatch',
-        errorCode: 'email_mismatch'
-      })
-    }
+    const result = await start(fakeEvent, { email: 'jane@example.com' })
 
+    expect(result).toEqual({ status: 'cancelled' })
+    expect(mockState.showMessageBox).not.toHaveBeenCalled()
     expect(accountDeletionStart).not.toHaveBeenCalled()
   })
 
-  it('submits the canonical signed-in email and userId from the trusted main-frame sender', async () => {
+  it('rejects renderer-supplied email that differs from the signed-in account before showing a native dialog', async () => {
+    const start = handlers.get('orcaProfiles:accountDeletionStart')!
+
+    const result = await start(fakeEvent, { email: 'someone-else@example.com' })
+
+    expect(result).toEqual({
+      status: 'failed',
+      error: 'email_mismatch',
+      errorCode: 'email_mismatch'
+    })
+    expect(mockState.showMessageBox).not.toHaveBeenCalled()
+    expect(accountDeletionStart).not.toHaveBeenCalled()
+  })
+
+  it('shows and submits the canonical signed-in email after native confirmation succeeds', async () => {
+    mockState.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
     accountDeletionStart.mockResolvedValue({ status: 'deleting' })
     const start = handlers.get('orcaProfiles:accountDeletionStart')!
 
-    const result = await start(createSenderEvent(), {
+    const result = await start(fakeEvent, {
       email: '  jane@example.com  ',
       refreshToken: 'renderer-supplied-should-be-ignored'
     })
 
     expect(result).toEqual({ status: 'deleting' })
+    expect(mockState.showMessageBox).toHaveBeenCalledWith(
+      mockState.senderWindow,
+      expect.objectContaining({
+        message: 'Delete Orca account Jane@Example.com?'
+      })
+    )
     expect(accountDeletionStart).toHaveBeenCalledWith('Jane@Example.com', 'usr_1')
+  })
+
+  it('rejects missing email before showing a native dialog', async () => {
+    const start = handlers.get('orcaProfiles:accountDeletionStart')!
+
+    const result = await start(fakeEvent, { email: '   ' })
+
+    expect(result).toEqual({
+      status: 'failed',
+      error: 'email_mismatch',
+      errorCode: 'email_mismatch'
+    })
+    expect(mockState.showMessageBox).not.toHaveBeenCalled()
+    expect(accountDeletionStart).not.toHaveBeenCalled()
   })
 })

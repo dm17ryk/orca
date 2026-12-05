@@ -4,7 +4,6 @@ import { isEditableTarget } from '@/lib/text-input/focus/editable-target'
 import type { AgentJournalFreeTextInput } from '../../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AskAnswerSelection } from '../../../../../shared/native-chat/input/questions/native-chat-ask-answer'
 import type { AskPrompt } from '../../../../../shared/native-chat/input/questions/native-chat-ask-types'
-import type { NativeChatQuestionAttachments } from './use-native-chat-question-attachments'
 
 /** Another surface's own look for the question card. */
 export type NativeChatQuestionCardLook = {
@@ -53,7 +52,6 @@ export type NativeChatQuestionCardProps = {
   memoryKey?: string
   /** A card drawn flush on top (the dock's usage-limit card); the card squares its top corners under it. */
   joinedAbove?: React.ReactNode
-  attachments?: NativeChatQuestionAttachments
 }
 
 /** Reports the card's picks and words to its draft as they change. */

@@ -1,5 +1,4 @@
 import type { AgentJournalItemBody } from '../../../shared/agent-session/journal/agent-session-journal-types'
-import { isAgentSessionCompactionRow } from '../../../shared/agent-session/conversation-context/agent-session-compaction'
 
 /**
  * Only automatic boundaries are recovered from a transcript. Orca's own /compact writes its row
@@ -16,6 +15,10 @@ export function isRecoverableClaudeBoundary(row: Record<string, unknown>): boole
     'trigger' in metadata &&
     metadata.trigger === 'auto'
   )
+}
+
+export function isCompactionRow(body: AgentJournalItemBody): boolean {
+  return body.kind === 'status' && body.presentation === 'compaction'
 }
 
 /**
@@ -38,7 +41,7 @@ export function createTranscriptCompactionRecovery() {
       savedTurn = false
     },
     proposed(key: string, body: AgentJournalItemBody) {
-      if (!isAgentSessionCompactionRow(body)) {
+      if (!isCompactionRow(body)) {
         return
       }
       if (savedTurn) {

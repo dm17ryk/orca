@@ -169,9 +169,6 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       claudeCliFlags: claudeCliFlagSupport,
       usageLimitAutoContinue: context.usageLimitAutoContinueHostDeps(),
       idleSweep: { idleMs: () => nativeChatIdleStopMs(context.requireStore().getSettings()) },
-      idleCompaction: {
-        enabled: () => context.requireStore().getSettings().nativeChatIdleCompaction !== false
-      },
       nativeChatVisuals: {
         isEnabled: () => context.requireStore().getSettings().nativeChatInlineVisuals !== false
       },

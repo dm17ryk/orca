@@ -22,7 +22,7 @@ type NativeChatPasteBridgeRefs = {
   questionAnswerInputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement | null>
 }
 
-/** Text only: the menu paste of a focused answer goes native instead, so its files attach there. */
+/** Text-only on purpose: an answer input takes no image attachments. */
 function pasteClipboardTextInto(
   input: HTMLInputElement | HTMLTextAreaElement,
   stillTarget: () => boolean
@@ -154,16 +154,10 @@ export function useNativeChatPasteBridge({
         return
       }
       const answerInput = questionAnswerInputRef?.current
-      // A focused answer owns paste even while a queued-message editor is open; native, so it takes files.
+      // A focused answer owns paste even while a queued-message editor is open.
       if (answerInput && activeElement === answerInput) {
         event.preventDefault()
-        if (isWebClientLocation()) {
-          pasteClipboardTextInto(answerInput, () => questionAnswerInputRef?.current === answerInput)
-        } else {
-          window.api.ui.performNativePaste({
-            mode: event.detail === 'paste-and-match-style' ? 'paste-and-match-style' : 'paste'
-          })
-        }
+        pasteClipboardTextInto(answerInput, () => questionAnswerInputRef?.current === answerInput)
         return
       }
       if (

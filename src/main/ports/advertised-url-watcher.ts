@@ -14,10 +14,8 @@ import {
 } from './advertised-url-parsing'
 import { considerAdvertisedUrl } from './advertised-url-cache-update'
 import {
-  collectTrackedAdvertisedUrlWorktreeIds,
   lookupBestAdvertisedUrl,
-  shouldEvictAdvertisedUrlAfterScan,
-  updateAdvertisedUrlScanSnapshots
+  shouldEvictAdvertisedUrlAfterScan
 } from './advertised-url-reconciliation'
 import { ownRetainedString } from '../../shared/text/own-retained-string'
 import { physicalWorkspaceOf } from '../../shared/workspace/identity/person-workspace-key'
@@ -282,15 +280,20 @@ export class AdvertisedUrlWatcher {
       }
     }
 
-    const maxSnapshots = MAX_ADVERTISED_URL_SCAN_SNAPSHOTS
-    updateAdvertisedUrlScanSnapshots(this.scanSnapshots, observations, maxSnapshots)
+    for (const [worktreeId, observedByPort] of observations) {
+      this.scanSnapshots.delete(worktreeId)
+      this.scanSnapshots.set(worktreeId, new Map(observedByPort))
+      while (this.scanSnapshots.size > MAX_ADVERTISED_URL_SCAN_SNAPSHOTS) {
+        const oldest = this.scanSnapshots.keys().next()
+        if (oldest.done || oldest.value === worktreeId) {
+          break
+        }
+        this.scanSnapshots.delete(oldest.value)
+      }
+    }
     for (const event of removedEvents) {
       this.emitChange(event)
     }
-  }
-
-  getTrackedWorktreeIds(): Set<string> {
-    return collectTrackedAdvertisedUrlWorktreeIds(this.cache, this.scanSnapshots)
   }
 
   /** SSH scans span workspaces; evict mismatched listener PIDs and pin only the winning URL. */

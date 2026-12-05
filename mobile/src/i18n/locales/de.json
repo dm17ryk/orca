@@ -499,10 +499,6 @@
       "defaultTitle": "Visualisierung",
       "openFullscreen": "{{title}} im Vollbild öffnen",
       "retryHint": "Versucht, die Visualisierung erneut zu laden",
-      "imageNotFound": "Bild nicht gefunden",
-      "imageNotAnImage": "Keine Bilddatei",
-      "imageTooLarge": "Bild zu groß",
-      "imageUnavailable": "Bild nicht verfügbar",
       "unavailable": "Visualisierung nicht verfügbar"
     },
     "notice": {
@@ -524,11 +520,7 @@
       "forkedFrom": "Abgezweigt von",
       "notSignedIn": "{{agent}} ist nicht angemeldet.",
       "signInAccountHint": "Meldet dieses Konto auf dem Computer, auf dem dieser Chat läuft, erneut an",
-      "signedInSendAgain": "Angemeldet. Erneut senden.",
-      "compactionTokens": "{{before}} → {{after}} Tokens",
-      "compactionTokensBefore": "von {{before}} Tokens",
-      "compactionTokensAfter": "jetzt {{after}} Tokens",
-      "idleCompaction": "Kontext im Leerlauf komprimiert"
+      "signedInSendAgain": "Angemeldet. Erneut senden."
     },
     "ciResultLine": {
       "failingLead": "CI fehlgeschlagen bei",
@@ -808,8 +800,7 @@
       "toggleDetails": "Details zum Durchgang ein-/ausblenden",
       "workedFor": "{{value0}} lang gearbeitet",
       "working": "Arbeitet…",
-      "workingFor": "Arbeitet seit {{value0}}",
-      "compacting": "Kontext wird komprimiert…"
+      "workingFor": "Arbeitet seit {{value0}}"
     },
     "usageLimit": {
       "reached": "{{agent}} hat das Nutzungslimit erreicht.",
@@ -4085,6 +4076,7 @@
       "deleteWord": "Wort löschen",
       "deleteLine": "Bis Zeilenanfang löschen",
       "shortcuts": "Tastenkürzel",
+      "functionKeys": "Funktionstasten",
       "add": "Hinzufügen"
     },
     "terminalPaneView": {

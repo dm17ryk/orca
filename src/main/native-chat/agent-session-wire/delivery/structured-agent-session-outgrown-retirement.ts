@@ -7,7 +7,6 @@ import type {
   StructuredAgentSessionHostSession
 } from '../host/structured-agent-session-host-types'
 import {
-  launchedUnderOtherAccount,
   retireOutgrownStructuredAgentSessionChild,
   structuredAgentSessionChildOwesWork
 } from '../recovery/structured-agent-session-outgrown-child'
@@ -56,34 +55,6 @@ type StructuredAgentSessionOutgrownRetirement = (
   committed?: () => boolean
 ) => Promise<void>
 
-type AccountReadsDeps = Pick<
-  StructuredAgentSessionHostDeps,
-  'store' | 'adapter' | 'launchAccountHome'
->
-
-function childAccountReads(deps: AccountReadsDeps, sessionId: string) {
-  return {
-    launchAccountHome: async () => {
-      const record = deps.store.getRecord(sessionId)
-      return record ? ((await deps.launchAccountHome?.(record, 'identity')) ?? null) : null
-    },
-    launchAccountKey: () => deps.adapter.launchAccountKey?.(sessionId) ?? null
-  }
-}
-
-export function structuredAgentSessionChildOnOtherAccount(
-  deps: AccountReadsDeps,
-  sessions: ReadonlyMap<string, StructuredAgentSessionHostSession>,
-  sessionId: string
-): Promise<boolean> {
-  const { launchAccountHome, launchAccountKey } = childAccountReads(deps, sessionId)
-  return launchedUnderOtherAccount(
-    sessions.get(sessionId)?.child ?? null,
-    launchAccountHome,
-    launchAccountKey
-  )
-}
-
 export function createStructuredAgentSessionOutgrownRetirement(input: {
   deps: StructuredAgentSessionHostDeps
   sessions: ReadonlyMap<string, StructuredAgentSessionHostSession>
@@ -123,7 +94,11 @@ export function createStructuredAgentSessionOutgrownRetirement(input: {
         deps.store.requireWritableRecord(sessionId)
         return input.stopOutgrownAgent(sessionId, onlyIf)
       },
-      ...childAccountReads(deps, sessionId),
+      launchAccountHome: async () => {
+        const record = deps.store.getRecord(sessionId)
+        return record ? ((await deps.launchAccountHome?.(record, 'identity')) ?? null) : null
+      },
+      launchAccountKey: () => deps.adapter.launchAccountKey?.(sessionId) ?? null,
       launchToolsChanged: async () => {
         const kept = await deps.adapter.keptLaunchOutgrown?.(
           sessionId,

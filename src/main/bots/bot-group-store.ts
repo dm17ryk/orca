@@ -16,6 +16,7 @@ import {
   listBotGroups,
   listLegacyBotGroups,
   putBotGroup,
+  runBotGroupTransaction,
   setBotGroupLatest,
   setBotGroupSidebarOrder,
   type BotGroupLatestOrder,
@@ -36,7 +37,6 @@ import {
   listPendingBotGroupTurns,
   markBotGroupOperationsDelivered,
   retargetBotGroupMessage,
-  runBotGroupTransaction,
   updateBotGroupMessage
 } from '../runtime/orchestration/db/bot-groups/bot-group-messages-db'
 import {
@@ -46,22 +46,18 @@ import {
 import {
   deleteBotGroupReplyIntent,
   listBotGroupReplyIntents,
-  reserveBotGroupReplyIntent,
   storedBotGroupReplyOrder
 } from '../runtime/orchestration/db/bot-groups/bot-group-reply-intents-db'
-import { botGroupReplyDbMethods } from '../runtime/orchestration/db/bot-groups/bot-group-posted-replies-db'
 
 export type { BotGroupLatestOrder, PendingGroupTurn }
 
 type BotGroupStoreBackendKeys =
-  | keyof typeof botGroupReplyDbMethods
   | 'ensureBotGroupTables'
   | 'listBotGroups'
   | 'listBotGroupListing'
   | 'setBotGroupSidebarOrder'
   | 'setBotGroupLatest'
   | 'storedBotGroupReplyOrder'
-  | 'reserveBotGroupReplyIntent'
   | 'listBotGroupReplyIntents'
   | 'deleteBotGroupReplyIntent'
   | 'listLegacyBotGroups'
@@ -97,9 +93,8 @@ function isBotGroupStoreBackend(
 }
 
 function createRawDatabaseBackend(db: Database): BotGroupStoreBackend {
-  const conn = { db, ...botGroupReplyDbMethods }
+  const conn = { db }
   return {
-    ...conn,
     ensureBotGroupTables: () => ensureBotGroupTables.call(conn),
     listBotGroups: () => listBotGroups.call(conn),
     listBotGroupListing: () => listBotGroupListing.call(conn),
@@ -108,8 +103,7 @@ function createRawDatabaseBackend(db: Database): BotGroupStoreBackend {
     setBotGroupLatest: (groupId, latest, order) =>
       setBotGroupLatest.call(conn, groupId, latest, order),
     storedBotGroupReplyOrder: () => storedBotGroupReplyOrder.call(conn),
-    reserveBotGroupReplyIntent: (...args) => reserveBotGroupReplyIntent.call(conn, ...args),
-    listBotGroupReplyIntents: (...args) => listBotGroupReplyIntents.call(conn, ...args),
+    listBotGroupReplyIntents: (order) => listBotGroupReplyIntents.call(conn, order),
     deleteBotGroupReplyIntent: (order) => deleteBotGroupReplyIntent.call(conn, order),
     listLegacyBotGroups: () => listLegacyBotGroups.call(conn),
     getBotGroup: (id) => getBotGroup.call(conn, id),
@@ -183,8 +177,8 @@ export class BotGroupStore {
     return this.lastReplyOrder
   }
 
-  pendingReplyIntents(...args: Parameters<typeof listBotGroupReplyIntents>) {
-    return this.backend.listBotGroupReplyIntents(...args)
+  pendingReplyIntents(afterOrder: number) {
+    return this.backend.listBotGroupReplyIntents(afterOrder)
   }
 
   deleteReplyIntent(order: number): void {
@@ -255,13 +249,6 @@ export class BotGroupStore {
     beforeSequence = Number.MAX_SAFE_INTEGER
   ): BotGroupMessage[] {
     return this.backend.listBotGroupRoomMessages(groupId, threadId, limit, beforeSequence)
-  }
-
-  get roomReplies(): Pick<BotGroupStoreBackend, keyof typeof botGroupReplyDbMethods> {
-    return this.backend
-  }
-  reserveReplyIntent(...args: Parameters<typeof reserveBotGroupReplyIntent>) {
-    return this.backend.reserveBotGroupReplyIntent(...args)
   }
 
   message(id: string): BotGroupMessage | null {

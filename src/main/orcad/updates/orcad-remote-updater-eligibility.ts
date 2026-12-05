@@ -48,7 +48,7 @@ export async function probeOrcadRemoteStoreWritable(
   }
 }
 
-/** Base tarballs (`node-tarball`, `standalone-bun`) and `activated-slot` are eligible for supervised updates; `none` is not. */
+/** `standalone-bun` is a real install that only updates by hand; `none` is not a standalone install. */
 export type StandaloneOrcadInstallKind =
   | 'node-tarball'
   | 'activated-slot'
@@ -64,9 +64,12 @@ export async function classifyStandaloneOrcadInstall(
     const manifest = parseOrcadServerTarballManifest(
       await readFile(join(parentDir, 'VERSION'), 'utf8')
     )
+    if (manifest?.runtime === 'standalone-bun') {
+      return 'standalone-bun'
+    }
     if (manifest) {
       await stat(join(parentDir, 'bin', 'orca-ide'))
-      return manifest.runtime === 'standalone-bun' ? 'standalone-bun' : 'node-tarball'
+      return 'node-tarball'
     }
   } catch {
     // Not a base tarball; it may be a slot this profile activated.

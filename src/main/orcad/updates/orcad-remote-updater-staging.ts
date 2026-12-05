@@ -6,7 +6,6 @@ import { ORCAD_NODE_RUNTIME_MARKER_FILENAME } from '../../../shared/remote-runti
 import type { OrcadTerminalCensus } from '../../../shared/remote-runtime/orcad-lifecycle/orcad-terminal-census'
 import {
   ORCAD_REMOTE_DIRNAME,
-  ORCAD_STANDALONE_TARBALL_CORE_ARTIFACTS,
   ORCAD_TARBALL_CORE_ARTIFACTS,
   orcadCandidateAwaitsCommit,
   orcadPendingActivationPath,
@@ -245,7 +244,6 @@ export async function stageAndPreflightOrcadRelease(options: {
       'posix'
     )
     installedSlotDir = remoteDir
-    const isStandalone = extracted.runtime === 'standalone-bun'
     await installBundle(
       {
         conn,
@@ -253,14 +251,10 @@ export async function stageAndPreflightOrcadRelease(options: {
         localOrcadDir: extracted.orcadDir,
         target: serverTarget,
         nodeRuntimeArchive: () => Promise.reject(new Error('Bundled Node runtime required.')),
-        ...(isStandalone
-          ? { requiredArtifacts: ORCAD_STANDALONE_TARBALL_CORE_ARTIFACTS }
-          : {
-              bundledNodeExecutablePath: extracted.bundledNodeExecutablePath,
-              expectedNodeSha256: extracted.nodeSha256,
-              expectedNodeVersion: extracted.nodeVersion,
-              requiredArtifacts: ORCAD_TARBALL_CORE_ARTIFACTS
-            }),
+        bundledNodeExecutablePath: extracted.bundledNodeExecutablePath,
+        expectedNodeSha256: extracted.nodeSha256,
+        expectedNodeVersion: extracted.nodeVersion,
+        requiredArtifacts: ORCAD_TARBALL_CORE_ARTIFACTS,
         skipExecutableChmod: true,
         signal
       },
@@ -274,9 +268,7 @@ export async function stageAndPreflightOrcadRelease(options: {
       remoteInstallDir: remoteDir,
       probeDaemonsUnder: options.userDataPath,
       fullVersion: extracted.fullVersion,
-      expectedRuntimeIdentity: isStandalone
-        ? { runtime: 'bun', runtimeVersion: '*' }
-        : { runtime: 'node', runtimeVersion: extracted.nodeVersion },
+      expectedRuntimeIdentity: { runtime: 'node', runtimeVersion: extracted.nodeVersion },
       recordStartupQualification: true,
       signal
     })

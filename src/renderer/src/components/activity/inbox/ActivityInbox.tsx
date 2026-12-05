@@ -333,13 +333,11 @@ export default function ActivityInbox({
   const closePopover = useCallback(() => {
     setPopoverItem(null)
   }, [])
-  const firstRowKey = shownEntries[0]?.key ?? null
   const renderRow = useCallback(
     (entry: ActivityInboxEntry) => (
       <ActivityInboxEntryRow
         key={entry.key}
         entry={entry}
-        isFirst={entry.key === firstRowKey}
         selected={entry.key === selectedKey}
         popoverOpen={entry.key === popoverItemKey}
         onPopoverOpenChange={handlePopoverOpenChange}
@@ -349,7 +347,6 @@ export default function ActivityInbox({
       />
     ),
     [
-      firstRowKey,
       selectedKey,
       popoverItemKey,
       handlePopoverOpenChange,
@@ -410,7 +407,7 @@ export default function ActivityInbox({
               role="list"
               aria-label={t('appRail.activity', 'Activity')}
               data-picking={pickedEntries.length > 0 ? 'true' : undefined}
-              className="group/inbox isolate"
+              className="group/inbox"
               onKeyDown={keyboard.onKeyDown}
               onFocus={keyboard.onFocus}
             >

@@ -82,29 +82,18 @@ export function rustPtyHostCandidates(
   return [...new Set(candidates)]
 }
 
-export function isRustPtyHostEnabled(experimentalSetting?: boolean): boolean {
+export function isRustPtyHostDisabledByEnv(): boolean {
   if (isBunStandaloneRuntime()) {
-    return true
-  }
-  const env = process.env.ORCA_USE_RUST_PTY_HOST
-  if (env === '1') {
-    return true
-  }
-  if (env === '0') {
     return false
   }
-  return experimentalSetting === true
-}
-
-export function isRustPtyHostDisabledByEnv(): boolean {
-  return !isRustPtyHostEnabled()
+  // Opt-in until soak completes; desktop and Node orcad stay on node-pty by default.
+  return process.env.ORCA_USE_RUST_PTY_HOST !== '1'
 }
 
 export async function resolveRustPtyHostBinaryCandidates(
-  layout?: WorkerEntryLayout,
-  options?: { useRustPtyHost?: boolean }
+  layout?: WorkerEntryLayout
 ): Promise<string[]> {
-  if (!isRustPtyHostEnabled(options?.useRustPtyHost)) {
+  if (isRustPtyHostDisabledByEnv()) {
     return []
   }
   const mode = process.platform === 'win32' ? fsConstants.F_OK : fsConstants.X_OK
@@ -120,10 +109,7 @@ export async function resolveRustPtyHostBinaryCandidates(
   return found
 }
 
-export async function resolveRustPtyHostBinary(
-  layout?: WorkerEntryLayout,
-  options?: { useRustPtyHost?: boolean }
-): Promise<string | null> {
-  const candidates = await resolveRustPtyHostBinaryCandidates(layout, options)
+export async function resolveRustPtyHostBinary(layout?: WorkerEntryLayout): Promise<string | null> {
+  const candidates = await resolveRustPtyHostBinaryCandidates(layout)
   return candidates[0] ?? null
 }

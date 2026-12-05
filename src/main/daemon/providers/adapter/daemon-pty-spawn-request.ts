@@ -192,8 +192,7 @@ export abstract class DaemonPtySpawnRequest extends DaemonPtyRuntimeState {
           : {}),
         ...(!context.attachOnly && opts.agentSessionEnsure
           ? { agentSessionEnsure: opts.agentSessionEnsure }
-          : {}),
-        ...(!context.attachOnly && opts.useRustPtyHost === true ? { useRustPtyHost: true } : {})
+          : {})
       }
       const created = await (opts.signal
         ? this.client.request<CreateOrAttachResult>(

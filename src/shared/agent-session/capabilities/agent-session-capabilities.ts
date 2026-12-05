@@ -2,13 +2,8 @@
 export type AgentSessionCapabilities = {
   /** Roll the conversation back to before a turn. */
   rewind: boolean
-  /** Rewind starts a fresh agent session that Orca hands the kept history, instead of the agent's own rollback. */
-  portableRewind?: true
-  /** Copy into a new chat: the agent's own copy through any finished turn (`checkpoint`) or only the
-   *  latest one (`tip`), or a fresh agent session Orca hands the history through any finished turn (`portable`). */
-  fork?: 'checkpoint' | 'tip' | 'portable'
-  /** With `tip`: Orca forks the replies the agent's own copy can't reach, as `portable` does. */
-  portableFork?: true
+  /** Native copy into a new chat: through any finished turn, or only the latest one. */
+  fork?: 'checkpoint' | 'tip'
   /** Compact the conversation's context on request: offers the `/compact` command. */
   compact: boolean
   /** `/compact` takes free text that steers the summary; absent where the agent would drop it. */

@@ -5,9 +5,9 @@ import {
   compareAppVersions,
   isValidAppVersion
 } from '../../../../shared/app-lifecycle/identity/app-version'
+import { ORCAD_SERVER_ENTRY_FILENAME } from '../../../../shared/remote-runtime/orcad-distribution/orcad-artifacts'
 import type { ServeRuntimeSelection } from '../../../../shared/remote-runtime/serve-supervisor/orcad-local-serve-selection'
 import {
-  ORCAD_STANDALONE_TARBALL_CORE_ARTIFACTS,
   ORCAD_TARBALL_CORE_ARTIFACTS,
   parseOrcadServerTarballManifest,
   type OrcadServerTarballManifest
@@ -27,7 +27,7 @@ import {
 } from '../../../../main/managed-server/orcad-serve-update-runtime'
 import type { RemoteHostPlatform } from '../../../../main/ssh/remote-host/ssh-remote-platform'
 import { errorMessage } from '../../../../shared/errors/error-message'
-import { isFile, resolveOrcadSlotRuntime } from './serve-orcad-pinned-runtime'
+import { isFile, pinnedNodeRuntime } from './serve-orcad-pinned-runtime'
 import {
   rememberSupervisorFenceTokens,
   supervisedOrcadRecoveryOptions,
@@ -36,7 +36,7 @@ import {
 
 export type ResolvedActiveOrcadSlot = Extract<ServeRuntimeSelection, { kind: 'orcad' }> & {
   slotDir: string
-  nodeSha256: string | null
+  nodeSha256: string
   appVersion: string
 }
 
@@ -71,6 +71,8 @@ type BootOptions = {
   log?: (line: string) => void
 }
 
+type NodeTarball = Extract<OrcadServerTarballManifest, { runtime: 'node' }>
+
 export async function readBaseTarballManifest(
   appRoot: string
 ): Promise<OrcadServerTarballManifest | null> {
@@ -85,7 +87,7 @@ export async function readBaseTarballManifest(
   }
 }
 
-/** Null names what is missing through `onMissing`; a slot is usable only with its executable runtime. */
+/** Null names what is missing through `onMissing`; a slot is usable only with its pinned Node. */
 async function resolveSlot(
   options: BootOptions,
   version: string,
@@ -93,17 +95,9 @@ async function resolveSlot(
   onMissing: (what: string) => void
 ): Promise<ResolvedActiveOrcadSlot | null> {
   const slotDir = computeRemoteInstallDir(ORCAD_INSTALL_MODEL, options.userDataPath, version)
-  const resolved = await resolveOrcadSlotRuntime(options, slotDir)
-  if (!resolved) {
-    onMissing('its runtime executable')
-    return null
-  }
-  const required = resolved.isStandalone
-    ? ORCAD_STANDALONE_TARBALL_CORE_ARTIFACTS
-    : ORCAD_TARBALL_CORE_ARTIFACTS
   const complete = await isRemoteInstallComplete(
     options.conn,
-    { ...ORCAD_INSTALL_MODEL, requiredArtifacts: () => [...required] },
+    { ...ORCAD_INSTALL_MODEL, requiredArtifacts: () => [...ORCAD_TARBALL_CORE_ARTIFACTS] },
     slotDir,
     options.host
   )
@@ -111,13 +105,19 @@ async function resolveSlot(
     onMissing('a required slot file')
     return null
   }
+  const pinned = await pinnedNodeRuntime(options, slotDir)
+  if (!pinned) {
+    onMissing('its pinned Node runtime')
+    return null
+  }
+  const { runtime, nodeSha256 } = pinned
   return {
     kind: 'orcad',
-    runtime: resolved.runtime,
-    entry: resolved.entry,
+    runtime,
+    entry: join(slotDir, ORCAD_SERVER_ENTRY_FILENAME),
     version,
     slotDir,
-    nodeSha256: resolved.nodeSha256,
+    nodeSha256,
     appVersion
   }
 }
@@ -125,7 +125,7 @@ async function resolveSlot(
 /** Reconciles a journal or fence before anything reads the record; only an undo to the base hashes it. */
 async function recoverInterruptedActivation(
   options: BootOptions,
-  base: OrcadServerTarballManifest
+  base: NodeTarball
 ): Promise<SupervisedOrcadBootBlocked | null> {
   const baseDir = join(options.appRoot, 'orcad')
   const recovery = await recoverInterruptedOrcadActivation({
@@ -156,7 +156,7 @@ async function recoverInterruptedActivation(
 
 async function rollBackUnusableSlot(
   options: BootOptions,
-  base: OrcadServerTarballManifest,
+  base: NodeTarball,
   record: OrcadActivationRecord,
   missing: string
 ): Promise<SupervisedOrcadBoot> {
@@ -191,17 +191,13 @@ async function rollBackUnusableSlot(
         }
       }
       // The launcher hash proves identity, not that the build can still run.
-      const baseArtifacts =
-        base.runtime === 'standalone-bun'
-          ? ORCAD_STANDALONE_TARBALL_CORE_ARTIFACTS
-          : ORCAD_TARBALL_CORE_ARTIFACTS
       const present = await Promise.all([
-        ...baseArtifacts.map((artifact) => isFile(join(baseDir, artifact))),
-        resolveOrcadSlotRuntime(options, baseDir).then((runtime) => runtime !== null)
+        ...ORCAD_TARBALL_CORE_ARTIFACTS.map((artifact) => isFile(join(baseDir, artifact))),
+        pinnedNodeRuntime(options, baseDir).then((runtime) => runtime !== null)
       ])
       return present.every(Boolean)
         ? { runtimeDir: baseDir }
-        : { refusal: 'The base tarball is missing a file or the runtime it needs to run.' }
+        : { refusal: 'The base tarball is missing a file or the pinned Node it needs to run.' }
     }
   })
   if (result.outcome === 'refused') {
@@ -229,8 +225,8 @@ export async function selectSupervisedOrcadBoot(
 ): Promise<SupervisedOrcadBoot> {
   rememberSupervisorFenceTokens(options.userDataPath)
   const base = await readBaseTarballManifest(options.appRoot)
-  if (!base) {
-    return { kind: 'base', reason: 'not-node-tarball' }
+  if (base?.runtime !== 'node') {
+    return { kind: 'base', reason: base ? 'standalone-bun' : 'not-node-tarball' }
   }
   let record: OrcadActivationRecord
   const target = { conn: options.conn, host: options.host, remoteHome: options.userDataPath }

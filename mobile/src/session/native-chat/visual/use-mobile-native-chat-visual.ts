@@ -33,8 +33,7 @@ export function useMobileNativeChatVisual(
 
   useEffect(() => {
     let disposed = false
-    const abort = new AbortController()
-    void readMobileNativeChatVisual(source, file, abort.signal).then((read) => {
+    void readMobileNativeChatVisual(source, file).then((read) => {
       if (disposed) {
         return
       }
@@ -60,7 +59,6 @@ export function useMobileNativeChatVisual(
     })
     return () => {
       disposed = true
-      abort.abort()
     }
   }, [source, file, request])
 

@@ -1,15 +1,10 @@
 import type { PreloadApi } from '../../../../../preload/api-types'
-import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { legacyMatchTerminalSidebarWrite } from '../../../../../shared/plugins/appearance/plugin-theme-settings'
 import {
   computerAwakeSettingsForMode,
   normalizeComputerAwakeMode
 } from '../../../../../shared/app-lifecycle/computer-awake-mode'
 import { normalizeTerminalCursorStyleDefault } from '../../../../../shared/terminal/appearance/terminal-cursor-style-settings'
-import {
-  isPerfNoticeOff,
-  withPerfNoticeOff
-} from '../../../../../shared/perf-notices/perf-notice-settings'
 import { mergeSettings, stripRetiredWebChatSettings } from './web-preference-normalization'
 import {
   getRuntimeBackedStoredSettings,
@@ -26,27 +21,16 @@ import {
   resolveEnvironment,
   webRuntimeState
 } from '../../runtime/client/web-runtime-session'
-import { noopUnsubscribe, readJson, SETTINGS_STORAGE_KEY, writeJson } from '../web-storage'
+import { noopUnsubscribe } from '../web-storage'
 
 export function createWebSettingsApi(): Pick<Partial<PreloadApi>, 'agentAwake'> & {
   settings: Partial<WebSettingsApi>
 } {
-  const settingsListeners = new Set<(updates: Partial<GlobalSettings>) => void>()
   return {
     settings: {
       get: async () => getRuntimeBackedStoredSettings(),
       // Why: localStorage-backed settings are synchronous, so the pre-hydration kill-switch read works the same as desktop.
       getSync: () => settingsForActiveVisibilityOwner(getStoredSettings()),
-      setPerfNoticeOff: async ({ id, off }) => {
-        const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
-        if (isPerfNoticeOff(stored, id) !== off) {
-          const updates = { perfNoticesOff: withPerfNoticeOff(stored, id, off) }
-          writeJson(SETTINGS_STORAGE_KEY, { ...stored, ...updates })
-          for (const listener of settingsListeners) {
-            listener(updates)
-          }
-        }
-      },
       set: async (updates) => {
         const sanitizedUpdates = stripRetiredWebChatSettings(updates)
         const runtimeEnvironment = requireActiveEnvironmentOrNull()
@@ -127,10 +111,7 @@ export function createWebSettingsApi(): Pick<Partial<PreloadApi>, 'agentAwake'> 
       },
       updatePRBotAuthorOverride: (args) => updateRuntimePRBotAuthorOverride(args),
       listFonts: () => Promise.resolve([]),
-      onChanged: (listener) => {
-        settingsListeners.add(listener)
-        return () => settingsListeners.delete(listener)
-      }
+      onChanged: () => noopUnsubscribe
     },
     agentAwake: {
       getStatus: async () => {

@@ -174,23 +174,17 @@ export async function spawnAcpStructuredConnection(input: {
           connectAcpWithSpawnAdmission(relayed ? undefined : admit, launch.release, async () => {
             const cwd = processCwd ?? (await resolveProcessCwd())
             // The last wait before the spawn.
-            let spawning = await currentAcpLaunchAccount(launch, closedBeforeSpawn)
+            const spawning = await currentAcpLaunchAccount(launch, closedBeforeSpawn)
             let opened: AcpStructuredConnection
             if (input.sharedServers && !relayed) {
-              let accountKey = sharedLaunchAccountKey(spawning)
-              const directLoginRevision = spawning.spec.launchAccount?.directLoginRevision
+              const accountKey = sharedLaunchAccountKey(spawning)
+              const readDirectLoginRevision =
+                accountKey === '' ? spawning.spec.launchAccount?.directLoginRevision : undefined
               const authSignature = spawning.antigravityChatAuth
                 ? JSON.stringify(spawning.antigravityChatAuth)
                 : undefined
               const stripArgs =
                 typeof spec.sharedServer === 'object' ? spec.sharedServer.stripArgs : undefined
-              let pendingRefresh: Promise<unknown> | null = null
-              const refreshTracker = {
-                set: (run: Promise<unknown> | null) => {
-                  pendingRefresh = run
-                },
-                get: () => pendingRefresh
-              }
               try {
                 opened = await input.sharedServers.open({
                   launch: { ...processLaunch, cwd },
@@ -201,29 +195,8 @@ export async function spawnAcpStructuredConnection(input: {
                   options: connectionOptions,
                   version: spawning.version,
                   accountKey,
-                  refreshAccountKey: async () => {
-                    const run = currentAcpLaunchAccount(spawning, closedBeforeSpawn, {
-                      force: true
-                    }).then((next) => {
-                      spawning = next
-                      accountKey = sharedLaunchAccountKey(next)
-                      return accountKey
-                    })
-                    refreshTracker.set(run)
-                    try {
-                      return await run
-                    } finally {
-                      if (refreshTracker.get() === run) {
-                        refreshTracker.set(null)
-                      }
-                    }
-                  },
                   authSignature,
-                  ...(directLoginRevision
-                    ? {
-                        loginRevision: () => (accountKey === '' ? directLoginRevision() : undefined)
-                      }
-                    : {}),
+                  ...(readDirectLoginRevision ? { loginRevision: readDirectLoginRevision } : {}),
                   sharedToolProvider: spec.sharedToolProcess ? spec.agent : undefined,
                   privateTempDirectory: spec.privateTempDirectory,
                   agent: spec.agent,
@@ -238,14 +211,10 @@ export async function spawnAcpStructuredConnection(input: {
                   onServerSpawned: (server) =>
                     spec.launchAccount?.spawned?.(server, {
                       sessionId,
-                      ...(server.spec.accountKey === undefined
-                        ? {}
-                        : { key: server.spec.accountKey })
+                      ...(accountKey === undefined ? {} : { key: accountKey })
                     })
                 })
               } catch (error) {
-                // Keep the spawn window held until an aborted mid-open credential preparation settles.
-                await refreshTracker.get()?.catch(() => undefined)
                 await spawning.release?.().catch(() => undefined)
                 throw error
               }

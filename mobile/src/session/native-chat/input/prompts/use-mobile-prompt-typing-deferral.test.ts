@@ -134,7 +134,9 @@ it('defers while typing with zero keystroke rerenders, clears focus on expand, a
   const question: MobileChatQuestion = {
     question: 'Which database should we use?',
     prompt: { itemId: 'item-1', expectedRevision: 1 },
-    questions: []
+    options: ['Postgres', 'SQLite'],
+    multiSelect: false,
+    optionTokens: [null, null]
   }
   const permission: MobileChatPermission = {
     title: 'Run bash command?',
@@ -216,7 +218,9 @@ it('opens a saved collapsed prompt on a single tap even when a nonempty draft is
   const question: MobileChatQuestion = {
     question: 'Deploy now?',
     prompt: { itemId: 'item-saved', expectedRevision: 1 },
-    questions: []
+    options: ['Yes', 'No'],
+    multiSelect: false,
+    optionTokens: [null, null]
   }
   let slot!: ReturnType<typeof useMobileNativeChatPromptSlot>
   function Harness() {
@@ -261,7 +265,9 @@ it('defers group room prompts while a photo attachment or dictation is active wi
         permission: null,
         question: {
           question: 'Pick a branch?',
-          questions: []
+          options: ['main', 'dev'],
+          multiSelect: false,
+          optionTokens: [null, null]
         },
         respondPermission: async () => true,
         respondQuestion: async () => true,

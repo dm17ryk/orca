@@ -31,7 +31,6 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
     setVisibleBuiltInIds,
     setDirectionPadEnabled,
     setSmartRailEnabled,
-    setToolbarItemIds,
     setHostEndpoint,
     setHostName,
     connStateRef,
@@ -116,7 +115,6 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
                 setVisibleBuiltInIds(layout.visibleBuiltInIds)
                 setDirectionPadEnabled(layout.directionPadEnabled !== false)
                 setSmartRailEnabled(layout.smartRail === true)
-                setToolbarItemIds(layout.toolbarItemIds)
               }
               setAccessoryLayoutLoaded(true)
             }

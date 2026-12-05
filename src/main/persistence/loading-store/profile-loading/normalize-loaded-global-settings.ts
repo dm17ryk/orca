@@ -34,7 +34,6 @@ import { dictationShortcutModeSettings } from '../../../../shared/speech/dictati
 import type { PreparedLoadedTerminalSettings } from './prepare-loaded-terminal-settings'
 import type { PreparedLoadedProfileSettings } from './prepare-loaded-profile-settings'
 import { ONE_SHOT_MIGRATION_MARKERS } from './new-profile-cohort-seeds'
-import { isTaskViewPresetId } from '../../../../shared/work-items/task-preset-query'
 
 export function normalizeLoadedGlobalSettings(
   parsed: PersistedState,
@@ -91,7 +90,6 @@ export function normalizeLoadedGlobalSettings(
     pluginAppThemeDark: pluginOwnedSettings.pluginAppThemeDark,
     leftSidebarAppearanceMode: parsed.settings?.leftSidebarAppearanceMode
   }
-  const loadedTaskViewPreset: unknown = parsed.settings?.defaultTaskViewPreset
 
   return {
     ...defaults.settings,
@@ -189,9 +187,6 @@ export function normalizeLoadedGlobalSettings(
       ...migratedAgentPermission
     }),
     defaultTaskSource: taskProviderSettings.defaultTaskSource,
-    defaultTaskViewPreset: isTaskViewPresetId(loadedTaskViewPreset)
-      ? loadedTaskViewPreset
-      : defaults.settings.defaultTaskViewPreset,
     visibleTaskProviders: taskProviderSettings.visibleTaskProviders,
     visibleTaskProvidersDefaultedForJira: true,
     terminalShortcutPolicy: normalizeTerminalShortcutPolicy(

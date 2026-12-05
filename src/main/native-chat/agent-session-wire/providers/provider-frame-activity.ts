@@ -1,10 +1,8 @@
 import { normalizeOptionalField } from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
-import {
-  NATIVE_CHAT_COMPACTING_ACTIVITY,
-  formatNativeChatDuration
-} from '../../../../shared/native-chat/transcript/turns/native-chat-turn-status'
+import { formatNativeChatDuration } from '../../../../shared/native-chat/transcript/turns/native-chat-turn-status'
 
 export const MAX_PROVIDER_ACTIVITY_LENGTH = 160
+export const PROVIDER_COMPACTING_ACTIVITY = 'Compacting the conversation'
 
 type ActivityText = string | null | undefined
 
@@ -74,7 +72,7 @@ const CODEX_ITEM_ACTIVITY: Readonly<Record<string, string>> = {
   imageGeneration: 'Generating an image',
   enteredReviewMode: 'Reviewing changes',
   exitedReviewMode: 'Reviewing changes',
-  contextCompaction: NATIVE_CHAT_COMPACTING_ACTIVITY,
+  contextCompaction: PROVIDER_COMPACTING_ACTIVITY,
   hookPrompt: 'Processing workspace guidance'
 }
 
@@ -107,12 +105,6 @@ export function codexProviderFrameActivity(
         : 'Waiting'
     }
   }
-  if (
-    method === 'thread/compacted' ||
-    (method === 'item/completed' && itemType === 'contextCompaction')
-  ) {
-    return null
-  }
   if (method !== 'item/started') {
     return undefined
   }
@@ -123,7 +115,7 @@ export function codexProviderFrameActivity(
 export function claudeProviderFrameActivity(kind: string, payload: unknown): ActivityText {
   const source = record(payload)
   if (kind === 'message:system:status') {
-    return stringField(source, 'status') === 'compacting' ? NATIVE_CHAT_COMPACTING_ACTIVITY : null
+    return stringField(source, 'status') === 'compacting' ? PROVIDER_COMPACTING_ACTIVITY : null
   }
   if (
     kind === 'message:system:task_started' ||

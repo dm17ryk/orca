@@ -53,7 +53,6 @@ import { stageOrcadWindowsProcessTree } from './orcad-windows-process-tree.mjs'
 import { stageOrcadWindowsSecurity } from './orcad-windows-security.mjs'
 import { resolveBuildSourceCommit } from '../../build-identity/build-source-commit.mjs'
 import { verifyNativeBinaryFormat } from '../../native-build/native-binary-format.mjs'
-import { windowsConptyRuntimeDir } from '../prebuilds/orcad-prebuild-slot-contents.mjs'
 
 const ROOT = join(import.meta.dirname, '../../..', '..')
 const argv = process.argv.slice(2)
@@ -65,13 +64,13 @@ function argValue(flag) {
 
 const SERVER_TARGET_TO_BUN_TARGET = {
   'darwin-arm64': 'bun-darwin-arm64',
-  'darwin-x64': 'bun-darwin-x64-baseline',
+  'darwin-x64': 'bun-darwin-x64',
   'linux-arm64-glibc': 'bun-linux-arm64',
-  'linux-x64-glibc': 'bun-linux-x64-baseline',
+  'linux-x64-glibc': 'bun-linux-x64',
   'linux-arm64-musl': 'bun-linux-arm64-musl',
-  'linux-x64-musl': 'bun-linux-x64-musl-baseline',
+  'linux-x64-musl': 'bun-linux-x64-musl',
   'win32-arm64': 'bun-windows-arm64',
-  'win32-x64': 'bun-windows-x64-baseline'
+  'win32-x64': 'bun-windows-x64'
 }
 
 const rawTarget = argValue('--target') ?? process.env.ORCAD_BUN_TARGET ?? null
@@ -118,8 +117,6 @@ const targetLibc =
     : null
 const buildTargetKey = `${targetPlatform}-${targetArch}`
 const serverTarget = targetPlatform === 'linux' ? `${buildTargetKey}-${targetLibc}` : buildTargetKey
-// Always pass explicit `--target` (including `-baseline` for x64) so host x64 builds never require AVX2.
-const effectiveBunTarget = bunTarget ?? SERVER_TARGET_TO_BUN_TARGET[serverTarget] ?? null
 const isHostTarget =
   targetPlatform === process.platform &&
   targetArch === process.arch &&
@@ -138,29 +135,10 @@ function resolveRustBinary(crateName, binName) {
     join(ROOT, 'native', crateName, '.build', serverTarget, filename),
     join(ROOT, 'native', crateName, '.build', buildTargetKey, filename),
     ...(crateName === 'provider-exec'
-      ? [
-          ...(serverTarget === 'linux-x64-glibc'
-            ? [
-                join(
-                  ROOT,
-                  'out',
-                  'orcad-prebuilds',
-                  'linux-x64-glibc217',
-                  'provider-exec',
-                  filename
-                )
-              ]
-            : []),
-          join(ROOT, 'out', 'orcad-prebuilds', serverTarget, 'provider-exec', filename)
-        ]
+      ? [join(ROOT, 'out', 'orcad-prebuilds', serverTarget, 'provider-exec', filename)]
       : []),
     ...(crateName === 'journal-file-lock'
-      ? [
-          ...(serverTarget === 'linux-x64-glibc'
-            ? [join(ROOT, 'out', 'orcad-prebuilds', 'linux-x64-glibc217', filename)]
-            : []),
-          join(ROOT, 'out', 'orcad-prebuilds', serverTarget, filename)
-        ]
+      ? [join(ROOT, 'out', 'orcad-prebuilds', serverTarget, filename)]
       : [])
   ]
   const hostFallbacks = isHostTarget
@@ -191,7 +169,7 @@ const bunArgs = [
   ...(enableAot ? ['--aot', ...(allowAotCodeFromDisk ? ['--aot-allow-code-from-disk'] : [])] : []),
   '--outfile',
   orcadBinPath,
-  ...(effectiveBunTarget ? [`--target=${effectiveBunTarget}`] : []),
+  ...(bunTarget ? [`--target=${bunTarget}`] : []),
   ...bunExternalModules.flatMap((mod) => ['--external', mod])
 ]
 const compileResult = spawnSync('bun', bunArgs, { cwd: ROOT, stdio: 'inherit' })
@@ -202,8 +180,6 @@ if (!isWindowsTarget) {
   chmodSync(orcadBinPath, 0o755)
 }
 verifyNativeBinaryFormat(orcadBinPath, targetPlatform, targetArch, formatOptions)
-const buildHash = createHash('sha256').update(readFileSync(orcadBinPath)).digest('hex').slice(0, 16)
-writeFileSync(join(outDir, '.build-hash'), `${buildHash}\n`)
 
 // 2. Stage sibling Rust & native helper binaries into `bin/`.
 for (const [crateName, binName, required] of [
@@ -273,7 +249,7 @@ writeFileSync(
 )
 writeFileSync(join(outDir, ORCAD_SERVER_TARGET_FILENAME), `${serverTarget}\n`)
 
-// 3b. On Windows targets, stage N-API addons, `bin/orca.exe`, and bundled ConPTY (`bin/conpty/{conpty.dll,OpenConsole.exe}`).
+// 3b. On Windows targets, stage N-API addons (`windows-process-tree.node`, `windows-security.node`) and `bin/orca.exe`.
 if (isWindowsTarget) {
   stageOrcadWindowsProcessTree(ROOT, outDir, buildTargetKey)
   stageOrcadWindowsSecurity(ROOT, outDir, buildTargetKey)
@@ -283,22 +259,6 @@ if (isWindowsTarget) {
     'win32',
     targetArch
   )
-  const conptySourceDir = windowsConptyRuntimeDir(
-    join(ROOT, 'node_modules', 'node-pty'),
-    targetArch
-  )
-  const conptyDestDir = join(outDir, 'bin', 'conpty')
-  mkdirSync(conptyDestDir, { recursive: true })
-  for (const conptyFile of ['conpty.dll', 'OpenConsole.exe']) {
-    const dest = join(conptyDestDir, conptyFile)
-    copyFileSync(join(conptySourceDir, conptyFile), dest)
-    verifyNativeBinaryFormat(
-      dest,
-      'win32',
-      targetArch,
-      conptyFile.endsWith('.dll') ? { peType: 'dll' } : {}
-    )
-  }
 }
 
 // 4. Stage static runtime assets (emoji shortcodes, ripgrep + licenses, computer-use runtimes, mobile-web, native-chat visuals).
@@ -391,7 +351,7 @@ if (existsSync(join(outDir, ORCAD_MOBILE_WEB_MANIFEST))) {
 writeFileSync(join(outDir, ORCAD_VERSION_FILENAME), `${fullVersion}\n`)
 
 console.log(
-  `[build-orcad-bun] Built Bun standalone orcad in ${outDir} (target=${effectiveBunTarget ?? buildTargetKey}, buildHash=${buildHash})`
+  `[build-orcad-bun] Built Bun standalone orcad in ${outDir} (target=${bunTarget ?? buildTargetKey})`
 )
 
 // 5. Optional end-to-end smoke test (boots the compiled binary from an empty temp cwd).
@@ -402,11 +362,10 @@ if (shouldSmoke) {
   }
   const isolatedCwd = mkdtempSync(join(tmpdir(), 'orcad-bun-smoke-'))
   try {
-    const expectedBuildHash = buildHash
-    const hashFile = readFileSync(join(outDir, '.build-hash'), 'utf8').trim()
-    if (hashFile !== expectedBuildHash) {
-      throw new Error(`.build-hash mismatch: got ${hashFile}, expected ${expectedBuildHash}`)
-    }
+    const expectedBuildHash = createHash('sha256')
+      .update(readFileSync(orcadBinPath))
+      .digest('hex')
+      .slice(0, 16)
     const versionCheck = spawnSync(orcadBinPath, ['--version'], {
       cwd: isolatedCwd,
       encoding: 'utf8'

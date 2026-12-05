@@ -24,6 +24,7 @@ import type { GlobalSettings } from '../../../../../shared/settings/global-setti
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 import { OrchestrationHostWorkerSettings } from './OrchestrationHostWorkerSettings'
 import type { SettingsHostScope } from '../host-scope/settings-host-scope'
+import { OrchestrationCoordinatorApprovalsSetting } from './OrchestrationCoordinatorApprovalsSetting'
 import { SettingsGroup } from '../section-layout/SettingsGroup'
 
 const EXAMPLE_ICONS = {
@@ -151,6 +152,12 @@ export function OrchestrationPane({
         {showLocalRuntimeSettings ? (
           <OrchestrationHostWorkerSettings
             hostScope={hostScope}
+            settings={settings}
+            updateSettings={updateSettings}
+          />
+        ) : null}
+        {showLocalRuntimeSettings ? (
+          <OrchestrationCoordinatorApprovalsSetting
             settings={settings}
             updateSettings={updateSettings}
           />

@@ -3,7 +3,6 @@ import { toRuntimeExecutionHostId } from '../../../../../shared/execution-host/e
 import type { DocPreviewGrantOwner } from '../../../../../preload/api/document-preview/doc-preview-api'
 import { ArtifactPublishButton } from '@/components/artifacts/ArtifactPublishButton'
 import { ArtifactPublishPreparationError } from '@/components/artifacts/artifact-publish-flow'
-import { withSharedVisualImages } from '@/components/native-chat/media/visuals/native-chat-visual-share'
 import { isShareableHtmlPath } from '@/components/editor/panel/editor-artifact-upload'
 import type { DocPreviewGrantLocation } from '@/lib/browser/documents/doc-preview-grants'
 import {
@@ -117,12 +116,7 @@ export function buildDocPreviewShareControl(
       sourceKey={sourceKey}
       size="icon-xs"
       variant="muted-field-icon"
-      createRequest={async () =>
-        withSharedVisualImages(await readDocPreviewArtifactRequest(location, filePath, sourceKey), {
-          target: { kind: 'environment', environmentId: location.owner.environmentId },
-          path: filePath
-        })
-      }
+      createRequest={() => readDocPreviewArtifactRequest(location, filePath, sourceKey)}
     />
   )
 }

@@ -89,7 +89,6 @@ export async function installOnJournal(
       ? { assertQueuedMessageAllowed: deps.assertQueuedMessageAllowed }
       : {}),
     ...(deps.idleSweep ? { idleSweep: deps.idleSweep } : {}),
-    ...(deps.idleCompaction ? { idleCompaction: deps.idleCompaction } : {}),
     probeOwner: createStructuredAgentSessionOwnerProbe(deps.hostId),
     probeOwners: createStructuredAgentSessionOwnerProbes(deps.hostId),
     resolveWorkspacePath: deps.resolveWorkspacePath,
