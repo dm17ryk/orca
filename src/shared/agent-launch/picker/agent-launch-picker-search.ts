@@ -38,16 +38,28 @@ export function filterAgentPickerEntries(
   })
 }
 
-// Why: entries are kept between keystrokes, so each catalog is projected once rather than per keystroke.
-const projectedModels = new WeakMap<AgentPickerEntry, AgentPickerModel[]>()
-const pickerModels = (entry: AgentPickerEntry): AgentPickerModel[] => {
-  let models = projectedModels.get(entry)
-  if (!models) {
-    models = agentPickerModels(entry)
-    projectedModels.set(entry, models)
-  }
-  return models
+// Why the catalog: a defaults-only update republishes the entry with it, needing no new projection.
+function byCatalog<T>(
+  store: WeakMap<object, Map<string, T>>,
+  entry: AgentPickerEntry,
+  build: () => T
+): T {
+  // The projection also reads these; a text-generation catalog keeps the entry as its owner.
+  const owner: object = entry.textGeneration ? entry : entry.catalog
+  const key = [entry.agent, entry.defaultSurface, entry.catalogRead, entry.coherentCatalog].join(
+    '|'
+  )
+  const values = store.get(owner) ?? new Map<string, T>()
+  store.set(owner, values)
+  const value = values.get(key) ?? build()
+  values.set(key, value)
+  return value
 }
+
+// Why: entries are kept between keystrokes, so each catalog is projected once rather than per keystroke.
+const projectedModels = new WeakMap<object, Map<string, AgentPickerModel[]>>()
+const pickerModels = (entry: AgentPickerEntry): AgentPickerModel[] =>
+  byCatalog(projectedModels, entry, () => agentPickerModels(entry))
 
 // Why: projected models are kept per entry, so each model is normalized once rather than per keystroke.
 const normalizedModels = new WeakMap<AgentPickerModel, string[]>()
@@ -97,30 +109,23 @@ const effortTokens = (effort: Effort): string[] => {
 
 // Why per entry: each catalog's exact words and level words are gathered once, not per keystroke.
 type EntryIndex = { exact: Map<string, number[]>; effortWords: string[] }
-const entryIndexes = new WeakMap<AgentPickerEntry, EntryIndex>()
-const entryIndex = (entry: AgentPickerEntry): EntryIndex => {
-  let index = entryIndexes.get(entry)
-  if (!index) {
+const entryIndexes = new WeakMap<object, Map<string, EntryIndex>>()
+const entryIndex = (entry: AgentPickerEntry): EntryIndex =>
+  byCatalog(entryIndexes, entry, () => {
     const exact = new Map<string, number[]>()
     const effortWords = new Set<string>()
     pickerModels(entry).forEach((model, at) => {
       for (const word of new Set(modelTokens(model))) {
-        const models = exact.get(word)
-        if (models) {
-          models.push(at)
-        } else {
-          exact.set(word, [at])
-        }
+        const models = exact.get(word) ?? []
+        exact.set(word, models)
+        models.push(at)
       }
       for (const effort of model.efforts) {
         effortTokens(effort).forEach((word) => effortWords.add(word))
       }
     })
-    index = { exact, effortWords: [...effortWords] }
-    entryIndexes.set(entry, index)
-  }
-  return index
-}
+    return { exact, effortWords: [...effortWords] }
+  })
 
 const fullAt = (best: Match[], limit: number, total: number): boolean =>
   best.length >= limit && total <= (best.at(-1)?.score ?? -1)

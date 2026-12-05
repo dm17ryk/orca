@@ -1,9 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { searchAgentPickerModels } from './agent-launch-picker-search'
+import type * as pickerCatalog from './agent-launch-picker-catalog'
+import { agentPickerModels } from './agent-launch-picker-catalog'
 import type { AgentPickerEntry } from './agent-launch-picker'
 
 // Perf contract from #57083: typing in a 2,000-model picker must stay off the full catalog.
 afterEach(() => vi.restoreAllMocks())
+
+vi.mock('./agent-launch-picker-catalog', async (actual) => {
+  const real = await actual<typeof pickerCatalog>()
+  return { ...real, agentPickerModels: vi.fn(real.agentPickerModels) }
+})
 
 const wide: AgentPickerEntry = {
   agent: 'opencode',
@@ -125,4 +132,13 @@ it('reads level words only once a model matches, and sums no partial match', () 
   searchAgentPickerModels([opencode], 'model absent')
   // No model matches `absent`, so no row's score is summed.
   expect(sums.mock.calls.length).toBeLessThan(10)
+})
+
+it("reuses a catalog's projection when its entry is republished with only new defaults", () => {
+  searchAgentPickerModels([wide], 'mo')
+  const republished: AgentPickerEntry = { ...wide, structured: { model: 'p/model-1' } }
+  vi.mocked(agentPickerModels).mockClear()
+  searchAgentPickerModels([republished], 'mod')
+  // Perf contract from #56391: the same catalog keeps its projection (2,000 rows reread before).
+  expect(vi.mocked(agentPickerModels).mock.calls.length).toBe(0)
 })

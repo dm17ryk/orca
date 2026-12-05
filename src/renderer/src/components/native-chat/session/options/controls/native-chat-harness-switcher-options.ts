@@ -84,6 +84,17 @@ export function harnessRailPick(
   if (entry.structuredDefaultsPending) {
     return { agent: next }
   }
+  return { agent: next, ...railPickDefaults(entry) }
+}
+
+// Why per entry: a rail click derives the agent's whole setup state, so repeat clicks reuse it.
+type RailDefaults = { options?: Record<string, string>; modelLabel?: string }
+const railDefaults = new WeakMap<AgentPickerEntry, RailDefaults>()
+function railPickDefaults(entry: AgentPickerEntry): RailDefaults {
+  const kept = railDefaults.get(entry)
+  if (kept) {
+    return kept
+  }
   const draft: AgentPickerDraft = { agent: entry.agent, surface: 'chat', choices: {} }
   // The model and effort its pane checks, so the composer shows what the next message runs on.
   const shown = agentLaunchSetupState(entry, draft)
@@ -96,11 +107,12 @@ export function harnessRailPick(
       : {}),
     ...switchOptionsFromChoices(agentPickerEffectiveChoices(entry, draft))
   }
-  return {
-    agent: next,
+  const defaults = {
     ...(Object.keys(options).length ? { options } : {}),
     ...(model ? { modelLabel: model.label } : {})
   }
+  railDefaults.set(entry, defaults)
+  return defaults
 }
 
 /** Applies a rail pick: noted for focus return, then switched for the next message. */
