@@ -164,10 +164,14 @@ jobs:
         with:
           arch: x64
 
+      # Steps that compile native code run in PowerShell. In bash, Git's /usr/bin/link.exe comes
+      # before the MSVC linker on PATH, and Rust's build scripts fail on it.
       - name: Build the app
         if: steps.plan.outputs.build == 'true'
-        shell: bash
-        run: pnpm build:release
+        shell: pwsh
+        run: |
+          pnpm build:release
+          if ($LASTEXITCODE -ne 0) { throw "pnpm build:release failed ($LASTEXITCODE)" }
 
       - name: Put the official orcad template into the build
         if: steps.plan.outputs.build == 'true'
@@ -180,15 +184,17 @@ jobs:
 
       - name: Package the unsigned Windows installer
         if: steps.plan.outputs.build == 'true'
-        shell: bash
+        shell: pwsh
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          set -euo pipefail
           node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          if ($LASTEXITCODE -ne 0) { throw "ensure-native-runtime failed ($LASTEXITCODE)" }
           pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
-          test -f dist/win-unpacked/resources/orcad-template/orcad-template.json
-          grep -q "^version: ${VERSION}$" dist/latest.yml
+          if ($LASTEXITCODE -ne 0) { throw "electron-builder failed ($LASTEXITCODE)" }
+          if (-not (Test-Path dist/win-unpacked/resources/orcad-template/orcad-template.json)) { throw "orcad template missing from the packaged app" }
+          $latest = Get-Content dist/latest.yml -Raw
+          if ($latest -notmatch "(?m)^version: $([regex]::Escape($env:VERSION))\r?$") { throw "dist/latest.yml is not version $env:VERSION" }
 
       - name: Keep the installer as a workflow artifact
         if: steps.plan.outputs.build == 'true'
