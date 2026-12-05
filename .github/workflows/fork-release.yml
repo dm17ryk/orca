@@ -1,0 +1,118 @@
+name: Fork release
+
+# Watches stablyai/orca for a new stable release, merges it into this fork's main, builds an
+# unsigned Windows installer and publishes it as a release the in-app updater reads.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_REPO: stablyai/orca
+    steps:
+      - name: Check out this fork's main
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Find the upstream stable release
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)"
+          version="${tag#v}-dm.1"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Skip when this upstream release is already published here
+        id: built
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "v${{ steps.upstream.outputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge the upstream release into main
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ steps.upstream.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
+          git fetch --no-tags upstream "refs/tags/$tag:refs/tags/$tag"
+          # A conflict fails the job here, before anything is built or published.
+          git merge --no-edit "$tag"
+          git push origin HEAD:main
+
+      - name: Use Node 24 and pnpm from packageManager
+        if: steps.built.outputs.exists == 'false'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Enable corepack for the pinned pnpm
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        run: corepack enable
+
+      - name: Install dependencies
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      - name: Stamp the fork version into the build
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          set -euo pipefail
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+
+      - name: Build the app
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        run: pnpm build:release
+
+      - name: Package the unsigned Windows installer
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
+
+      - name: Publish the release the updater reads
+        if: steps.built.outputs.exists == 'false'
+        shell: bash
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Orca $VERSION (fork of $UPSTREAM_TAG)" \
+            --notes "Fork build of stablyai/orca $UPSTREAM_TAG with the fork patches on main. Unsigned Windows installer; the updater skips the publisher check." \
+            --latest \
+            dist/*.exe dist/*.blockmap dist/latest.yml
