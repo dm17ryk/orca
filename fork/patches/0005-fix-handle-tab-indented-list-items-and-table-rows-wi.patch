@@ -1,0 +1,158 @@
+From 936e2930a0aaf846ebf72a91cf912263b6bcf6f7 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 03:47:24 +0200
+Subject: [PATCH] fix: handle tab-indented list items and table rows without
+ pipes
+
+- Shift+Tab outdents a tab-indented list item by one tab; the editor
+  removes the exact leading text instead of counting only spaces.
+- A nonblank line under a table row stays a table row until a blank line,
+  as GFM specifies.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ .../native-chat-markdown-source-lines.test.ts | 29 +++++++++++++++----
+ .../native-chat-markdown-source-lines.ts      | 23 ++++++++-------
+ .../native-chat-prompt-markdown-source.ts     | 19 ++++++------
+ 3 files changed, 47 insertions(+), 24 deletions(-)
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+index ce04d2e50d..7e43f1978a 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+@@ -110,16 +110,23 @@ describe('markdownLineContinuation', () => {
+ 
+ describe('listItemIndent', () => {
+   it('indents a list item by four spaces', () => {
+-    expect(listItemIndent(['- one'], 0, 'in')).toEqual({ text: '    - one', delta: 4 })
++    expect(listItemIndent(['- one'], 0, 'in')).toEqual({ insert: '    ', remove: '' })
+   })
+ 
+   it('outdents by up to four leading spaces', () => {
+-    expect(listItemIndent(['      - deep'], 0, 'out')).toEqual({ text: '  - deep', delta: -4 })
+-    expect(listItemIndent(['  - two'], 0, 'out')).toEqual({ text: '- two', delta: -2 })
++    expect(listItemIndent(['      - deep'], 0, 'out')).toEqual({ insert: '', remove: '    ' })
++    expect(listItemIndent(['  - two'], 0, 'out')).toEqual({ insert: '', remove: '  ' })
+   })
+ 
+-  it('reports no change for an unindented item moved out', () => {
+-    expect(listItemIndent(['- one'], 0, 'out')).toEqual({ text: '- one', delta: 0 })
++  it('outdents a tab-indented item by one tab', () => {
++    expect(listItemIndent(['- parent', '\t- child'], 1, 'out')).toEqual({
++      insert: '',
++      remove: '\t'
++    })
++  })
++
++  it('removes nothing for an unindented item moved out', () => {
++    expect(listItemIndent(['- one'], 0, 'out')).toEqual({ insert: '', remove: '' })
+   })
+ 
+   it('leaves lines that are not list items alone', () => {
+@@ -152,4 +159,16 @@ describe('markdown source line classification', () => {
+   it('leaves a bare header that already has a delimiter below it alone', () => {
+     expect(markdownLineContinuation(['a | b', '-- | --'], 0)).toEqual({ kind: 'none' })
+   })
++
++  it('keeps table context across a body row that has no pipe', () => {
++    expect(markdownLineContinuation(['a | b', '-- | --', 'only first cell', 'x | y'], 3)).toEqual({
++      kind: 'insertLines',
++      lines: ['|   |   |'],
++      caretLine: 0
++    })
++  })
++
++  it('ends a table at a blank line', () => {
++    expect(markdownLineContinuation(['a | b', '-- | --', '', 'x'], 3)).toEqual({ kind: 'none' })
++  })
+ })
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+index 343752e48d..e8dc153936 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+@@ -68,8 +68,11 @@ function tableRowRole(
+   const outer = TABLE_ROW_OUTER.test(line)
+   const continues = previous?.kind === 'tableRow'
+   const hasPipe = unescapedPipes(line) > 0
+-  // Without outer pipes, a row joins a table only as a header above a delimiter or as a body row below one.
+-  if (!outer && !(hasPipe && (continues || isSeparatorText(next ?? '')))) {
++  // GFM: a table runs until a blank line or another block, so any nonblank line under a row is a row.
++  // Without outer pipes, a line starts a table only as a header above a delimiter.
++  const joinsTable = continues && line.trim() !== ''
++  const startsTable = hasPipe && isSeparatorText(next ?? '')
++  if (!outer && !joinsTable && !startsTable) {
+     return null
+   }
+   return {
+@@ -178,22 +181,22 @@ export function markdownLineContinuation(
+ export const LIST_INDENT_WIDTH = 4
+ 
+ /**
+- * Tab and Shift+Tab move a list item one level in or out. Returns the line's new text and how
+- * many characters that adds (or removes, when negative); null when the line is not a list item.
++ * Tab and Shift+Tab move a list item one level in or out. `insert` goes at the line start and
++ * `remove` is the exact leading text that leaves it (one tab, or up to four spaces). Null when
++ * the line is not a list item.
+  */
+ export function listItemIndent(
+   lines: readonly string[],
+   index: number,
+   direction: 'in' | 'out'
+-): { text: string; delta: number } | null {
++): { insert: string; remove: string } | null {
+   if (classifyMarkdownLines(lines)[index]?.kind !== 'listItem') {
+     return null
+   }
+-  const line = lines[index]
+   if (direction === 'in') {
+-    return { text: ' '.repeat(LIST_INDENT_WIDTH) + line, delta: LIST_INDENT_WIDTH }
++    return { insert: ' '.repeat(LIST_INDENT_WIDTH), remove: '' }
+   }
+-  const leading = line.match(/^ */)?.[0].length ?? 0
+-  const removed = Math.min(LIST_INDENT_WIDTH, leading)
+-  return { text: line.slice(removed), delta: removed === 0 ? 0 : -removed }
++  const line = lines[index]
++  const remove = line.startsWith('\t') ? '\t' : (line.match(/^ {1,4}/)?.[0] ?? '')
++  return { insert: '', remove }
+ }
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+index 71f58bece6..81c842d228 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+@@ -112,23 +112,24 @@ function indentListItem(view: EditorView, direction: 'in' | 'out'): boolean {
+   if (plan === null) {
+     return false
+   }
+-  if (plan.delta === 0) {
++  if (plan.insert === '' && plan.remove === '') {
+     return true
+   }
+   const start = $from.start()
+   let tr = state.tr
+-  if (plan.delta > 0) {
+-    tr = tr.insert(start, state.schema.text(' '.repeat(plan.delta)))
+-  } else {
+-    // Only spaces in the line's first text run can go; a pill in front of them leaves the line as it is.
+-    const removed = -plan.delta
++  if (plan.remove !== '') {
++    // Only the leading text of the line's first text run can go; a pill in front of it leaves the line as it is.
+     const first = $from.parent.firstChild
+-    if (first?.text === undefined || !first.text.startsWith(' '.repeat(removed))) {
++    if (first?.text === undefined || !first.text.startsWith(plan.remove)) {
+       return true
+     }
+-    tr = tr.delete(start, start + removed)
++    tr = tr.delete(start, start + plan.remove.length)
+   }
+-  const caret = Math.max(start, $from.pos + plan.delta)
++  if (plan.insert !== '') {
++    tr = tr.insert(start, state.schema.text(plan.insert))
++  }
++  const delta = plan.insert.length - plan.remove.length
++  const caret = Math.max(start, $from.pos + delta)
+   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView())
+   return true
+ }
+-- 
+2.56.1.windows.1
+

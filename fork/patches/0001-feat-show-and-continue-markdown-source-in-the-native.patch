@@ -1,0 +1,428 @@
+From 72d0fdcbcad73b841c37eb0974d8436648249df5 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 02:58:41 +0200
+Subject: [PATCH] feat: show and continue markdown source in the native chat
+ composer
+
+Composer lines are highlighted as markdown while typing: headings,
+list markers, code fences and table rows get decorations, and the
+text sent stays the markdown source.
+
+Shift+Enter continues the current line: it adds the next list item
+(numbers increase), a table separator under a new header or an empty
+body row, and a closing code fence under an open fence. Enter still
+sends.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ .../native-chat-markdown-source-lines.test.ts |  53 +++++++
+ .../native-chat-markdown-source-lines.ts      | 104 +++++++++++++
+ .../editor/native-chat-prompt-extensions.ts   |   4 +-
+ .../native-chat-prompt-markdown-source.css    |  49 ++++++
+ .../native-chat-prompt-markdown-source.ts     | 146 ++++++++++++++++++
+ 5 files changed, 355 insertions(+), 1 deletion(-)
+ create mode 100644 src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+ create mode 100644 src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+ create mode 100644 src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.css
+ create mode 100644 src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+new file mode 100644
+index 0000000000..65af55c699
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+@@ -0,0 +1,53 @@
++import { describe, expect, it } from 'vitest'
++import { markdownLineContinuation } from './native-chat-markdown-source-lines'
++
++describe('markdownLineContinuation', () => {
++  it('continues a numbered list with the next number', () => {
++    expect(markdownLineContinuation(['1. one', '2. two', '3. three'], 2)).toEqual({
++      kind: 'insertLines',
++      lines: ['4. '],
++      caretLine: 0
++    })
++  })
++
++  it('keeps the indent and bullet of a bulleted item', () => {
++    expect(markdownLineContinuation(['  * nested'], 0)).toEqual({
++      kind: 'insertLines',
++      lines: ['  * '],
++      caretLine: 0
++    })
++  })
++
++  it('clears the marker of an empty item instead of adding one', () => {
++    expect(markdownLineContinuation(['- '], 0)).toEqual({ kind: 'clearMarker' })
++  })
++
++  it('adds a separator row under a new table header', () => {
++    expect(markdownLineContinuation(['| a | b |'], 0)).toEqual({
++      kind: 'insertLines',
++      lines: ['| --- | --- |', ''],
++      caretLine: 1
++    })
++  })
++
++  it('adds an empty body row under a table separator', () => {
++    expect(markdownLineContinuation(['| a | b |', '| --- | --- |'], 1)).toEqual({
++      kind: 'insertLines',
++      lines: ['|   |   |'],
++      caretLine: 0
++    })
++  })
++
++  it('closes an open code fence below its opening line', () => {
++    expect(markdownLineContinuation(['```cpp'], 0)).toEqual({
++      kind: 'insertLines',
++      lines: ['', '```'],
++      caretLine: 0
++    })
++  })
++
++  it('leaves plain text and closed fences to the default newline', () => {
++    expect(markdownLineContinuation(['hello'], 0)).toEqual({ kind: 'none' })
++    expect(markdownLineContinuation(['```', 'x', '```'], 2)).toEqual({ kind: 'none' })
++  })
++})
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+new file mode 100644
+index 0000000000..b976110ca1
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+@@ -0,0 +1,104 @@
++// Each composer line is one paragraph, so the markdown source is read line by line.
++export type MarkdownSourceLine =
++  | { kind: 'text' }
++  | { kind: 'heading'; level: number; markerLength: number }
++  | { kind: 'listItem'; indent: string; marker: string; markerLength: number; empty: boolean }
++  | { kind: 'fence'; opens: boolean }
++  | { kind: 'code' }
++  | { kind: 'tableRow'; cells: number; separator: boolean }
++
++export type MarkdownLineContinuation =
++  | { kind: 'none' }
++  | { kind: 'clearMarker' }
++  | { kind: 'insertLines'; lines: readonly string[]; caretLine: number }
++
++const FENCE = /^\s*```/
++const HEADING = /^(#{1,6}) /
++const LIST_ITEM = /^(\s*)([-*+]|\d+\.) /
++const TABLE_ROW = /^\s*\|.*\|\s*$/
++const TABLE_SEPARATOR = /^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/
++
++function tableCellCount(line: string): number {
++  return line.trim().slice(1, -1).split('|').length
++}
++
++export function classifyMarkdownLines(lines: readonly string[]): MarkdownSourceLine[] {
++  let inCode = false
++  return lines.map((line): MarkdownSourceLine => {
++    if (FENCE.test(line)) {
++      const opens = !inCode
++      inCode = opens
++      return { kind: 'fence', opens }
++    }
++    if (inCode) {
++      return { kind: 'code' }
++    }
++    const heading = HEADING.exec(line)
++    if (heading) {
++      return { kind: 'heading', level: heading[1].length, markerLength: heading[0].length }
++    }
++    const item = LIST_ITEM.exec(line)
++    if (item) {
++      return {
++        kind: 'listItem',
++        indent: item[1],
++        marker: item[2],
++        markerLength: item[0].length,
++        empty: line.length === item[0].length
++      }
++    }
++    if (TABLE_ROW.test(line)) {
++      return {
++        kind: 'tableRow',
++        cells: tableCellCount(line),
++        separator: TABLE_SEPARATOR.test(line)
++      }
++    }
++    return { kind: 'text' }
++  })
++}
++
++function separatorRow(cells: number): string {
++  return `|${' --- |'.repeat(cells)}`
++}
++
++function bodyRow(cells: number): string {
++  return `|${'   |'.repeat(cells)}`
++}
++
++/** What Shift+Enter at the end of line `index` adds; the caller has checked the caret is there. */
++export function markdownLineContinuation(
++  lines: readonly string[],
++  index: number
++): MarkdownLineContinuation {
++  const roles = classifyMarkdownLines(lines)
++  const role = roles[index]
++  if (role.kind === 'listItem') {
++    if (role.empty) {
++      return { kind: 'clearMarker' }
++    }
++    const marker = /^\d+\.$/.test(role.marker)
++      ? `${Number.parseInt(role.marker, 10) + 1}.`
++      : role.marker
++    return { kind: 'insertLines', lines: [`${role.indent}${marker} `], caretLine: 0 }
++  }
++  if (role.kind === 'tableRow') {
++    const above = roles[index - 1]
++    const below = roles[index + 1]
++    if (!role.separator && above?.kind !== 'tableRow') {
++      if (below?.kind === 'tableRow' && below.separator) {
++        return { kind: 'none' }
++      }
++      return { kind: 'insertLines', lines: [separatorRow(role.cells), ''], caretLine: 1 }
++    }
++    return { kind: 'insertLines', lines: [bodyRow(role.cells)], caretLine: 0 }
++  }
++  if (
++    role.kind === 'fence' &&
++    role.opens &&
++    !roles.slice(index + 1).some((r) => r.kind === 'fence')
++  ) {
++    return { kind: 'insertLines', lines: ['', '```'], caretLine: 0 }
++  }
++  return { kind: 'none' }
++}
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-extensions.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-extensions.ts
+index 05ba949fb8..26e9928ada 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-extensions.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-extensions.ts
+@@ -6,6 +6,7 @@ import { nativeChatPromptPills } from './native-chat-prompt-document'
+ import { NativeChatSideChat } from './native-chat-side-chat-node'
+ import { NativeChatUnkernedRunDecorations } from './native-chat-unkerned-run-decorations'
+ import { NativeChatHardBreakParagraphs } from './native-chat-hard-break-paragraphs'
++import { NativeChatPromptMarkdownSource } from './native-chat-prompt-markdown-source'
+ 
+ /** The composer's plain-text schema: paragraphs, hard breaks and the pills only Orca inserts. */
+ export function nativeChatPromptExtensions(): Extensions {
+@@ -38,6 +39,7 @@ export function nativeChatPromptExtensions(): Extensions {
+         translate('components.native-chat.sideChat.placeholder', 'Ask a side question')
+     }),
+     NativeChatUnkernedRunDecorations,
+-    NativeChatHardBreakParagraphs
++    NativeChatHardBreakParagraphs,
++    NativeChatPromptMarkdownSource
+   ]
+ }
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.css b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.css
+new file mode 100644
+index 0000000000..569c212ca2
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.css
+@@ -0,0 +1,49 @@
++.ProseMirror p.nc-md-h1 {
++  font-size: 1.5em;
++  font-weight: 650;
++  line-height: 1.3;
++}
++
++.ProseMirror p.nc-md-h2 {
++  font-size: 1.3em;
++  font-weight: 650;
++  line-height: 1.35;
++}
++
++.ProseMirror p.nc-md-h3 {
++  font-size: 1.15em;
++  font-weight: 600;
++}
++
++.ProseMirror p.nc-md-h4,
++.ProseMirror p.nc-md-h5,
++.ProseMirror p.nc-md-h6 {
++  font-weight: 600;
++}
++
++.ProseMirror .nc-md-syntax {
++  color: var(--chat-foreground-faint);
++}
++
++.ProseMirror p.nc-md-code {
++  font-family: var(--font-mono);
++  font-size: 0.92em;
++  background-color: var(--chat-code-surface);
++}
++
++.ProseMirror p.nc-md-fence {
++  color: var(--chat-foreground-faint);
++}
++
++.ProseMirror p.nc-md-table {
++  font-family: var(--font-mono);
++  font-size: 0.92em;
++}
++
++.ProseMirror p.nc-md-table-header {
++  font-weight: 600;
++}
++
++.ProseMirror p.nc-md-table-separator {
++  color: var(--chat-foreground-faint);
++}
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+new file mode 100644
+index 0000000000..f6b611fbd1
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+@@ -0,0 +1,146 @@
++import { Extension } from '@tiptap/core'
++import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
++import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
++import type { EditorView } from '@tiptap/pm/view'
++import { Decoration, DecorationSet } from '@tiptap/pm/view'
++import {
++  classifyMarkdownLines,
++  markdownLineContinuation,
++  type MarkdownSourceLine
++} from './native-chat-markdown-source-lines'
++import './native-chat-prompt-markdown-source.css'
++
++const key = new PluginKey<DecorationSet>('nativeChatPromptMarkdownSource')
++
++function lineClasses(roles: readonly MarkdownSourceLine[], index: number): string | null {
++  const role = roles[index]
++  switch (role.kind) {
++    case 'heading':
++      return `nc-md-heading nc-md-h${role.level}`
++    case 'listItem':
++      return 'nc-md-list'
++    case 'fence':
++      return 'nc-md-code nc-md-fence'
++    case 'code':
++      return 'nc-md-code'
++    case 'tableRow': {
++      const header = roles[index - 1]?.kind !== 'tableRow' && !role.separator
++      return [
++        'nc-md-table',
++        role.separator ? 'nc-md-table-separator' : '',
++        header ? 'nc-md-table-header' : ''
++      ]
++        .filter(Boolean)
++        .join(' ')
++    }
++    case 'text':
++      return null
++  }
++}
++
++function markdownSourceDecorations(doc: ProseMirrorNode): DecorationSet {
++  const blocks: { node: ProseMirrorNode; pos: number }[] = []
++  doc.forEach((node, pos) => blocks.push({ node, pos }))
++  const roles = classifyMarkdownLines(blocks.map(({ node }) => node.textContent))
++  const decorations = blocks.flatMap(({ node, pos }, index): Decoration[] => {
++    const classes = lineClasses(roles, index)
++    if (classes === null) {
++      return []
++    }
++    const found: Decoration[] = [Decoration.node(pos, pos + node.nodeSize, { class: classes })]
++    const role = roles[index]
++    const markerLength = role.kind === 'heading' || role.kind === 'listItem' ? role.markerLength : 0
++    if (markerLength > 0) {
++      found.push(Decoration.inline(pos + 1, pos + 1 + markerLength, { class: 'nc-md-syntax' }))
++    }
++    return found
++  })
++  return DecorationSet.create(doc, decorations)
++}
++
++function continueMarkdownLine(view: EditorView): boolean {
++  const { state } = view
++  const { selection } = state
++  if (!selection.empty || selection.$from.depth !== 1) {
++    return false
++  }
++  const { $from } = selection
++  if ($from.parentOffset !== $from.parent.content.size) {
++    return false
++  }
++  const lines: string[] = []
++  state.doc.forEach((node) => lines.push(node.textContent))
++  const plan = markdownLineContinuation(lines, $from.index(0))
++  if (plan.kind === 'none') {
++    return false
++  }
++  if (plan.kind === 'clearMarker') {
++    // A pill sits in the line's content but has no text, so it must not be cleared with the marker.
++    if ($from.parent.content.size !== $from.parent.textContent.length) {
++      return false
++    }
++    view.dispatch(state.tr.delete($from.start(), $from.end()).scrollIntoView())
++    return true
++  }
++  const { schema } = state
++  const paragraphs = plan.lines.map((text) =>
++    schema.nodes.paragraph.create(null, text ? schema.text(text) : null)
++  )
++  const after = $from.after()
++  const tr = state.tr.insert(after, paragraphs)
++  let caret = after + 1
++  for (let index = 0; index < plan.caretLine; index++) {
++    caret += paragraphs[index].nodeSize
++  }
++  caret += plan.lines[plan.caretLine].length
++  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView())
++  return true
++}
++
++/** Markdown in the composer is shown while typing; the text sent stays the markdown source. */
++export const NativeChatPromptMarkdownSource = Extension.create({
++  name: 'nativeChatPromptMarkdownSource',
++  // Ahead of StarterKit's Shift+Enter hard break, which runs only where no line continues.
++  priority: 1000,
++  addKeyboardShortcuts() {
++    return {
++      'Shift-Enter': () => continueMarkdownLine(this.editor.view)
++    }
++  },
++  addProseMirrorPlugins() {
++    return [
++      new Plugin<DecorationSet>({
++        key,
++        state: {
++          init: (_, { doc }) => markdownSourceDecorations(doc),
++          apply: (tr, previous) => {
++            if (tr.getMeta(key) === true) {
++              return markdownSourceDecorations(tr.doc)
++            }
++            if (!tr.docChanged) {
++              return previous
++            }
++            // Redecorating mid-composition re-renders the IME's text node; rebuild once it ends.
++            if (tr.getMeta('composition') !== undefined) {
++              return previous.map(tr.mapping, tr.doc)
++            }
++            return markdownSourceDecorations(tr.doc)
++          }
++        },
++        props: {
++          decorations: (state) => key.getState(state),
++          handleDOMEvents: {
++            compositionend: (view) => {
++              setTimeout(() => {
++                if (!view.isDestroyed && !view.composing) {
++                  view.dispatch(view.state.tr.setMeta(key, true).setMeta('addToHistory', false))
++                }
++              })
++              return false
++            }
++          }
++        }
++      })
++    ]
++  }
++})
+-- 
+2.56.1.windows.1
+

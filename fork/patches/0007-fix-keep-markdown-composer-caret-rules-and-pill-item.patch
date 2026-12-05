@@ -1,0 +1,329 @@
+From 93054abcb792c1809e0c2c4300abe82a7cde6d97 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 04:40:39 +0200
+Subject: [PATCH] fix: keep markdown composer caret, rules and pill items right
+
+- Shift+Enter on a table header or body row puts the caret in the first cell, so typing no longer adds a column after the last pipe.
+- A spaced thematic break ("- - -", "* * *") is a rule, not a list item, so Shift+Enter and Tab leave it alone.
+- A list item holding only a reference pill is not empty, so Shift+Enter continues the list instead of falling back to a blank paragraph.
+
+Found by a local Codex review of 32cfb9fd.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ .../native-chat-markdown-source-lines.test.ts | 60 ++++++++++++++-----
+ .../native-chat-markdown-source-lines.ts      | 34 ++++++++---
+ .../native-chat-prompt-markdown-source.ts     | 11 ++--
+ 3 files changed, 77 insertions(+), 28 deletions(-)
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+index a1472a489a..cfb84550dc 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+@@ -6,7 +6,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['1. one', '2. two', '3. three'], 2)).toEqual({
+       kind: 'insertLines',
+       lines: ['4. '],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 3
+     })
+   })
+ 
+@@ -14,7 +15,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['  * nested'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['  * '],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 4
+     })
+   })
+ 
+@@ -22,11 +24,21 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['- '], 0)).toEqual({ kind: 'clearMarker' })
+   })
+ 
++  it('continues a list item that holds only a reference pill instead of clearing it', () => {
++    expect(markdownLineContinuation(['- '], 0, true)).toEqual({
++      kind: 'insertLines',
++      lines: ['- '],
++      caretLine: 0,
++      caretColumn: 2
++    })
++  })
++
+   it('adds a separator row and an empty body row under a new table header', () => {
+     expect(markdownLineContinuation(['| a | b |'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['| --- | --- |', '|   |   |'],
+-      caretLine: 1
++      caretLine: 1,
++      caretColumn: 2
+     })
+   })
+ 
+@@ -34,7 +46,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['| a | b |', '| -- | -- |'], 1)).toEqual({
+       kind: 'insertLines',
+       lines: ['|   |   |'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 2
+     })
+   })
+ 
+@@ -42,7 +55,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['| a | b |', '| --- | --- |'], 1)).toEqual({
+       kind: 'insertLines',
+       lines: ['|   |   |'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 2
+     })
+   })
+ 
+@@ -50,7 +64,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['```cpp'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['', '```'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 0
+     })
+   })
+ 
+@@ -63,7 +78,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['| a \\| b | c |'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['| --- | --- |', '|   |   |'],
+-      caretLine: 1
++      caretLine: 1,
++      caretColumn: 2
+     })
+   })
+ 
+@@ -71,7 +87,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['| a\\\\| b | c |'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['| --- | --- | --- |', '|   |   |   |'],
+-      caretLine: 1
++      caretLine: 1,
++      caretColumn: 2
+     })
+   })
+ 
+@@ -83,7 +100,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['```', '    ```', '- literal'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['', '```'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 0
+     })
+   })
+ 
+@@ -91,7 +109,8 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['```', '```not-a-close', '- literal'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['', '```'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 0
+     })
+   })
+ 
+@@ -99,13 +118,19 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['````markdown'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['', '````'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 0
+     })
+   })
+ 
+   it('clears a whitespace-only list item as empty', () => {
+     expect(markdownLineContinuation(['-   '], 0)).toEqual({ kind: 'clearMarker' })
+   })
++
++  it('treats a spaced thematic break as a rule, not an empty list item', () => {
++    expect(markdownLineContinuation(['- - -'], 0)).toEqual({ kind: 'none' })
++    expect(markdownLineContinuation(['* * *'], 0)).toEqual({ kind: 'none' })
++  })
+ })
+ 
+ describe('listItemIndent', () => {
+@@ -133,6 +158,10 @@ describe('listItemIndent', () => {
+     expect(listItemIndent(['hello'], 0, 'in')).toBeNull()
+     expect(listItemIndent(['```', '- literal', '```'], 1, 'in')).toBeNull()
+   })
++
++  it('does not indent a spaced thematic break', () => {
++    expect(listItemIndent(['- - -'], 0, 'in')).toBeNull()
++  })
+ })
+ 
+ describe('markdown source line classification', () => {
+@@ -140,7 +169,8 @@ describe('markdown source line classification', () => {
+     expect(markdownLineContinuation(['~~~ts'], 0)).toEqual({
+       kind: 'insertLines',
+       lines: ['', '~~~'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 0
+     })
+   })
+ 
+@@ -152,7 +182,8 @@ describe('markdown source line classification', () => {
+     expect(markdownLineContinuation(['a | b', '-- | --', 'x | y'], 2)).toEqual({
+       kind: 'insertLines',
+       lines: ['|   |   |'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 2
+     })
+   })
+ 
+@@ -164,7 +195,8 @@ describe('markdown source line classification', () => {
+     expect(markdownLineContinuation(['a | b', '-- | --', 'only first cell', 'x | y'], 3)).toEqual({
+       kind: 'insertLines',
+       lines: ['|   |   |'],
+-      caretLine: 0
++      caretLine: 0,
++      caretColumn: 2
+     })
+   })
+ 
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+index 72af92001a..5008543458 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+@@ -10,7 +10,7 @@ export type MarkdownSourceLine =
+ export type MarkdownLineContinuation =
+   | { kind: 'none' }
+   | { kind: 'clearMarker' }
+-  | { kind: 'insertLines'; lines: readonly string[]; caretLine: number }
++  | { kind: 'insertLines'; lines: readonly string[]; caretLine: number; caretColumn: number }
+ 
+ type OpenFence = { char: string; length: number }
+ 
+@@ -28,6 +28,8 @@ const TABLE_SEPARATOR_BARE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/
+ // Blocks that end a table, so a line starting one is not a row (GFM).
+ const BLOCK_QUOTE = /^ {0,3}>/
+ const THEMATIC_BREAK = /^ {0,3}([-*_])( *\1){2,} *$/
++// Column after "| " in a new body row, where the caret goes so typing fills the first cell.
++const BODY_CARET_COLUMN = 2
+ 
+ /** Pipes that are cell delimiters: a pipe preceded by an even run of backslashes. */
+ function unescapedPipes(text: string): number {
+@@ -95,6 +97,10 @@ function textLineRole(
+   if (heading) {
+     return { kind: 'heading', level: heading[1].length, markerLength: heading[0].length }
+   }
++  // CommonMark: a thematic break wins over a list item, so "- - -" is a rule, not a list.
++  if (THEMATIC_BREAK.test(line)) {
++    return { kind: 'text' }
++  }
+   const item = LIST_ITEM.exec(line)
+   if (item) {
+     return {
+@@ -141,21 +147,27 @@ function bodyRow(cells: number): string {
+   return `|${'   |'.repeat(cells)}`
+ }
+ 
+-/** What Shift+Enter at the end of line `index` adds; the caller has checked the caret is there. */
++/**
++ * What Shift+Enter at the end of line `index` adds; the caller has checked the caret is there.
++ * `lineHasInlineContent` is true when the line holds nodes that are not text (a reference pill),
++ * which makes a list item with no text still non-empty.
++ */
+ export function markdownLineContinuation(
+   lines: readonly string[],
+-  index: number
++  index: number,
++  lineHasInlineContent = false
+ ): MarkdownLineContinuation {
+   const roles = classifyMarkdownLines(lines)
+   const role = roles[index]
+   if (role.kind === 'listItem') {
+-    if (role.empty) {
++    if (role.empty && !lineHasInlineContent) {
+       return { kind: 'clearMarker' }
+     }
+     const marker = /^\d+\.$/.test(role.marker)
+       ? `${Number.parseInt(role.marker, 10) + 1}.`
+       : role.marker
+-    return { kind: 'insertLines', lines: [`${role.indent}${marker} `], caretLine: 0 }
++    const next = `${role.indent}${marker} `
++    return { kind: 'insertLines', lines: [next], caretLine: 0, caretColumn: next.length }
+   }
+   if (role.kind === 'tableRow') {
+     const above = roles[index - 1]
+@@ -167,17 +179,23 @@ export function markdownLineContinuation(
+       return {
+         kind: 'insertLines',
+         lines: [separatorRow(role.cells), bodyRow(role.cells)],
+-        caretLine: 1
++        caretLine: 1,
++        caretColumn: BODY_CARET_COLUMN
+       }
+     }
+-    return { kind: 'insertLines', lines: [bodyRow(role.cells)], caretLine: 0 }
++    return {
++      kind: 'insertLines',
++      lines: [bodyRow(role.cells)],
++      caretLine: 0,
++      caretColumn: BODY_CARET_COLUMN
++    }
+   }
+   if (
+     role.kind === 'fence' &&
+     role.opens &&
+     !roles.slice(index + 1).some((r) => r.kind === 'fence')
+   ) {
+-    return { kind: 'insertLines', lines: ['', role.fence], caretLine: 0 }
++    return { kind: 'insertLines', lines: ['', role.fence], caretLine: 0, caretColumn: 0 }
+   }
+   return { kind: 'none' }
+ }
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+index 81c842d228..014a52d648 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+@@ -71,15 +71,13 @@ function continueMarkdownLine(view: EditorView): boolean {
+   }
+   const lines: string[] = []
+   state.doc.forEach((node) => lines.push(node.textContent))
+-  const plan = markdownLineContinuation(lines, $from.index(0))
++  // A reference pill is content with no text, so a list item holding one is not empty.
++  const lineHasInlineContent = $from.parent.content.size !== $from.parent.textContent.length
++  const plan = markdownLineContinuation(lines, $from.index(0), lineHasInlineContent)
+   if (plan.kind === 'none') {
+     return false
+   }
+   if (plan.kind === 'clearMarker') {
+-    // A pill sits in the line's content but has no text, so it must not be cleared with the marker.
+-    if ($from.parent.content.size !== $from.parent.textContent.length) {
+-      return false
+-    }
+     view.dispatch(state.tr.delete($from.start(), $from.end()).scrollIntoView())
+     return true
+   }
+@@ -89,11 +87,12 @@ function continueMarkdownLine(view: EditorView): boolean {
+   )
+   const after = $from.after()
+   const tr = state.tr.insert(after, paragraphs)
++  // Paragraph content starts one position inside each paragraph's opening token.
+   let caret = after + 1
+   for (let index = 0; index < plan.caretLine; index++) {
+     caret += paragraphs[index].nodeSize
+   }
+-  caret += plan.lines[plan.caretLine].length
++  caret += plan.caretColumn
+   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView())
+   return true
+ }
+-- 
+2.56.1.windows.1
+

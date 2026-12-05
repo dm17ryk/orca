@@ -1,0 +1,132 @@
+From 0ed73400321b7ec130c9dc9e6c66beaf0cfcae91 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 03:24:39 +0200
+Subject: [PATCH] fix: tighten markdown fence, table and separator matching
+
+- Fence openers reject backticks in the info string; closers allow at most
+  three leading spaces.
+- Count a cell delimiter only after an even run of backslashes.
+- Accept one-hyphen table separators (GFM).
+- A header continuation inserts an empty body row, so Shift+Enter keeps
+  the table going.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ .../native-chat-markdown-source-lines.test.ts | 34 +++++++++++++++++--
+ .../native-chat-markdown-source-lines.ts      | 26 ++++++++++----
+ 2 files changed, 51 insertions(+), 9 deletions(-)
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+index ee2019d871..7b99d4e107 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+@@ -22,14 +22,22 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['- '], 0)).toEqual({ kind: 'clearMarker' })
+   })
+ 
+-  it('adds a separator row under a new table header', () => {
++  it('adds a separator row and an empty body row under a new table header', () => {
+     expect(markdownLineContinuation(['| a | b |'], 0)).toEqual({
+       kind: 'insertLines',
+-      lines: ['| --- | --- |', ''],
++      lines: ['| --- | --- |', '|   |   |'],
+       caretLine: 1
+     })
+   })
+ 
++  it('continues a table after a shorter separator with one hyphen per cell', () => {
++    expect(markdownLineContinuation(['| a | b |', '| -- | -- |'], 1)).toEqual({
++      kind: 'insertLines',
++      lines: ['|   |   |'],
++      caretLine: 0
++    })
++  })
++
+   it('adds an empty body row under a table separator', () => {
+     expect(markdownLineContinuation(['| a | b |', '| --- | --- |'], 1)).toEqual({
+       kind: 'insertLines',
+@@ -54,11 +62,31 @@ describe('markdownLineContinuation', () => {
+   it('does not count an escaped pipe as a cell delimiter', () => {
+     expect(markdownLineContinuation(['| a \\| b | c |'], 0)).toEqual({
+       kind: 'insertLines',
+-      lines: ['| --- | --- |', ''],
++      lines: ['| --- | --- |', '|   |   |'],
+       caretLine: 1
+     })
+   })
+ 
++  it('counts a pipe after an escaped backslash as a delimiter', () => {
++    expect(markdownLineContinuation(['| a\\\\| b | c |'], 0)).toEqual({
++      kind: 'insertLines',
++      lines: ['| --- | --- | --- |', '|   |   |   |'],
++      caretLine: 1
++    })
++  })
++
++  it('does not open a fence on an inline code span', () => {
++    expect(markdownLineContinuation(['```literal```'], 0)).toEqual({ kind: 'none' })
++  })
++
++  it('does not close a fence with a closer indented four spaces', () => {
++    expect(markdownLineContinuation(['```', '    ```', '- literal'], 0)).toEqual({
++      kind: 'insertLines',
++      lines: ['', '```'],
++      caretLine: 0
++    })
++  })
++
+   it('does not treat fence-like text inside code as a closing fence', () => {
+     expect(markdownLineContinuation(['```', '```not-a-close', '- literal'], 0)).toEqual({
+       kind: 'insertLines',
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+index f5201f3499..e54929bc4a 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+@@ -12,16 +12,26 @@ export type MarkdownLineContinuation =
+   | { kind: 'clearMarker' }
+   | { kind: 'insertLines'; lines: readonly string[]; caretLine: number }
+ 
+-const FENCE_OPEN = /^\s*(`{3,})/
+-const FENCE_CLOSE = /^\s*(`{3,})\s*$/
++// CommonMark: an opener is at most three spaces deep and its info string has no backticks;
++// a closer is at most three spaces deep with nothing but whitespace after the backticks.
++const FENCE_OPEN = /^ {0,3}(`{3,})[^`]*$/
++const FENCE_CLOSE = /^ {0,3}(`{3,})\s*$/
+ const HEADING = /^(#{1,6}) /
+ const LIST_ITEM = /^(\s*)([-*+]|\d+\.) /
+ const TABLE_ROW = /^\s*\|.*\|\s*$/
+-const TABLE_SEPARATOR = /^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/
+-const UNESCAPED_PIPE = /(?<!\\)\|/
++const TABLE_SEPARATOR = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
+ 
+ function tableCellCount(line: string): number {
+-  return line.trim().slice(1, -1).split(UNESCAPED_PIPE).length
++  const inner = line.trim().slice(1, -1)
++  let cells = 1
++  let backslashes = 0
++  for (const char of inner) {
++    if (char === '|' && backslashes % 2 === 0) {
++      cells += 1
++    }
++    backslashes = char === '\\' ? backslashes + 1 : 0
++  }
++  return cells
+ }
+ 
+ export function classifyMarkdownLines(lines: readonly string[]): MarkdownSourceLine[] {
+@@ -98,7 +108,11 @@ export function markdownLineContinuation(
+       if (below?.kind === 'tableRow' && below.separator) {
+         return { kind: 'none' }
+       }
+-      return { kind: 'insertLines', lines: [separatorRow(role.cells), ''], caretLine: 1 }
++      return {
++        kind: 'insertLines',
++        lines: [separatorRow(role.cells), bodyRow(role.cells)],
++        caretLine: 1
++      }
+     }
+     return { kind: 'insertLines', lines: [bodyRow(role.cells)], caretLine: 0 }
+   }
+-- 
+2.56.1.windows.1
+

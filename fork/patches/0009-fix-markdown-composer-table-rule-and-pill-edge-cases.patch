@@ -1,0 +1,205 @@
+From 2c7524e0644b7671f23ad307048d3b010689c750 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 05:24:38 +0200
+Subject: [PATCH] fix: markdown composer table, rule and pill edge cases
+
+- A new table row under a ragged body row takes the header's column count.
+- A blockquote or a thematic break never starts a table, and a header starts
+  one only when the delimiter row below has the same number of cells (GFM).
+- Thematic breaks accept tabs between their markers.
+- Line classification reads a reference pill as a placeholder, so a dash
+  followed by a pill and text is not a list item.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ .../native-chat-markdown-source-lines.test.ts | 33 +++++++++++++++
+ .../native-chat-markdown-source-lines.ts      | 40 ++++++++++++++++---
+ .../native-chat-prompt-markdown-source.ts     | 14 +++++--
+ 3 files changed, 79 insertions(+), 8 deletions(-)
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+index cfb84550dc..05d50f90d7 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+@@ -208,4 +208,37 @@ describe('markdown source line classification', () => {
+   it('ends a table at a blank line', () => {
+     expect(markdownLineContinuation(['a | b', '-- | --', '', 'x'], 3)).toEqual({ kind: 'none' })
+   })
++
++  it('gives a new row under a ragged body row the header column count', () => {
++    expect(markdownLineContinuation(['a | b', '-- | --', 'only first cell'], 2)).toEqual({
++      kind: 'insertLines',
++      lines: ['|   |   |'],
++      caretLine: 0,
++      caretColumn: 2
++    })
++  })
++
++  it('does not start a table from a blockquote that has a pipe', () => {
++    expect(markdownLineContinuation(['a | b', '-- | --', '> quote | x', '-- | --'], 2)).toEqual({
++      kind: 'none'
++    })
++  })
++
++  it('does not start a table when the header and delimiter cell counts differ', () => {
++    expect(markdownLineContinuation(['a | b', '--- | --- | ---'], 0)).toEqual({ kind: 'none' })
++    expect(markdownLineContinuation(['a | b', '--- | --- | ---'], 1)).toEqual({ kind: 'none' })
++  })
++})
++
++describe('thematic breaks with tabs', () => {
++  it('reads a rule with tabs between markers as a rule, not a list item', () => {
++    expect(markdownLineContinuation(['- \t- \t-'], 0)).toEqual({ kind: 'none' })
++  })
++})
++
++describe('placeholder for inline leaves', () => {
++  it('does not read a dash followed by a leaf as a list item', () => {
++    // A reference pill is read as U+FFFC; "-" + pill + " item" must not look like "- item".
++    expect(markdownLineContinuation(['-￼ item'], 0)).toEqual({ kind: 'none' })
++  })
+ })
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+index 5008543458..8e5a971aa1 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+@@ -27,7 +27,7 @@ const TABLE_SEPARATOR_OUTER = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
+ const TABLE_SEPARATOR_BARE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/
+ // Blocks that end a table, so a line starting one is not a row (GFM).
+ const BLOCK_QUOTE = /^ {0,3}>/
+-const THEMATIC_BREAK = /^ {0,3}([-*_])( *\1){2,} *$/
++const THEMATIC_BREAK = /^ {0,3}([-*_])([ \t]*\1){2,}[ \t]*$/
+ // Column after "| " in a new body row, where the caret goes so typing fills the first cell.
+ const BODY_CARET_COLUMN = 2
+ 
+@@ -65,6 +65,13 @@ function isSeparatorText(line: string): boolean {
+   return TABLE_SEPARATOR_OUTER.test(line) || (line.includes('|') && TABLE_SEPARATOR_BARE.test(line))
+ }
+ 
++// GFM: a header starts a table only when the delimiter row below has the same number of cells.
++function isDelimiterFor(header: string, next: string | undefined): boolean {
++  return (
++    next !== undefined && isSeparatorText(next) && tableCellCount(next) === tableCellCount(header)
++  )
++}
++
+ function tableRowRole(
+   line: string,
+   previous: MarkdownSourceLine | undefined,
+@@ -72,12 +79,15 @@ function tableRowRole(
+ ): MarkdownSourceLine | null {
+   const outer = TABLE_ROW_OUTER.test(line)
+   const continues = previous?.kind === 'tableRow'
+-  const hasPipe = unescapedPipes(line) > 0
+   // GFM: a table runs until a blank line or another block, so any nonblank line under a row is a row.
+   // Without outer pipes, a line starts a table only as a header above a delimiter.
+   const joinsTable =
+     continues && line.trim() !== '' && !BLOCK_QUOTE.test(line) && !THEMATIC_BREAK.test(line)
+-  const startsTable = hasPipe && isSeparatorText(next ?? '')
++  const startsTable =
++    unescapedPipes(line) > 0 &&
++    !BLOCK_QUOTE.test(line) &&
++    !THEMATIC_BREAK.test(line) &&
++    isDelimiterFor(line, next)
+   if (!outer && !joinsTable && !startsTable) {
+     return null
+   }
+@@ -139,6 +149,25 @@ export function classifyMarkdownLines(lines: readonly string[]): MarkdownSourceL
+   return roles
+ }
+ 
++/**
++ * Column count of the table holding row `index`. Body rows may be ragged, so a new row takes the
++ * header's count: the header is the row above the delimiter row.
++ */
++function tableColumnCount(
++  roles: readonly MarkdownSourceLine[],
++  index: number,
++  ownCells: number
++): number {
++  for (let i = index; i > 0 && roles[i].kind === 'tableRow'; i--) {
++    const current = roles[i]
++    const above = roles[i - 1]
++    if (current.kind === 'tableRow' && current.separator && above.kind === 'tableRow') {
++      return above.cells
++    }
++  }
++  return ownCells
++}
++
+ function separatorRow(cells: number): string {
+   return `|${' --- |'.repeat(cells)}`
+ }
+@@ -172,20 +201,21 @@ export function markdownLineContinuation(
+   if (role.kind === 'tableRow') {
+     const above = roles[index - 1]
+     const below = roles[index + 1]
++    const columns = tableColumnCount(roles, index, role.cells)
+     if (!role.separator && above?.kind !== 'tableRow') {
+       if (below?.kind === 'tableRow' && below.separator) {
+         return { kind: 'none' }
+       }
+       return {
+         kind: 'insertLines',
+-        lines: [separatorRow(role.cells), bodyRow(role.cells)],
++        lines: [separatorRow(columns), bodyRow(columns)],
+         caretLine: 1,
+         caretColumn: BODY_CARET_COLUMN
+       }
+     }
+     return {
+       kind: 'insertLines',
+-      lines: [bodyRow(role.cells)],
++      lines: [bodyRow(columns)],
+       caretLine: 0,
+       caretColumn: BODY_CARET_COLUMN
+     }
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+index 014a52d648..c5376eff59 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+@@ -13,6 +13,14 @@ import './native-chat-prompt-markdown-source.css'
+ 
+ const key = new PluginKey<DecorationSet>('nativeChatPromptMarkdownSource')
+ 
++// A reference pill is a leaf with no text. Reading it as a non-space placeholder keeps the line
++// classified from what the user sees: "-" + pill + " item" is not a list item.
++const INLINE_LEAF_PLACEHOLDER = '￼'
++
++function markdownSourceText(node: ProseMirrorNode): string {
++  return node.textBetween(0, node.content.size, undefined, INLINE_LEAF_PLACEHOLDER)
++}
++
+ function lineClasses(roles: readonly MarkdownSourceLine[], index: number): string | null {
+   const role = roles[index]
+   switch (role.kind) {
+@@ -42,7 +50,7 @@ function lineClasses(roles: readonly MarkdownSourceLine[], index: number): strin
+ function markdownSourceDecorations(doc: ProseMirrorNode): DecorationSet {
+   const blocks: { node: ProseMirrorNode; pos: number }[] = []
+   doc.forEach((node, pos) => blocks.push({ node, pos }))
+-  const roles = classifyMarkdownLines(blocks.map(({ node }) => node.textContent))
++  const roles = classifyMarkdownLines(blocks.map(({ node }) => markdownSourceText(node)))
+   const decorations = blocks.flatMap(({ node, pos }, index): Decoration[] => {
+     const classes = lineClasses(roles, index)
+     if (classes === null) {
+@@ -70,7 +78,7 @@ function continueMarkdownLine(view: EditorView): boolean {
+     return false
+   }
+   const lines: string[] = []
+-  state.doc.forEach((node) => lines.push(node.textContent))
++  state.doc.forEach((node) => lines.push(markdownSourceText(node)))
+   // A reference pill is content with no text, so a list item holding one is not empty.
+   const lineHasInlineContent = $from.parent.content.size !== $from.parent.textContent.length
+   const plan = markdownLineContinuation(lines, $from.index(0), lineHasInlineContent)
+@@ -106,7 +114,7 @@ function indentListItem(view: EditorView, direction: 'in' | 'out'): boolean {
+   }
+   const { $from } = selection
+   const lines: string[] = []
+-  state.doc.forEach((node) => lines.push(node.textContent))
++  state.doc.forEach((node) => lines.push(markdownSourceText(node)))
+   const plan = listItemIndent(lines, $from.index(0), direction)
+   if (plan === null) {
+     return false
+-- 
+2.56.1.windows.1
+

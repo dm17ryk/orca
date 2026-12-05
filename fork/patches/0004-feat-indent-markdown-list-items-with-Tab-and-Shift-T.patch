@@ -1,0 +1,367 @@
+From ec26e55be91d05f1420592e9d03833ebfdbfb23e Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Sat, 5 Dec 2026 03:35:14 +0200
+Subject: [PATCH] feat: indent markdown list items with Tab and Shift+Tab in
+ the composer
+
+Tab moves a list item in by four spaces and Shift+Tab moves it out.
+Elsewhere Tab keeps its focus behaviour, and a picker or prompt
+suggestion that already took the key keeps it.
+
+Also addresses review on the line classifier:
+- Recognise tilde fences; a closer must match the opener's character.
+- Recognise table rows without outer pipes when they sit in a table.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ .../native-chat-markdown-source-lines.test.ts |  48 ++++-
+ .../native-chat-markdown-source-lines.ts      | 170 +++++++++++++-----
+ .../native-chat-prompt-markdown-source.ts     |  46 +++++
+ 3 files changed, 214 insertions(+), 50 deletions(-)
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+index 7b99d4e107..ce04d2e50d 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest'
+-import { markdownLineContinuation } from './native-chat-markdown-source-lines'
++import { listItemIndent, markdownLineContinuation } from './native-chat-markdown-source-lines'
+ 
+ describe('markdownLineContinuation', () => {
+   it('continues a numbered list with the next number', () => {
+@@ -107,3 +107,49 @@ describe('markdownLineContinuation', () => {
+     expect(markdownLineContinuation(['-   '], 0)).toEqual({ kind: 'clearMarker' })
+   })
+ })
++
++describe('listItemIndent', () => {
++  it('indents a list item by four spaces', () => {
++    expect(listItemIndent(['- one'], 0, 'in')).toEqual({ text: '    - one', delta: 4 })
++  })
++
++  it('outdents by up to four leading spaces', () => {
++    expect(listItemIndent(['      - deep'], 0, 'out')).toEqual({ text: '  - deep', delta: -4 })
++    expect(listItemIndent(['  - two'], 0, 'out')).toEqual({ text: '- two', delta: -2 })
++  })
++
++  it('reports no change for an unindented item moved out', () => {
++    expect(listItemIndent(['- one'], 0, 'out')).toEqual({ text: '- one', delta: 0 })
++  })
++
++  it('leaves lines that are not list items alone', () => {
++    expect(listItemIndent(['hello'], 0, 'in')).toBeNull()
++    expect(listItemIndent(['```', '- literal', '```'], 1, 'in')).toBeNull()
++  })
++})
++
++describe('markdown source line classification', () => {
++  it('closes a tilde fence with a tilde fence', () => {
++    expect(markdownLineContinuation(['~~~ts'], 0)).toEqual({
++      kind: 'insertLines',
++      lines: ['', '~~~'],
++      caretLine: 0
++    })
++  })
++
++  it('keeps list-looking text inside a tilde fence as code', () => {
++    expect(markdownLineContinuation(['~~~', '- literal', '~~~'], 1)).toEqual({ kind: 'none' })
++  })
++
++  it('continues a table whose rows have no outer pipes', () => {
++    expect(markdownLineContinuation(['a | b', '-- | --', 'x | y'], 2)).toEqual({
++      kind: 'insertLines',
++      lines: ['|   |   |'],
++      caretLine: 0
++    })
++  })
++
++  it('leaves a bare header that already has a delimiter below it alone', () => {
++    expect(markdownLineContinuation(['a | b', '-- | --'], 0)).toEqual({ kind: 'none' })
++  })
++})
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+index e54929bc4a..343752e48d 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-source-lines.ts
+@@ -3,7 +3,7 @@ export type MarkdownSourceLine =
+   | { kind: 'text' }
+   | { kind: 'heading'; level: number; markerLength: number }
+   | { kind: 'listItem'; indent: string; marker: string; markerLength: number; empty: boolean }
+-  | { kind: 'fence'; opens: boolean; ticks: number }
++  | { kind: 'fence'; opens: boolean; fence: string }
+   | { kind: 'code' }
+   | { kind: 'tableRow'; cells: number; separator: boolean }
+ 
+@@ -12,69 +12,118 @@ export type MarkdownLineContinuation =
+   | { kind: 'clearMarker' }
+   | { kind: 'insertLines'; lines: readonly string[]; caretLine: number }
+ 
+-// CommonMark: an opener is at most three spaces deep and its info string has no backticks;
+-// a closer is at most three spaces deep with nothing but whitespace after the backticks.
+-const FENCE_OPEN = /^ {0,3}(`{3,})[^`]*$/
+-const FENCE_CLOSE = /^ {0,3}(`{3,})\s*$/
++type OpenFence = { char: string; length: number }
++
++// CommonMark: a fence opener is at most three spaces deep; a backtick opener's info string has
++// no backticks. A closer is at most three spaces deep, uses the opener's character with at least
++// its length, and has nothing but whitespace after it.
++const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
++const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/
+ const HEADING = /^(#{1,6}) /
+ const LIST_ITEM = /^(\s*)([-*+]|\d+\.) /
+-const TABLE_ROW = /^\s*\|.*\|\s*$/
+-const TABLE_SEPARATOR = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
++const TABLE_ROW_OUTER = /^\s*\|.*\|\s*$/
++// GFM: a delimiter row has one or more hyphens per cell; outer pipes are optional.
++const TABLE_SEPARATOR_OUTER = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
++const TABLE_SEPARATOR_BARE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/
+ 
+-function tableCellCount(line: string): number {
+-  const inner = line.trim().slice(1, -1)
+-  let cells = 1
++/** Pipes that are cell delimiters: a pipe preceded by an even run of backslashes. */
++function unescapedPipes(text: string): number {
++  let count = 0
+   let backslashes = 0
+-  for (const char of inner) {
++  for (const char of text) {
+     if (char === '|' && backslashes % 2 === 0) {
+-      cells += 1
++      count += 1
+     }
+     backslashes = char === '\\' ? backslashes + 1 : 0
+   }
+-  return cells
++  return count
++}
++
++/** Removes the row's outer delimiters, and only those: a trailing pipe that is escaped stays. */
++function stripOuterPipes(line: string): string {
++  let inner = line.trim()
++  if (inner.startsWith('|')) {
++    inner = inner.slice(1)
++  }
++  const trailing = /(\\*)\|$/.exec(inner)
++  if (trailing && trailing[1].length % 2 === 0) {
++    inner = inner.slice(0, -1)
++  }
++  return inner
++}
++
++function tableCellCount(line: string): number {
++  return unescapedPipes(stripOuterPipes(line)) + 1
++}
++
++function isSeparatorText(line: string): boolean {
++  return TABLE_SEPARATOR_OUTER.test(line) || (line.includes('|') && TABLE_SEPARATOR_BARE.test(line))
++}
++
++function tableRowRole(
++  line: string,
++  previous: MarkdownSourceLine | undefined,
++  next: string | undefined
++): MarkdownSourceLine | null {
++  const outer = TABLE_ROW_OUTER.test(line)
++  const continues = previous?.kind === 'tableRow'
++  const hasPipe = unescapedPipes(line) > 0
++  // Without outer pipes, a row joins a table only as a header above a delimiter or as a body row below one.
++  if (!outer && !(hasPipe && (continues || isSeparatorText(next ?? '')))) {
++    return null
++  }
++  return {
++    kind: 'tableRow',
++    cells: tableCellCount(line),
++    separator: isSeparatorText(line) && (outer || continues)
++  }
++}
++
++function textLineRole(
++  line: string,
++  previous: MarkdownSourceLine | undefined,
++  next: string | undefined
++): MarkdownSourceLine {
++  const heading = HEADING.exec(line)
++  if (heading) {
++    return { kind: 'heading', level: heading[1].length, markerLength: heading[0].length }
++  }
++  const item = LIST_ITEM.exec(line)
++  if (item) {
++    return {
++      kind: 'listItem',
++      indent: item[1],
++      marker: item[2],
++      markerLength: item[0].length,
++      empty: line.slice(item[0].length).trim() === ''
++    }
++  }
++  return tableRowRole(line, previous, next) ?? { kind: 'text' }
+ }
+ 
+ export function classifyMarkdownLines(lines: readonly string[]): MarkdownSourceLine[] {
+-  let openTicks: number | null = null
+-  return lines.map((line): MarkdownSourceLine => {
+-    if (openTicks === null) {
+-      const open = FENCE_OPEN.exec(line)
+-      if (open) {
+-        openTicks = open[1].length
+-        return { kind: 'fence', opens: true, ticks: openTicks }
+-      }
+-    } else {
++  const roles: MarkdownSourceLine[] = []
++  let openFence: OpenFence | null = null
++  lines.forEach((line, index) => {
++    if (openFence !== null) {
+       const close = FENCE_CLOSE.exec(line)
+-      if (close && close[1].length >= openTicks) {
+-        const ticks = close[1].length
+-        openTicks = null
+-        return { kind: 'fence', opens: false, ticks }
+-      }
+-      return { kind: 'code' }
+-    }
+-    const heading = HEADING.exec(line)
+-    if (heading) {
+-      return { kind: 'heading', level: heading[1].length, markerLength: heading[0].length }
+-    }
+-    const item = LIST_ITEM.exec(line)
+-    if (item) {
+-      return {
+-        kind: 'listItem',
+-        indent: item[1],
+-        marker: item[2],
+-        markerLength: item[0].length,
+-        empty: line.slice(item[0].length).trim() === ''
++      if (close && close[1][0] === openFence.char && close[1].length >= openFence.length) {
++        openFence = null
++        roles.push({ kind: 'fence', opens: false, fence: close[1] })
++      } else {
++        roles.push({ kind: 'code' })
+       }
++      return
+     }
+-    if (TABLE_ROW.test(line)) {
+-      return {
+-        kind: 'tableRow',
+-        cells: tableCellCount(line),
+-        separator: TABLE_SEPARATOR.test(line)
+-      }
++    const open = FENCE_OPEN.exec(line)
++    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
++      openFence = { char: open[1][0], length: open[1].length }
++      roles.push({ kind: 'fence', opens: true, fence: open[1] })
++      return
+     }
+-    return { kind: 'text' }
++    roles.push(textLineRole(line, roles[index - 1], lines[index + 1]))
+   })
++  return roles
+ }
+ 
+ function separatorRow(cells: number): string {
+@@ -121,7 +170,30 @@ export function markdownLineContinuation(
+     role.opens &&
+     !roles.slice(index + 1).some((r) => r.kind === 'fence')
+   ) {
+-    return { kind: 'insertLines', lines: ['', '`'.repeat(role.ticks)], caretLine: 0 }
++    return { kind: 'insertLines', lines: ['', role.fence], caretLine: 0 }
+   }
+   return { kind: 'none' }
+ }
++
++export const LIST_INDENT_WIDTH = 4
++
++/**
++ * Tab and Shift+Tab move a list item one level in or out. Returns the line's new text and how
++ * many characters that adds (or removes, when negative); null when the line is not a list item.
++ */
++export function listItemIndent(
++  lines: readonly string[],
++  index: number,
++  direction: 'in' | 'out'
++): { text: string; delta: number } | null {
++  if (classifyMarkdownLines(lines)[index]?.kind !== 'listItem') {
++    return null
++  }
++  const line = lines[index]
++  if (direction === 'in') {
++    return { text: ' '.repeat(LIST_INDENT_WIDTH) + line, delta: LIST_INDENT_WIDTH }
++  }
++  const leading = line.match(/^ */)?.[0].length ?? 0
++  const removed = Math.min(LIST_INDENT_WIDTH, leading)
++  return { text: line.slice(removed), delta: removed === 0 ? 0 : -removed }
++}
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+index f6b611fbd1..71f58bece6 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-markdown-source.ts
+@@ -5,6 +5,7 @@ import type { EditorView } from '@tiptap/pm/view'
+ import { Decoration, DecorationSet } from '@tiptap/pm/view'
+ import {
+   classifyMarkdownLines,
++  listItemIndent,
+   markdownLineContinuation,
+   type MarkdownSourceLine
+ } from './native-chat-markdown-source-lines'
+@@ -97,6 +98,41 @@ function continueMarkdownLine(view: EditorView): boolean {
+   return true
+ }
+ 
++/** Tab or Shift+Tab on a list item moves it one level; elsewhere they keep their focus behaviour. */
++function indentListItem(view: EditorView, direction: 'in' | 'out'): boolean {
++  const { state } = view
++  const { selection } = state
++  if (!selection.empty || selection.$from.depth !== 1) {
++    return false
++  }
++  const { $from } = selection
++  const lines: string[] = []
++  state.doc.forEach((node) => lines.push(node.textContent))
++  const plan = listItemIndent(lines, $from.index(0), direction)
++  if (plan === null) {
++    return false
++  }
++  if (plan.delta === 0) {
++    return true
++  }
++  const start = $from.start()
++  let tr = state.tr
++  if (plan.delta > 0) {
++    tr = tr.insert(start, state.schema.text(' '.repeat(plan.delta)))
++  } else {
++    // Only spaces in the line's first text run can go; a pill in front of them leaves the line as it is.
++    const removed = -plan.delta
++    const first = $from.parent.firstChild
++    if (first?.text === undefined || !first.text.startsWith(' '.repeat(removed))) {
++      return true
++    }
++    tr = tr.delete(start, start + removed)
++  }
++  const caret = Math.max(start, $from.pos + plan.delta)
++  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView())
++  return true
++}
++
+ /** Markdown in the composer is shown while typing; the text sent stays the markdown source. */
+ export const NativeChatPromptMarkdownSource = Extension.create({
+   name: 'nativeChatPromptMarkdownSource',
+@@ -129,6 +165,16 @@ export const NativeChatPromptMarkdownSource = Extension.create({
+         },
+         props: {
+           decorations: (state) => key.getState(state),
++          // The composer's capture keydown runs first; a picker or suggestion that took Tab has set defaultPrevented.
++          handleKeyDown: (view, event) => {
++            if (event.key !== 'Tab' || event.defaultPrevented || event.isComposing) {
++              return false
++            }
++            if (event.ctrlKey || event.metaKey || event.altKey) {
++              return false
++            }
++            return indentListItem(view, event.shiftKey ? 'out' : 'in')
++          },
+           handleDOMEvents: {
+             compositionend: (view) => {
+               setTimeout(() => {
+-- 
+2.56.1.windows.1
+

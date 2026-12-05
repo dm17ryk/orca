@@ -1,12 +1,33 @@
 name: Fork release
 
-# Watches stablyai/orca for a new stable release, merges it into this fork's main, builds an
-# unsigned Windows installer and publishes it as a release the in-app updater reads.
+# Publishes an unsigned Windows build of each new stable stablyai/orca release, as v<version>-dm.1.
+#
+# For the upstream tag T (the latest stable release unless `upstream_tag` is given):
+#   1. Check out T on a branch and apply the fork patches in fork/patches/ (git am --3way).
+#   2. Stamp package.json to T's version. The packaged mobile-web manifest records it, and the
+#      official orcad template pins that checksum, so the version must match.
+#   3. Take the orcad template, the Windows agent-browser driver and the two Windows ripgrep
+#      binaries from the official T installer. The template pins their checksums.
+#   4. Build, package and publish the installer. The updater reads the release marked latest.
+#
+# A tag that already has its v<version>-dm.1 release here is skipped. `dry_run` builds and
+# uploads the installer as a workflow artifact without publishing anything.
+# See fork/README.md for how the patches are kept.
 
 on:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Upstream tag to build (default - the latest stable release)
+        required: false
+        type: string
+      dry_run:
+        description: Build and upload the installer as an artifact, without publishing
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -18,10 +39,13 @@ concurrency:
 jobs:
   release:
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 300
     env:
       GH_TOKEN: ${{ github.token }}
       UPSTREAM_REPO: stablyai/orca
+      UPSTREAM_TAG_INPUT: ${{ inputs.upstream_tag }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      SEVEN_ZIP: C:/Program Files/7-Zip/7z.exe
     steps:
       - name: Check out this fork's main
         uses: actions/checkout@v6
@@ -29,90 +53,169 @@ jobs:
           fetch-depth: 0
           ref: main
 
-      - name: Find the upstream stable release
-        id: upstream
+      - name: Pick the upstream release and decide whether to build
+        id: plan
         shell: bash
         run: |
           set -euo pipefail
-          tag="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)"
-          version="${tag#v}-dm.1"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Skip when this upstream release is already published here
-        id: built
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh release view "v${{ steps.upstream.outputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$UPSTREAM_TAG_INPUT" ]; then
+            tag="$UPSTREAM_TAG_INPUT"
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            tag="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)"
           fi
+          version="${tag#v}"
+          release="v${version}-dm.1"
+          build=true
+          if [ "$DRY_RUN" != "true" ] && gh release view "$release" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            build=false
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "release=$release"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+          echo "upstream $tag -> $release (build: $build, dry run: $DRY_RUN)"
 
-      - name: Merge the upstream release into main
-        if: steps.built.outputs.exists == 'false'
+      - name: Keep the fork patches while the source moves to the upstream tag
+        if: steps.plan.outputs.build == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ steps.upstream.outputs.tag }}"
+          cp -r fork/patches "$RUNNER_TEMP/patches"
+          ls "$RUNNER_TEMP/patches"
+
+      - name: Fetch the upstream tag and apply the fork patches
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
-          git fetch --no-tags upstream "refs/tags/$tag:refs/tags/$tag"
-          # A conflict fails the job here, before anything is built or published.
-          git merge --no-edit "$tag"
-          git push origin HEAD:main
+          git fetch --no-tags upstream "refs/tags/$TAG:refs/tags/$TAG"
+          git checkout -B "release/v${VERSION}-dm.1" "$TAG"
+          # A patch that no longer applies fails the job here, before anything is built.
+          git am --3way "$RUNNER_TEMP"/patches/*.patch
+
+      - name: Stamp the upstream version into package.json
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+
+      - name: Download and unpack the official installer for this tag
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          official="$RUNNER_TEMP/official"
+          mkdir -p "$official"
+          gh release download "$TAG" --repo "$UPSTREAM_REPO" --pattern orca-windows-setup.exe --dir "$official"
+          "$SEVEN_ZIP" x -y -o"$official/setup" "$official/orca-windows-setup.exe" > /dev/null
+          "$SEVEN_ZIP" x -y -o"$official/app" "$official/setup/"'$PLUGINSDIR'"/app-64.7z" > /dev/null
+          test -f "$official/app/resources/orcad-template/orcad-template.json"
+          test -f "$official/app/resources/agent-browser-win32-x64.exe"
+          test -f "$official/app/resources/ripgrep/win32-x64/rg.exe"
+          test -f "$official/app/resources/ripgrep/win32-arm64/rg.exe"
 
       - name: Use Node 24 and pnpm from packageManager
-        if: steps.built.outputs.exists == 'false'
+        if: steps.plan.outputs.build == 'true'
         uses: actions/setup-node@v6
         with:
           node-version-file: package.json
 
       - name: Enable corepack for the pinned pnpm
-        if: steps.built.outputs.exists == 'false'
+        if: steps.plan.outputs.build == 'true'
         shell: bash
         run: corepack enable
 
       - name: Install dependencies
-        if: steps.built.outputs.exists == 'false'
+        if: steps.plan.outputs.build == 'true'
         shell: bash
-        run: pnpm install --frozen-lockfile
-
-      - name: Stamp the fork version into the build
-        if: steps.built.outputs.exists == 'false'
-        shell: bash
-        env:
-          VERSION: ${{ steps.upstream.outputs.version }}
         run: |
           set -euo pipefail
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          pnpm install --frozen-lockfile
+          pnpm -C mobile install --frozen-lockfile
+
+      - name: Use the official Windows driver and ripgrep binaries
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          official="$RUNNER_TEMP/official/app/resources"
+          # The npm copies differ from the official ones, and the official template pins the official bytes.
+          cp -f "$official/agent-browser-win32-x64.exe" node_modules/@agent-browser/cli-win32-x64-msvc/bin/agent-browser.exe
+          cp -f "$official/ripgrep/win32-x64/rg.exe" node_modules/@vscode/ripgrep-universal/bin/win32-x64/rg.exe
+          cp -f "$official/ripgrep/win32-arm64/rg.exe" node_modules/@vscode/ripgrep-universal/bin/win32-arm64/rg.exe
+          sha256sum "$official/agent-browser-win32-x64.exe" node_modules/@agent-browser/cli-win32-x64-msvc/bin/agent-browser.exe
+
+      - name: Load the MSVC build environment
+        if: steps.plan.outputs.build == 'true'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
       - name: Build the app
-        if: steps.built.outputs.exists == 'false'
+        if: steps.plan.outputs.build == 'true'
         shell: bash
         run: pnpm build:release
 
-      - name: Package the unsigned Windows installer
-        if: steps.built.outputs.exists == 'false'
+      - name: Put the official orcad template into the build
+        if: steps.plan.outputs.build == 'true'
         shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf out/orcad-template
+          cp -r "$RUNNER_TEMP/official/app/resources/orcad-template" out/orcad-template
+          test -f out/orcad-template/orcad-template.json
+
+      - name: Package the unsigned Windows installer
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -euo pipefail
           node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
           pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
+          test -f dist/win-unpacked/resources/orcad-template/orcad-template.json
+          grep -q "^version: ${VERSION}$" dist/latest.yml
+
+      - name: Keep the installer as a workflow artifact
+        if: steps.plan.outputs.build == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-windows-${{ steps.plan.outputs.version }}
+          path: |
+            dist/orca-windows-setup.exe
+            dist/orca-windows-setup.exe.blockmap
+            dist/latest.yml
+          retention-days: 14
 
       - name: Publish the release the updater reads
-        if: steps.built.outputs.exists == 'false'
+        if: steps.plan.outputs.build == 'true' && env.DRY_RUN != 'true'
         shell: bash
         env:
-          VERSION: ${{ steps.upstream.outputs.version }}
-          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          RELEASE: ${{ steps.plan.outputs.release }}
         run: |
           set -euo pipefail
-          gh release create "v$VERSION" \
+          # The release targets a branch, so the build commit is on GitHub for the release to point at.
+          git push --force origin "release/${RELEASE}"
+          gh release create "$RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Orca $VERSION (fork of $UPSTREAM_TAG)" \
-            --notes "Fork build of stablyai/orca $UPSTREAM_TAG with the fork patches on main. Unsigned Windows installer; the updater skips the publisher check." \
+            --target "release/${RELEASE}" \
+            --title "Orca ${VERSION}-dm.1 (fork of ${TAG})" \
+            --notes "Fork build of stablyai/orca ${TAG} with the fork patches on top. Unsigned Windows installer; the updater skips the publisher check. Includes the official orcad template." \
             --latest \
-            dist/*.exe dist/*.blockmap dist/latest.yml
+            dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
