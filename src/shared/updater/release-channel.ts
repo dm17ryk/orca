@@ -89,8 +89,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
   return CHANNEL_RELEASE_REPOS[channel]
 }
 
+// Fork patch: fork releases are tagged v<upstream version>-dm.<n>, while the app inside carries
+// the plain upstream version. Read the tag as that version so stable installs see the release.
+const FORK_BUILD_SUFFIX = /-dm\.\d+$/
+
 export function normalizeTagToVersion(tag: string): string {
-  return tag.replace(/^v/i, '')
+  return tag.replace(/^v/i, '').replace(FORK_BUILD_SUFFIX, '')
 }
 
 /** Timestamp versions prevent electron-updater treating successive builds as identical (1.4.160-hourly.202607281400). */

@@ -13,11 +13,11 @@ import {
   type ReleaseDelayResult
 } from './updater-release-delay'
 
-const MAX_MANIFEST_PROBE_CANDIDATES = 6
+import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
 
-export function normalizeTagToVersion(tag: string): string {
-  return tag.replace(/^v/i, '')
-}
+export { normalizeTagToVersion }
+
+const MAX_MANIFEST_PROBE_CANDIDATES = 6
 
 type ReleaseFeedTag = DatedReleaseTag
 

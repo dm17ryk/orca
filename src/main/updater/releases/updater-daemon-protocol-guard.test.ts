@@ -161,4 +161,34 @@ describe.each(LEGS)('daemon protocol guard on $platform $arch', ({ platform, arc
       })
     ).resolves.toEqual({ tags: ['v1.4.281'], state: 'ready' })
   })
+
+  // Fork patch: fork builds are tagged v<upstream version>-dm.<n> but carry the upstream version.
+  it('offers fork-tagged releases to stable installs', async () => {
+    serveReleases(
+      [
+        { tag: 'v1.4.291-dm.1', protocol: 64 },
+        { tag: 'v1.4.290-dm.1', protocol: 64 }
+      ],
+      manifest,
+      'v1.4.291-dm.1'
+    )
+    const { fetchNewerReleaseTagsWithReadiness } = await import('./updater-prerelease-feed')
+    const { fetchLatestStableReleaseTag } = await import('./updater-latest-stable-release')
+
+    await expect(
+      fetchNewerReleaseTagsWithReadiness('1.4.290', 1, {
+        includePrerelease: false,
+        runningDaemonProtocolVersion: 64
+      })
+    ).resolves.toEqual({ tags: ['v1.4.291-dm.1'], state: 'ready' })
+    await expect(fetchLatestStableReleaseTag('1.4.290', 64)).resolves.toEqual({
+      tag: 'v1.4.291-dm.1'
+    })
+    await expect(
+      fetchNewerReleaseTagsWithReadiness('1.4.291', 1, {
+        includePrerelease: false,
+        runningDaemonProtocolVersion: 64
+      })
+    ).resolves.toEqual({ tags: [], state: 'no-newer', hadChannelCandidates: true })
+  })
 })
