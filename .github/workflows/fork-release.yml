@@ -216,8 +216,15 @@ jobs:
           RELEASE: ${{ steps.plan.outputs.release }}
         run: |
           set -euo pipefail
-          # The release targets a branch, so the build commit is on GitHub for the release to point at.
-          git push --force origin "release/${RELEASE}"
+          # GITHUB_TOKEN may not push upstream's workflow changes, which a branch grown from the
+          # upstream tag carries. So the build's sources go up as one commit on main, with main's
+          # workflows, and the release targets that.
+          git add package.json
+          git reset -q origin/main -- .github/workflows
+          source="$(git rev-parse "$TAG^{commit}")"
+          commit="$(git commit-tree "$(git write-tree)" -p origin/main \
+            -m "build: ${RELEASE} sources (stablyai/orca ${TAG} at ${source} plus fork/patches)")"
+          git push --force origin "${commit}:refs/heads/release/${RELEASE}"
           gh release create "$RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
             --target "release/${RELEASE}" \
