@@ -175,22 +175,21 @@ it('lets a continuation:true retry pass waiting fresh account-move cards on the 
 
 it('releases a failed-turn pause on Send-now during an account wait so the card drains onto B', async () => {
   const chat = await idleClaudeChat()
-  const workingId = await chat.rig.workingSend()
+  chat.setDispatchHeld(true)
+  chat.select('/homes/b')
   const queued = chat.rig.send('Queued before failure')
   expect(await queued.result).toMatchObject({
     ok: true,
     value: { queued: { messageId: queued.id, state: 'waiting' } }
   })
-  await chat.rig.settleAccepted(workingId, 'working')
   await appendUsageLimitedTurn(chat.journal(), {
     fence: 1,
     resetsAt: NOW + 60_001,
     name: 'spent',
     at: NOW + 1
   })
+  expect(await chat.journal().queuedMessages.pauses()).toMatchObject([{ reason: 'failed' }])
 
-  chat.setDispatchHeld(true)
-  chat.select('/homes/b')
   expect(
     await chat.rig.host.queuedMessageSend(QUEUED_RIG_CALLER, {
       envelope: chat.rig.envelope(
@@ -201,6 +200,7 @@ it('releases a failed-turn pause on Send-now during an account wait so the card 
       messageId: queued.id
     })
   ).toMatchObject({ ok: true, value: { queued: { messageId: queued.id, state: 'waiting' } } })
+  expect(await chat.journal().queuedMessages.pauses()).toEqual([])
 
   chat.setDispatchHeld(false)
   await eventually(() =>
