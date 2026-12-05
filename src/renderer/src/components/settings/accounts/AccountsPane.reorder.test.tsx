@@ -98,9 +98,28 @@ it.each(['Claude', 'Codex', 'Antigravity'])(
   }
 )
 
-it.each([false, true, undefined])(
-  'remote host with experimentalAccountSwitching=%s gates automatic switching and reorder grips',
-  async (experiment) => {
+it.each([
+  {
+    label: 'older host with experiment off',
+    remoteSettings: { experimentalAccountSwitching: false, automaticAccountSwitching: null },
+    expectedSwitch: 'hidden' as const,
+    expectedGrips: 0
+  },
+  {
+    label: 'upgraded host with automatic switching off',
+    remoteSettings: { experimentalAccountSwitching: false, automaticAccountSwitching: false },
+    expectedSwitch: 'off' as const,
+    expectedGrips: 0
+  },
+  {
+    label: 'upgraded host with automatic switching on',
+    remoteSettings: { experimentalAccountSwitching: true, automaticAccountSwitching: true },
+    expectedSwitch: 'on' as const,
+    expectedGrips: 2
+  }
+])(
+  'remote $label renders expected automatic switching and reorder controls',
+  async ({ label, remoteSettings, expectedSwitch, expectedGrips }) => {
     const accounts = ['first', 'second'].map((id) => ({
       id,
       email: `${id}@example.test`,
@@ -142,8 +161,7 @@ it.each([false, true, undefined])(
           ok: true,
           result: {
             settings: {
-              ...(experiment !== undefined ? { experimentalAccountSwitching: experiment } : {}),
-              automaticAccountSwitching: true,
+              ...remoteSettings,
               providerAccountOrder: { claude: ['second', 'first'] }
             }
           }
@@ -195,7 +213,7 @@ it.each([false, true, undefined])(
         }
       }
     })
-    const environmentId = `env-${String(experiment)}`
+    const environmentId = `env-${label.replace(/\s+/g, '-')}`
     render(
       <TooltipProvider>
         <AccountsPane
@@ -207,12 +225,12 @@ it.each([false, true, undefined])(
       </TooltipProvider>
     )
     await screen.findByText('second@example.test')
-    if (experiment === false) {
+    if (expectedSwitch === 'hidden') {
       expect(screen.queryByRole('switch', { name: 'Switch accounts automatically' })).toBeNull()
-      expect(screen.queryAllByRole('button', { name: /^Reorder / })).toHaveLength(0)
     } else {
-      await screen.findByRole('switch', { name: 'Switch accounts automatically' })
-      expect(screen.queryAllByRole('button', { name: /^Reorder / })).toHaveLength(2)
+      const toggle = await screen.findByRole('switch', { name: 'Switch accounts automatically' })
+      expect(toggle.getAttribute('aria-checked')).toBe(expectedSwitch === 'on' ? 'true' : 'false')
     }
+    expect(screen.queryAllByRole('button', { name: /^Reorder / })).toHaveLength(expectedGrips)
   }
 )

@@ -23,9 +23,11 @@ export type AccountsPaneOrder = {
 }
 
 const EMPTY_ORDER: ProviderAccountOrder = {}
-// COMPAT: older hosts reporting experimentalAccountSwitching: false reject order and auto-switch writes.
+// COMPAT: older hosts omit boolean automaticAccountSwitching and reject order/auto-switch when experiment is false.
 const readAccountOrder = (settings: HostSettingsReply) =>
-  'experimentalAccountSwitching' in settings && settings.experimentalAccountSwitching === false
+  typeof settings.automaticAccountSwitching !== 'boolean' &&
+  'experimentalAccountSwitching' in settings &&
+  settings.experimentalAccountSwitching === false
     ? undefined
     : readHostOwnedSetting(settings, 'providerAccountOrder')
 

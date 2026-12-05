@@ -338,7 +338,6 @@ export function AccountsPane({
       <AutomaticAccountSwitchingSetting
         key={`automatic-switch:${accountOwnerKey}`}
         label={automaticSwitchLabel}
-        badge={t('auto.hooks.useSettingsNavigationMetadata.40d80bad8a', 'Beta')}
         switching={automaticSwitching}
       />
     ) : null,

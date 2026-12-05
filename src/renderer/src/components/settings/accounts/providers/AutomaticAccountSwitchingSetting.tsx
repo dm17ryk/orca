@@ -58,14 +58,14 @@ export function useAutomaticAccountSwitching({
 
 export function AutomaticAccountSwitchingSetting({
   label,
-  badge,
   switching: { enabled, save: saveSetting }
 }: {
   label: string
-  badge?: React.ReactNode
   switching: NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>
 }): React.JSX.Element {
+  const t = useTranslate()
   const [saving, startTransition] = useTransition()
+  const badge = t('auto.hooks.useSettingsNavigationMetadata.40d80bad8a', 'Beta')
   return (
     <div id="accounts-automatic-switch" className="scroll-mt-6">
       <SettingsGroup>

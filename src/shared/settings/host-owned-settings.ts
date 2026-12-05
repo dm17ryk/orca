@@ -135,9 +135,13 @@ export type WithholdableHostOwnedSettingKey = 'artifactSharingEnabled' | 'agentS
 /** What a host reports: every key it has, each one it also accepts listed in `hostSettingWrites`. */
 export type ReportedHostOwnedSettings = Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey> &
   Partial<Pick<HostOwnedSettings, WithholdableHostOwnedSettingKey>> & {
-    // COMPAT: older desktop/mobile clients require this key in settings.get to expose saved order and auto-switch opt-out.
-    experimentalAccountSwitching?: true
-    hostSettingWrites: (HostOwnedSettingKey | HostOwnedIntegration)[]
+    // COMPAT: older desktop clients read/clear this key to opt out of automaticAccountSwitching on an upgraded host.
+    experimentalAccountSwitching?: boolean
+    hostSettingWrites: (
+      | HostOwnedSettingKey
+      | HostOwnedIntegration
+      | 'experimentalAccountSwitching'
+    )[]
   }
 
 /** These limit what agents and the CLI may do, so only a person at a paired Orca desktop app may change them. */
@@ -193,6 +197,9 @@ export function hostAcceptsSettingWrite(
 /** Optional fields for the strict settings.update schema. */
 export const HOST_OWNED_SETTING_UPDATE_SHAPE = {
   ...HostOwnedSettingsSchema.partial().shape,
+  // COMPAT: accept legacy opt-out writes from older desktops (null or experimentalAccountSwitching: false).
+  automaticAccountSwitching: z.union([z.boolean(), z.null().transform(() => false)]).optional(),
+  experimentalAccountSwitching: z.literal(false).optional(),
   providerAccountOrder: lazyZodSchema(() => ProviderAccountOrderUpdateSchema.optional())
 }
 
@@ -221,12 +228,17 @@ export function projectHostOwnedSettings(
 ): ReportedHostOwnedSettings {
   const withheldKeys: ReadonlySet<string> = new Set(withheld)
   const reported = HOST_OWNED_SETTING_KEYS.filter((key) => !withheldKeys.has(key))
+  const automaticAccountSwitching = resolveHostOwnedSetting(settings, 'automaticAccountSwitching')
   return {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: every key but the withheld ones is resolved to its schema type.
     ...(Object.fromEntries(
       reported.map((key) => [key, resolveHostOwnedSetting(settings, key)])
     ) as Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey>),
-    experimentalAccountSwitching: true,
-    hostSettingWrites: [...reported, ...HOST_OWNED_INTEGRATIONS]
+    experimentalAccountSwitching: automaticAccountSwitching,
+    hostSettingWrites: [
+      ...reported,
+      ...HOST_OWNED_INTEGRATIONS,
+      ...(automaticAccountSwitching ? (['experimentalAccountSwitching'] as const) : [])
+    ]
   }
 }

@@ -175,15 +175,24 @@ describe('provider account order', () => {
     const projected = projectHostOwnedSettings(optedIn.getSettings())
     expect(projected.automaticAccountSwitching).toBe(true)
     expect(projected.experimentalAccountSwitching).toBe(true)
-    expect(projected.hostSettingWrites).not.toContain('experimentalAccountSwitching')
+    expect(projected.hostSettingWrites).toContain('experimentalAccountSwitching')
+    expect(SettingsUpdate.safeParse({ experimentalAccountSwitching: true }).success).toBe(false)
+    expect(SettingsUpdate.parse({ automaticAccountSwitching: null })).toEqual({
+      automaticAccountSwitching: false
+    })
     const reorder = SettingsUpdate.parse({ providerAccountOrder: { claude: ['personal', 'work'] } })
     optedIn.updateSettings({ providerAccountOrder: reorder.providerAccountOrder })
     expect(optedIn.getSettings().providerAccountOrder).toEqual({ claude: ['personal', 'work'] })
-    optedIn.updateSettings({ automaticAccountSwitching: false })
+    const legacyOptOut = SettingsUpdate.parse({ experimentalAccountSwitching: false })
+    optedIn.updateSettings(legacyOptOut as Partial<ReturnType<typeof optedIn.getSettings>>)
+    expect('experimentalAccountSwitching' in optedIn.getSettings()).toBe(false)
     expect(optedIn.getSettings().automaticAccountSwitching).toBe(false)
     expect(optedIn.getSettings().automaticAccountSwitchHistory?.claude?.through).toEqual(
       expect.any(Number)
     )
+    const afterOptOut = projectHostOwnedSettings(optedIn.getSettings())
+    expect(afterOptOut.experimentalAccountSwitching).toBe(false)
+    expect(afterOptOut.hostSettingWrites).not.toContain('experimentalAccountSwitching')
   })
 
   it('returns exactly the current accounts and appends missing IDs in roster order', () => {

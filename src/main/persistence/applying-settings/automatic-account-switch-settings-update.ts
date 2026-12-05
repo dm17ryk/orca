@@ -7,16 +7,17 @@ import {
 
 export function applyAutomaticAccountSwitchSettingsUpdate(
   current: GlobalSettings,
-  requested: Partial<GlobalSettings>,
+  requested: Partial<GlobalSettings> & { experimentalAccountSwitching?: boolean },
   updates: Partial<GlobalSettings>
 ): void {
   if (!automaticAccountSwitchHistoryWrites.delete(requested)) {
     delete updates.automaticAccountSwitchHistory
   }
-  if (requested.automaticAccountSwitching === undefined) {
+  const legacyOptOut = requested.experimentalAccountSwitching === false
+  if (requested.automaticAccountSwitching === undefined && !legacyOptOut) {
     return
   }
-  const enabled = requested.automaticAccountSwitching === true
+  const enabled = !legacyOptOut && requested.automaticAccountSwitching === true
   updates.automaticAccountSwitching = enabled
   if (current.automaticAccountSwitching === true && !enabled) {
     Object.assign(

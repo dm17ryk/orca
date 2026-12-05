@@ -140,7 +140,6 @@ function AccountsSwitchFixture({ initialEnabled }: { initialEnabled: boolean }):
             <AutomaticAccountSwitchingSetting
               key="automatic-switch"
               label="Switch accounts automatically"
-              badge="Beta"
               switching={{
                 enabled,
                 save: async (on) => {
