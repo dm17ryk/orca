@@ -1,3 +1,4 @@
+import { QUEUE_CARD_SENDER_KIND_SQL } from './database/journal-submission-window-indexes'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type Database from '../../sqlite/sync-database'
 import { journalMailSenderKey, type JournalMailCustody } from './journal-writer-host-facts'
@@ -37,11 +38,24 @@ type JournalDomainQueueSelection = {
   mailJoinsTurn?: boolean
   /** Outgoing account still owes work: skip fresh cards while letting orchestration mail proceed. */
   skipFreshCards?: true
+  /** Switching is released: the chat's agent, and whether it owes work, asked only once a card
+   *  picked for another agent comes up. While it owes work that card waits unclaimed, and only
+   *  other agents' cards, which that work may need, go past it. */
+  picks?: JournalQueuePicks
 }
+
+export type JournalQueuePicks = { owner: string; owes?: boolean }
+
+// Read only while picks wait. Guarded like the journal's other payload filters, and the same terms
+// as the journal_queue_agent_cards index, so later pages visit only agent cards: a malformed
+// payload reads as no sender, so it waits like a person's.
+const FROM_KIND = QUEUE_CARD_SENDER_KIND_SQL
 
 export type JournalDomainQueuePick =
   | { kind: 'selected'; card: QueuedMessageRow | null; owed?: QueuedMessageOwed }
   | { kind: 'needs-custody'; source: AgentMessageSource }
+  /** A card picked for another agent comes next: the host says whether the chat owes work. */
+  | { kind: 'needs-owed-work' }
 
 const noWaitingMail = new WeakMap<Database.Database, Map<string, string>>()
 const dbStamp = (db: Database.Database) =>
@@ -62,9 +76,11 @@ export function nextJournalDomainQueueCard(
   }
   let after: { position: number; messageId: string } | undefined
   let pastUnavailableMail = false
+  let pastWaitingPick = false
   for (;;) {
     const rows = db
       .prepare(`SELECT card.message_id,card.revision,card.state,card.position,card.payload_json,card.item_owner_json,
+      ${selection.picks?.owes ? `${FROM_KIND} AS from_kind,` : ''}
       EXISTS(SELECT 1 FROM journal_edit_leases AS lease
         WHERE lease.session_id=card.session_id AND lease.epoch=card.epoch
           AND lease.message_id=card.message_id AND lease.card_revision=card.revision
@@ -80,6 +96,7 @@ export function nextJournalDomainQueueCard(
         AND card.state IN ('waiting','returned')
         ${selection.skipFreshCards ? "AND json_extract(card.payload_json,'$.body.from.kind')='agent' AND json_extract(card.payload_json,'$.body.from.orchestration.message')='mail-notice'" : ''}
         ${after ? 'AND (card.position,card.message_id)>(?,?)' : ''}
+        ${pastWaitingPick ? `AND ${FROM_KIND}='agent'` : ''}
       ORDER BY card.position,card.message_id LIMIT 64`)
       .all(
         selection.now,
@@ -110,6 +127,13 @@ export function nextJournalDomainQueueCard(
         : undefined
     )
     for (const row of rows) {
+      // Past a waiting pick, a person's cards wait behind it; other agents' cards (mail, a task's
+      // own preamble) may go, since the work the pick waits on can need them. Skipped undecoded,
+      // edit hold or not, as later pages are.
+      if (pastWaitingPick && row.from_kind !== 'agent') {
+        after = { position: Number(row.position), messageId: String(row.message_id) }
+        continue
+      }
       if (automatic && row.edit_held && !selection.skipFreshCards) {
         return { kind: 'selected', card: null }
       }
@@ -128,6 +152,16 @@ export function nextJournalDomainQueueCard(
       }
       if (automatic && row.edit_held) {
         return { kind: 'selected', card: null }
+      }
+      const picks = selection.picks
+      if (picks && card.targetSelection && card.targetSelection.agent !== picks.owner) {
+        if (picks.owes === undefined) {
+          return { kind: 'needs-owed-work' }
+        }
+        if (picks.owes) {
+          pastWaitingPick = true
+          continue
+        }
       }
       const joins = card.deliveryMode === 'steer' || (mail && selection.mailJoinsTurn !== false)
       if (steer && (card.body.command || !joins)) {

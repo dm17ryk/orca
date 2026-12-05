@@ -5,7 +5,8 @@ import { JournalSqlStatusContext } from './journal-sql-status-context'
 import { readJournalSqlCurrentWork } from './journal-sql-current-work'
 import {
   nextJournalDomainQueueCard,
-  type JournalDomainQueuePick
+  type JournalDomainQueuePick,
+  type JournalQueuePicks
 } from './journal-domain-submission-consume'
 import type { JournalSqlScope } from './journal-sql-scope'
 import type { JournalSqlQueueFacts } from './journal-sql-queued-messages'
@@ -94,6 +95,7 @@ export function selectJournalEligibleQueueCard(
   resolved?: Omit<ReturnType<typeof journalDomainInputEligibility>, 'work'>,
   childAcceptsInput = true,
   mailJoinsTurn = true,
+  picks?: JournalQueuePicks,
   skipFreshCards = false
 ): JournalDomainQueuePick & { steer: boolean; command: boolean } {
   const state = resolved ?? journalDomainInputEligibility(scope, authority)
@@ -119,6 +121,7 @@ export function selectJournalEligibleQueueCard(
         mail: facts.mail,
         mailOnly,
         mailJoinsTurn,
+        ...(picks ? { picks } : {}),
         ...(skipFreshCards ? { skipFreshCards: true as const } : {})
       },
       state.context.inputHead

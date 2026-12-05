@@ -1,3 +1,4 @@
+import type { JournalQueuePicks } from './journal-domain-submission-consume'
 import type { AgentSessionJournalPosition } from '../../../shared/agent-session/lifecycle/provider-switch/agent-session-provider-switch'
 import type { AgentMessageSource } from '../../../shared/agent-session/journal/agent-session-message-source'
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
@@ -26,6 +27,8 @@ export type JournalAutomaticSelection = {
   cardPicksApply?: true
   /** Outgoing account still owes work: skip fresh cards so only mail for the outgoing account runs. */
   holdFreshAccountMove?: true
+  /** Switching is released: the chat's agent, and once asked, whether it owes work. */
+  picks?: JournalQueuePicks
 }
 
 /** The queued card a host guard passed; a guarded claim takes only this card. */
@@ -46,6 +49,7 @@ export type JournalAutomaticSubmissionFacts = {
 export type JournalAutomaticSubmissionResult =
   | { kind: 'waiting' }
   | { kind: 'needs-custody'; source: AgentMessageSource }
+  | { kind: 'needs-owed-work' }
   | { kind: 'withdrawn'; messageId: string }
   /** The claim would take a card the host's guard has not passed, or refused. */
   | {
