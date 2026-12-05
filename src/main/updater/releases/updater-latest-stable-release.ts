@@ -28,7 +28,7 @@ async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string 
         return null
       }
       const target = new URL(response.redirectUrl, LATEST_RELEASE_URL)
-      const match = target.pathname.match(/^\/stablyai\/orca\/releases\/tag\/([^/]+)$/)
+      const match = target.pathname.match(/^\/dm17ryk\/orca\/releases\/tag\/([^/]+)$/)
       if (target.origin !== 'https://github.com' || !match) {
         return null
       }
