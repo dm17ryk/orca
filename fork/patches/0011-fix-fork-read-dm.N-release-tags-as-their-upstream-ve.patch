@@ -1,4 +1,4 @@
-From 642a18c5dc77bf49ead6f1981e42f6456df23649 Mon Sep 17 00:00:00 2001
+From fca5e32b7a2d6633a955207e98294afd28af0664 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sat, 5 Dec 2026 23:30:38 +0200
 Subject: [PATCH] fix(fork): read -dm.N release tags as their upstream version
@@ -8,12 +8,16 @@ carries the plain upstream version. The updater read the tag as a
 prerelease, so the default channel and the stable fallback both dropped
 every fork release. normalizeTagToVersion now strips the -dm.<n> suffix.
 
+Release-notes links keep a fork tag's suffix, and a plain stable version
+links its first fork build, v<version>-dm.1, so the link exists.
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../updater-daemon-protocol-guard.test.ts     | 30 +++++++++++++++++++
  .../releases/updater-prerelease-feed.ts       |  8 ++---
- src/shared/updater/release-channel.ts         |  6 +++-
- 3 files changed, 39 insertions(+), 5 deletions(-)
+ src/shared/updater/release-channel.test.ts    | 17 +++++++++++
+ src/shared/updater/release-channel.ts         | 15 ++++++++--
+ 4 files changed, 64 insertions(+), 6 deletions(-)
 
 diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 index f412da7440f..b4e3a157abb 100644
@@ -74,8 +78,43 @@ index 91b51ed8e9c..e48e7f68d3b 100644
  
  type ReleaseFeedTag = DatedReleaseTag
  
+diff --git a/src/shared/updater/release-channel.test.ts b/src/shared/updater/release-channel.test.ts
+index 86ffe0ecff5..eb24e4d8e0b 100644
+--- a/src/shared/updater/release-channel.test.ts
++++ b/src/shared/updater/release-channel.test.ts
+@@ -1,13 +1,30 @@
+ import { describe, expect, it } from 'vitest'
+ import {
+   MAIN_RELEASE_REPO,
++  getReleaseNotesUrlForVersion,
+   getReleaseRepoForChannel,
+   getVersionChannel,
+   hasDedicatedReleaseRepo,
+   isReleaseChannel,
++  normalizeTagToVersion,
+   parseDevBuildStamp
+ } from './release-channel'
+ 
++// Fork patch: releases here are tagged v<upstream version>-dm.<n>.
++describe('fork release tags', () => {
++  it('reads a fork tag as the upstream version the app carries', () => {
++    expect(normalizeTagToVersion('v1.4.291-dm.2')).toBe('1.4.291')
++    expect(getVersionChannel('v1.4.291-dm.1')).toBe('stable')
++  })
++
++  it('links release notes to a fork release that exists', () => {
++    const releases = 'https://github.com/dm17ryk/orca/releases'
++    expect(getReleaseNotesUrlForVersion('v1.4.291-dm.2')).toBe(`${releases}/tag/v1.4.291-dm.2`)
++    expect(getReleaseNotesUrlForVersion('1.4.291')).toBe(`${releases}/tag/v1.4.291-dm.1`)
++    expect(getReleaseNotesUrlForVersion(null)).toBe(releases)
++  })
++})
++
+ // The daily channel was retired; installs and settings from that era must degrade to the main release feed.
+ describe('retired daily release channel', () => {
+   const legacyDailyVersion = '1.4.178-daily.202611281200'
 diff --git a/src/shared/updater/release-channel.ts b/src/shared/updater/release-channel.ts
-index 719754d5435..737d3ff7c9f 100644
+index 719754d5435..0f4e78923a5 100644
 --- a/src/shared/updater/release-channel.ts
 +++ b/src/shared/updater/release-channel.ts
 @@ -89,8 +89,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
@@ -92,6 +131,25 @@ index 719754d5435..737d3ff7c9f 100644
  }
  
  /** Timestamp versions prevent electron-updater treating successive builds as identical (1.4.160-hourly.202607281400). */
+@@ -163,10 +167,17 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
+   const channel = version ? getVersionChannel(version) : null
+   const repo = channel ? getReleaseRepoForChannel(channel) : MAIN_RELEASE_REPO
+   return version
+-    ? `https://github.com/${repo}/releases/tag/v${normalizeTagToVersion(version)}`
++    ? `https://github.com/${repo}/releases/tag/${forkReleaseTag(version, channel)}`
+     : `https://github.com/${repo}/releases`
+ }
+ 
++// Fork patch: a fork tag keeps its build suffix, and a plain stable version, which is what the app
++// carries, links its first fork build, which every published version has.
++function forkReleaseTag(version: string, channel: ReleaseChannel | null): string {
++  const tag = `v${version.replace(/^v/i, '')}`
++  return FORK_BUILD_SUFFIX.test(tag) || channel !== 'stable' ? tag : `${tag}-dm.1`
++}
++
+ /** Require each platform’s updater manifest: missing/in-progress platform legs must not offer picker entries whose downloads 404. */
+ const PLATFORM_UPDATE_MANIFESTS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
+   darwin: ['latest-mac.yml'],
 -- 
 2.56.1.windows.1
 

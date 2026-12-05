@@ -167,8 +167,15 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
   const channel = version ? getVersionChannel(version) : null
   const repo = channel ? getReleaseRepoForChannel(channel) : MAIN_RELEASE_REPO
   return version
-    ? `https://github.com/${repo}/releases/tag/v${normalizeTagToVersion(version)}`
+    ? `https://github.com/${repo}/releases/tag/${forkReleaseTag(version, channel)}`
     : `https://github.com/${repo}/releases`
+}
+
+// Fork patch: a fork tag keeps its build suffix, and a plain stable version, which is what the app
+// carries, links its first fork build, which every published version has.
+function forkReleaseTag(version: string, channel: ReleaseChannel | null): string {
+  const tag = `v${version.replace(/^v/i, '')}`
+  return FORK_BUILD_SUFFIX.test(tag) || channel !== 'stable' ? tag : `${tag}-dm.1`
 }
 
 /** Require each platform’s updater manifest: missing/in-progress platform legs must not offer picker entries whose downloads 404. */

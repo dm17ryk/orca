@@ -12,8 +12,9 @@ name: Fork release
 #
 # A tag that already has its v<version>-dm.1 release here is skipped, unless `rebuild` is set:
 # then the build is published as the next free v<version>-dm.<n>. The app inside carries the
-# plain upstream version either way. `dry_run` builds and uploads the installer as a workflow
-# artifact without publishing anything.
+# plain upstream version either way, so the updater offers a rebuild only to older versions; an
+# install of the same version takes it by hand. `dry_run` builds and uploads the installer as a
+# workflow artifact without publishing anything.
 # See fork/README.md for how the patches are kept.
 
 on:
