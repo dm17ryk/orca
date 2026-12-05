@@ -15,6 +15,7 @@ import {
   closeAllPoolServers,
   handlePoolServerFreed,
   handlePoolServerRetired,
+  openPoolKeptServer,
   poolRetireScopeMatcher,
   resolvePoolForAdapter,
   retirePoolServers
@@ -55,6 +56,7 @@ export class AcpSharedServerPool {
     const timer = (s: AcpSharedServer) => this.onServerFreed(s)
     this.kept = new AcpKeptServers({
       config: this.config,
+      isClosed: () => this.closed,
       registerReattached: (s) =>
         !this.servers.has(s.spec.key)
           ? this.servers.set(s.spec.key, s)
@@ -85,12 +87,15 @@ export class AcpSharedServerPool {
         this.config.relayOwnership && !this.config.spawnProcess && providerRelayRouteInstalled()
       )
       if (relaying && input.sessionId) {
-        const kept = await awaitWithAbort(
-          this.kept.openKept(input.sessionId, baseSpec, input),
-          input.signal
-        )
+        const sessionId = input.sessionId
+        const kept = await openPoolKeptServer({
+          openKept: () => this.kept.openKept(sessionId, baseSpec, input),
+          signal: input.signal,
+          relayOwnership: this.config.relayOwnership,
+          assertOpen: () => this.assertOpen(input.closedBeforeSpawn, input.signal),
+          onFreed: (s) => this.onServerFreed(s)
+        })
         if (kept) {
-          this.assertOpen(input.closedBeforeSpawn, input.signal)
           return this.attachForChat(kept.server, input, kept.workload)
         }
       }
@@ -217,6 +222,7 @@ export class AcpSharedServerPool {
     return closeAllPoolServers({
       starting: this.starting.values(),
       retiredStarts: this.retiredStarts,
+      waitForKept: () => this.kept.waitForPending(),
       servers: this.servers.values(),
       guard: this.guard,
       unprovenRelays: this.unprovenRelays,
@@ -244,8 +250,7 @@ export class AcpSharedServerPool {
   }
 
   private leaveStart(key: string, entry: PendingStart): void {
-    entry.state.waiters -= 1
-    if (entry.state.waiters <= 0 && this.starting.get(key) === entry) {
+    if (--entry.state.waiters <= 0 && this.starting.get(key) === entry) {
       this.evictStart(key, entry)
     }
   }
@@ -270,39 +275,42 @@ export class AcpSharedServerPool {
     return attachSharedServerLease(server, input, keptWorkload)
   }
 
-  private onServerRetired = (s: AcpSharedServer, m: serverTypes.AcpSharedServerRetireMode) =>
+  private onServerRetired = (
+    server: AcpSharedServer,
+    mode: serverTypes.AcpSharedServerRetireMode
+  ) =>
     handlePoolServerRetired({
-      server: s,
-      mode: m,
+      server,
+      mode,
       guard: this.guard,
       kept: this.kept,
-      remove: (x) => this.remove(x),
-      stop: (x) => this.stopServer(x)
+      remove: this.remove,
+      stop: this.stopServer
     })
 
-  private onServerFreed = (s: AcpSharedServer) =>
+  private onServerFreed = (server: AcpSharedServer) =>
     handlePoolServerFreed({
-      server: s,
+      server,
       poolClosed: this.closed,
       idleStopMs: this.config.idleStopMs ?? DEFAULT_IDLE_STOP_MS,
       idleTimers: this.idleTimers,
       guard: this.guard,
       kept: this.kept,
-      remove: (x) => this.remove(x),
-      stop: (x) => this.stopServer(x)
+      remove: this.remove,
+      stop: this.stopServer
     })
 
-  private stopServer(server: AcpSharedServer): void {
+  private stopServer = (server: AcpSharedServer): void => {
     this.remove(server)
     void server.close().catch(() => false)
   }
 
-  private trackStopping = (server: AcpSharedServer, done: Promise<boolean>) => {
+  private trackStopping = (server: AcpSharedServer, done: Promise<boolean>): void => {
     this.remove(server)
     this.guard.trackStopping(server, done)
   }
 
-  private remove(server: AcpSharedServer): void {
+  private remove = (server: AcpSharedServer): void => {
     clearTimeout(this.idleTimers.get(server))
     this.idleTimers.delete(server)
     if (this.servers.get(server.spec.key) === server) {
