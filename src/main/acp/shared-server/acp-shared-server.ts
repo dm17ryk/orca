@@ -45,6 +45,7 @@ export class AcpSharedServer implements AcpSharedServerHost, ProviderAcquisition
   private initializeInFlight = false
   private authInFlightCount = 0
   private retireMode: AcpSharedServerRetireMode | null = null
+  private loginInvalidatedState = false
   private closing = false
   private closeInFlight: Promise<boolean> | null = null
   private error?: Error
@@ -81,6 +82,9 @@ export class AcpSharedServer implements AcpSharedServerHost, ProviderAcquisition
   get retired(): boolean {
     return this.retireMode !== null
   }
+  get loginInvalidated(): boolean {
+    return this.loginInvalidatedState
+  }
   get hasActiveLeases(): boolean {
     return [...this.leases].some((lease) => !lease.closed)
   }
@@ -116,7 +120,12 @@ export class AcpSharedServer implements AcpSharedServerHost, ProviderAcquisition
     this.markRetired()
   }
 
-  drain = (): void => this.markRetired('drain')
+  drain = (loginInvalidated = false): void => {
+    if (loginInvalidated) {
+      this.loginInvalidatedState = true
+    }
+    this.markRetired('drain')
+  }
 
   retireForOrphan = (): void => this.markRetired('guard')
 
