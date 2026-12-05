@@ -89,8 +89,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
   return CHANNEL_RELEASE_REPOS[channel]
 }
 
+// Fork patch: fork releases are tagged v<upstream version>-dm.<n>, while the app inside carries
+// the plain upstream version. Read the tag as that version so stable installs see the release.
+const FORK_BUILD_SUFFIX = /-dm\.\d+$/
+
 export function normalizeTagToVersion(tag: string): string {
-  return tag.replace(/^v/i, '')
+  return tag.replace(/^v/i, '').replace(FORK_BUILD_SUFFIX, '')
 }
 
 /** Timestamp versions prevent electron-updater treating successive builds as identical (1.4.160-hourly.202607281400). */
@@ -163,8 +167,15 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
   const channel = version ? getVersionChannel(version) : null
   const repo = channel ? getReleaseRepoForChannel(channel) : MAIN_RELEASE_REPO
   return version
-    ? `https://github.com/${repo}/releases/tag/v${normalizeTagToVersion(version)}`
+    ? `https://github.com/${repo}/releases/tag/${forkReleaseTag(version, channel)}`
     : `https://github.com/${repo}/releases`
+}
+
+// Fork patch: a fork tag keeps its build suffix, and a plain stable version, which is what the app
+// carries, links its first fork build, which every published version has.
+function forkReleaseTag(version: string, channel: ReleaseChannel | null): string {
+  const tag = `v${version.replace(/^v/i, '')}`
+  return FORK_BUILD_SUFFIX.test(tag) || channel !== 'stable' ? tag : `${tag}-dm.1`
 }
 
 /** Require each platform’s updater manifest: missing/in-progress platform legs must not offer picker entries whose downloads 404. */
