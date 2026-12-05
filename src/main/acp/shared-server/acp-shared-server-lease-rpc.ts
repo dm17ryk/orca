@@ -131,7 +131,7 @@ export function sendTrackedLeasePrompt(input: {
   const { keep, chatId, providerSessionId } = input
   let trackedId: number | null = null
   const endPrompt = (): void => {
-    if (trackedId !== null && keep) {
+    if (trackedId !== null && keep && !keep.handedOff && !keep.toDaemon) {
       const id = trackedId
       trackedId = null
       if (chatId) {
@@ -155,6 +155,7 @@ export function sendTrackedLeasePrompt(input: {
       input.rejected?.(err)
     },
     (id) => {
+      endPrompt()
       trackedId = id
       if (keep) {
         keep.ackFloor.notePromptStart(providerSessionId, id)
@@ -170,7 +171,7 @@ export function sendTrackedLeasePrompt(input: {
         }
       }
     }
-  )
+  ).finally(endPrompt)
 }
 
 export function recordLeaseSessionStart(
