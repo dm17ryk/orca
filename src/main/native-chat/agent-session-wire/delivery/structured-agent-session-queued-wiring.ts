@@ -151,9 +151,10 @@ export function wireStructuredAgentSessionQueuedMessages(
       context().deps.isProviderSwitchReleased?.() ?? isAgentSessionProviderSwitchReleased(),
     logger: deferredStructuredAgentSessionLogger(() => context().deps.logger)
   })
-  registerAccountMoveDrainWake(sessions, (id) =>
-    checking.has(id) ? void checking.set(id, true) : drain.schedule(id)
-  )
+  const rawSchedule = drain.schedule.bind(drain)
+  drain.schedule = (id: string) =>
+    checking.has(id) ? void checking.set(id, true) : rawSchedule(id)
+  registerAccountMoveDrainWake(sessions, drain.schedule)
   /** Sessions with a republish waiting in their lane: more wakes before it runs add nothing. */
   const republishing = new Set<string>()
   /** Publish the queue again and look for work: what it can hand over may have changed with no write. */
