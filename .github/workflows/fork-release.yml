@@ -6,8 +6,9 @@ name: Fork release
 #   1. Check out T on a branch and apply the fork patches in fork/patches/ (git am --3way).
 #   2. Stamp package.json to T's version. The packaged mobile-web manifest records it, and the
 #      official orcad template pins that checksum, so the version must match.
-#   3. Take the orcad template, the Windows agent-browser driver and the two Windows ripgrep
-#      binaries from the official T installer. The template pins their checksums.
+#   3. Take the orcad template, the mobile web page, the Windows agent-browser driver and the two
+#      Windows ripgrep binaries from the official T installer. The template pins their checksums,
+#      so the phone page is upstream's even where the patches change the phone composer.
 #   4. Build, package and publish the installer. The updater reads the release marked latest.
 #
 # A tag that already has its v<version>-dm.1 release here is skipped, unless `rebuild` is set:
@@ -145,6 +146,7 @@ jobs:
           test -f "$official/app/resources/agent-browser-win32-x64.exe"
           test -f "$official/app/resources/ripgrep/win32-x64/rg.exe"
           test -f "$official/app/resources/ripgrep/win32-arm64/rg.exe"
+          test -f "$official/app/resources/app.asar.unpacked/out/mobile-web/manifest.json"
 
       - name: Use Node 24 and pnpm from packageManager
         if: steps.plan.outputs.build == 'true'
@@ -192,7 +194,7 @@ jobs:
           pnpm build:release
           if ($LASTEXITCODE -ne 0) { throw "pnpm build:release failed ($LASTEXITCODE)" }
 
-      - name: Put the official orcad template into the build
+      - name: Put the official orcad template and mobile web page into the build
         if: steps.plan.outputs.build == 'true'
         shell: bash
         run: |
@@ -200,6 +202,11 @@ jobs:
           rm -rf out/orcad-template
           cp -r "$RUNNER_TEMP/official/app/resources/orcad-template" out/orcad-template
           test -f out/orcad-template/orcad-template.json
+          # The template pins the mobile web page's manifest checksum, and the fork patches change
+          # the phone composer, so the phone page stays the official one.
+          rm -rf out/mobile-web
+          cp -r "$RUNNER_TEMP/official/app/resources/app.asar.unpacked/out/mobile-web" out/mobile-web
+          test -f out/mobile-web/manifest.json
 
       - name: Package the unsigned Windows installer
         if: steps.plan.outputs.build == 'true'
