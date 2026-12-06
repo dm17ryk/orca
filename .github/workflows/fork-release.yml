@@ -4,8 +4,7 @@ name: Fork release
 #
 # For the upstream tag T (the latest stable release unless `upstream_tag` is given):
 #   1. Check out T on a branch and apply the fork patches in fork/patches/ (git am --3way).
-#   2. Stamp package.json to T's version. The packaged mobile-web manifest records it, and the
-#      official orcad template pins that checksum, so the version must match.
+#   2. Stamp package.json to T's version, which the installer's latest.yml and the updater read.
 #   3. Take the orcad template, the mobile web page, the Windows agent-browser driver and the two
 #      Windows ripgrep binaries from the official T installer. The template pins their checksums,
 #      so the phone page is upstream's even where the patches change the phone composer.
