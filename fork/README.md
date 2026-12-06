@@ -15,6 +15,20 @@ stable release gets rebuilt here with those changes on top.
   come from the official `T` installer, not from npm. The template pins their checksums,
   so the workflow copies the official bytes before packaging.
 
+## The Markdown composer patch
+
+`0004-feat-native-chat-Markdown-toolbar-and-source-editing.patch` is one squashed commit of the
+open upstream PR stablyai/orca#57368 (branch `feat/native-chat-markdown-source` here), taken
+against upstream `main`. It replaces the earlier Markdown patches. Until the PR merges upstream,
+regenerate it from that branch after each change:
+
+```bash
+c=$(git commit-tree "feat/native-chat-markdown-source^{tree}" -p "$(git merge-base origin/main feat/native-chat-markdown-source)" -m "feat(native-chat): Markdown toolbar and source editing in the chat composer (stablyai/orca#57368)")
+git format-patch -1 --no-stat --start-number 4 -o fork/patches "$c"
+```
+
+Drop it once an upstream release includes the PR.
+
 ## Regenerating the patches
 
 Run these when the fork's changes change. Use the upstream release tag the changes were
