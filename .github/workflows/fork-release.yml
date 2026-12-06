@@ -59,7 +59,7 @@ jobs:
       - name: Check out this fork's main
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           ref: main
 
       - name: Pick the upstream release and decide whether to build
