@@ -30,6 +30,35 @@ git format-patch -1 --no-stat --no-signature --start-number 4 -o fork/patches "$
 
 Drop it once an upstream release includes the PR.
 
+When the PR's base on `main` holds upstream changes to the same files that the release tag does
+not have yet, the plain squash conflicts with the tag. Then rebuild 0004 on the tag with those
+changes folded in: apply 0001-0003 to the tag, cherry-pick the missing upstream commits, apply the
+plain squash, and export the result as one commit. The v1.4.294 series carries upstream
+stablyai/orca#59142 this way.
+
+## Carried upstream PRs
+
+Open upstream PRs the fork carries until a release includes them. Each one is a single squashed
+commit of the PR's head on its merge base with upstream `main`:
+
+| Patch | Upstream PR | What it fixes |
+|---|---|---|
+| 0004 | stablyai/orca#57368 | Markdown toolbar and source editing in the chat composer |
+| 0005 | stablyai/orca#54802 | Windows: an error on an agent's stderr pipe no longer crashes the daemon and every terminal and chat |
+| 0006 | stablyai/orca#59183 | Claude chats start a new conversation when the stored transcript is gone |
+| 0007 | stablyai/orca#57329 | Windows: System32 stays ahead of Git for Windows' MSYS directories in PATH |
+| 0008 | stablyai/orca#54738 | The browser pane no longer steals focus or raises background windows |
+
+Refresh one from its PR (`N` is the PR number, `K` its patch number):
+
+```bash
+git fetch upstream pull/N/head:refs/remotes/upstream-pr/N
+c=$(git commit-tree "upstream-pr/N^{tree}" -p "$(git merge-base upstream/main upstream-pr/N)" -m "<PR title> (stablyai/orca#N)")
+git format-patch -1 --no-stat --no-signature --start-number K -o fork/patches "$c"
+```
+
+Drop a patch once an upstream release includes its PR, and renumber the ones after it.
+
 ## Regenerating the patches
 
 Run these when the fork's changes change. Use the upstream release tag the changes were
