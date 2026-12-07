@@ -169,6 +169,27 @@ export const getChatBehaviorEntriesByKey = createLocalizedCatalog(() => ({
       )
     ]
   },
+  composerSwapEnter: {
+    targetSectionId: 'chat-composer-swap-enter',
+    title: translate(
+      'components.settings.nativeChat.composerSwapEnterTitle',
+      'Enter for a new line, Shift+Enter to send'
+    ),
+    description: translate(
+      'components.settings.nativeChat.composerSwapEnterCopy',
+      'Swaps the two keys in the message box: Enter starts a new line, continuing lists and tables as Shift+Enter does, and Shift+Enter sends. Cmd/Ctrl+Enter is unchanged.'
+    ),
+    keywords: [
+      ...translateSearchKeyword(
+        'components.settings.nativeChat.composerSwapEnterSearchNewline',
+        'new line'
+      ),
+      ...translateSearchKeyword(
+        'components.settings.nativeChat.composerSwapEnterSearchSend',
+        'send'
+      )
+    ]
+  },
   composerMarkdown: {
     targetSectionId: 'chat-composer-markdown',
     title: translate(

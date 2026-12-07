@@ -13,6 +13,7 @@ import type { NativeChatComposerInput } from './native-chat-composer-input'
 import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
 import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
 import { isMacPlatform } from '../../pane/routing/native-chat-shortcut'
+import { useAppStore } from '@/store'
 import type { NativeChatMentionFiles } from '../pickers/use-native-chat-mention-files'
 import type { NativeChatComposerSendIntent } from '../submit/native-chat-composer-send-intent'
 import {
@@ -75,6 +76,7 @@ export function useNativeChatComposerKeyDown({
   // Read through a ref: the transcript changes on every streamed frame.
   const recallRef = useRef(recall)
   recallRef.current = recall
+  const swapEnter = useAppStore((s) => s.settings?.nativeChatComposerSwapEnter === true)
   return useCallback(
     (event) => {
       if (isComposing() || event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -143,6 +145,10 @@ export function useNativeChatComposerKeyDown({
         }
         return
       }
+      // With the keys swapped, a bare Enter is the new line Shift+Enter makes, and Shift+Enter sends.
+      // Chords with Cmd/Ctrl or Alt keep their meaning, and an open picker still picks on Enter.
+      const bare = !event.altKey && !event.metaKey && !event.ctrlKey
+      const shift = swapEnter && event.key === 'Enter' && bare ? !event.shiftKey : event.shiftKey
       // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
       const recallingDown =
         event.key === 'ArrowDown' &&
@@ -150,7 +156,7 @@ export function useNativeChatComposerKeyDown({
       if (
         autocomplete.mode === 'none' &&
         !recallingDown &&
-        applyMarkdownKey(event, inputRef?.current ?? null)
+        applyMarkdownKey(event, shift, inputRef?.current ?? null)
       ) {
         event.preventDefault()
         return
@@ -165,7 +171,7 @@ export function useNativeChatComposerKeyDown({
         }
         return
       }
-      if (event.key === 'Enter' && !event.shiftKey) {
+      if (event.key === 'Enter' && !shift) {
         event.preventDefault()
         if (!modified) {
           send()
@@ -225,6 +231,7 @@ export function useNativeChatComposerKeyDown({
       send,
       steerHead,
       chordSteersHead,
+      swapEnter,
       setActiveSuggestion,
       setCaret,
       setDraft
@@ -232,11 +239,13 @@ export function useNativeChatComposerKeyDown({
   )
 }
 
+/** `shiftKey` is the Shift the key means, which the swap setting turns around for Enter. */
 function applyMarkdownKey(
   event: KeyboardEvent<HTMLElement>,
+  shiftKey: boolean,
   input: NativeChatComposerInput | null
 ) {
-  const { key, shiftKey } = event
+  const { key } = event
   if (
     (key !== 'Enter' && key !== 'Tab' && key !== 'ArrowDown' && key !== 'ArrowRight') ||
     !input?.applyTextEdit ||

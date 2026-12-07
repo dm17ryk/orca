@@ -25067,6 +25067,10 @@
         "composerSpellcheckCopy": "Sublinha palavras com erros de ortografia e aplica as substituições de texto do sistema na caixa de mensagem. Desative para interromper ambas aqui sem alterá-las no sistema todo.",
         "composerSpellcheckSearchSpelling": "verificação ortográfica",
         "composerSpellcheckSearchAutocorrect": "correção automática",
+        "composerSwapEnterTitle": "Enter para uma nova linha, Shift+Enter para enviar",
+        "composerSwapEnterCopy": "Troca as duas teclas na caixa de mensagem: Enter começa uma nova linha e continua listas e tabelas como Shift+Enter, e Shift+Enter envia. Cmd/Ctrl+Enter não muda.",
+        "composerSwapEnterSearchNewline": "nova linha",
+        "composerSwapEnterSearchSend": "enviar",
         "usageLimitContinueUnsupported": "Atualize o Orca em {{host}} para alterar esta configuração lá.",
         "usageLimitContinueUpdateFailed": "Não foi possível atualizar a configuração em {{host}}."
       },

@@ -22846,6 +22846,10 @@
         "composerSpellcheckCopy": "メッセージ欄で、スペルミスのある単語に下線を引き、システムのテキスト置換を適用します。オフにすると、システム全体の設定は変えずに、ここでの両方の機能を停止します。",
         "composerSpellcheckSearchSpelling": "スペルチェック",
         "composerSpellcheckSearchAutocorrect": "自動修正",
+        "composerSwapEnterTitle": "Enter で改行、Shift+Enter で送信",
+        "composerSwapEnterCopy": "メッセージ欄の 2 つのキーを入れ替えます。Enter は Shift+Enter と同じようにリストや表を続けて改行し、Shift+Enter で送信します。Cmd/Ctrl+Enter は変わりません。",
+        "composerSwapEnterSearchNewline": "改行",
+        "composerSwapEnterSearchSend": "送信",
         "usageLimitContinueUnsupported": "この設定を変更するには、{{host}} の Orca を更新してください。",
         "usageLimitContinueUpdateFailed": "{{host}} の設定を更新できませんでした。"
       },

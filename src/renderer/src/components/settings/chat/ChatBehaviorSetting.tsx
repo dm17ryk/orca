@@ -67,6 +67,7 @@ export function ChatBehaviorSetting({
     entries.markNewMessages,
     entries.linkPreviews,
     entries.composerSpellcheck,
+    entries.composerSwapEnter,
     entries.composerMarkdown,
     entries.composerDetails,
     entries.promptSuggestions,
@@ -81,6 +82,7 @@ export function ChatBehaviorSetting({
   const markNewMessages = nativeChatMarksNewMessages(settings)
   const linkPreviewsEnabled = settings.nativeChatLinkPreviews !== false
   const composerSpellcheckEnabled = settings.nativeChatComposerSpellcheck !== false
+  const composerSwapEnter = settings.nativeChatComposerSwapEnter === true
   const composerMarkdownEnabled = settings.nativeChatComposerMarkdown !== false
   const composerDetailsShown = settings.nativeChatComposerDetails === true
   const promptSuggestions = nativeChatShowsPromptSuggestions(settings)
@@ -237,6 +239,20 @@ export function ChatBehaviorSetting({
           onChange={() =>
             updateSettings({ nativeChatComposerSpellcheck: !composerSpellcheckEnabled })
           }
+        />
+      </SearchableSetting>
+      <SearchableSetting
+        {...entries.composerSwapEnter}
+        id={entries.composerSwapEnter.targetSectionId}
+        forceVisible={forceVisible}
+        className="max-w-none"
+      >
+        <SettingsSwitchRow
+          label={entries.composerSwapEnter.title}
+          description={entries.composerSwapEnter.description}
+          checked={composerSwapEnter}
+          ariaLabel={entries.composerSwapEnter.title}
+          onChange={() => updateSettings({ nativeChatComposerSwapEnter: !composerSwapEnter })}
         />
       </SearchableSetting>
       <SearchableSetting
