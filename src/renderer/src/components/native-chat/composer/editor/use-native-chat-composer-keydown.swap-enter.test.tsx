@@ -23,6 +23,9 @@ function swapKeys(): void {
 type Calls = {
   send: Mock<(intent?: unknown) => void>
   mention: Mock<(path: string) => void>
+  steer: Mock<() => boolean>
+  /** The Shift each key the `@` list saw carried; the list never takes the key here. */
+  listShift: boolean[]
   edits: MarkdownTextEdit[]
 }
 
@@ -54,6 +57,11 @@ function Composer(props: {
     autocomplete,
     mentionFiles: { files: loading ? [] : ['a.ts'], loading, failed: false },
     completeMention: calls.mention,
+    mentionKey: (_event, _active, shift) => {
+      calls.listShift.push(shift)
+      return false
+    },
+    steerHead: calls.steer,
     activeSuggestion: 0,
     draft,
     isComposing: () => false,
@@ -77,6 +85,8 @@ function setup(
   const calls: Calls = {
     send: vi.fn<(intent?: unknown) => void>(),
     mention: vi.fn<(path: string) => void>(),
+    steer: vi.fn<() => boolean>(() => true),
+    listShift: [],
     edits: []
   }
   render(<Composer draft={draft} calls={calls} autocomplete={autocomplete} loading={loading} />)
@@ -152,4 +162,22 @@ it('picks on the swapped Shift+Enter send instead of sending a half-typed mentio
   expect(open.send).not.toHaveBeenCalled()
   expect(early.defaultPrevented).toBe(true)
   expect(loading.send).not.toHaveBeenCalled()
+})
+
+it('hands the @ list the swapped Shift+Enter as the Enter that picks', () => {
+  swapKeys()
+  const calls = setup('@a', MENTION)
+  press({ shiftKey: true })
+  press()
+  expect(calls.listShift).toEqual([false, false])
+})
+
+it('steers on Cmd/Ctrl+Shift+Enter over an open picker when the keys are swapped', () => {
+  swapKeys()
+  const calls = setup('@a', MENTION)
+  const event = press({ shiftKey: true, ctrlKey: true, metaKey: true })
+  expect(calls.listShift).toEqual([true])
+  expect(calls.mention).not.toHaveBeenCalled()
+  expect(calls.steer).toHaveBeenCalledTimes(1)
+  expect(event.defaultPrevented).toBe(true)
 })

@@ -28,8 +28,13 @@ export type UseNativeChatComposerKeyDownArgs = {
   autocomplete: ComposerAutocomplete
   mentionFiles: NativeChatMentionFiles
   completeMention: (path: string) => void
-  /** The `@` list's own keys first (a bot's chats, a pill's chat list); true when it took the key. */
-  mentionKey?: (event: KeyboardEvent<HTMLElement>, activeSuggestion: number) => boolean
+  /** The `@` list's own keys first (a bot's chats, a pill's chat list); true when it took the key.
+   *  `shift` is the Shift the key means to a list: none on the Shift+Enter that sends when swapped. */
+  mentionKey?: (
+    event: KeyboardEvent<HTMLElement>,
+    activeSuggestion: number,
+    shift: boolean
+  ) => boolean
   activeSuggestion: number
   draft: string
   /** Image chips count as composer content, like typed text. */
@@ -91,7 +96,14 @@ export function useNativeChatComposerKeyDown({
       if (event.key === 'Escape' && event.defaultPrevented && autocomplete.mode === 'none') {
         return
       }
-      if (mentionKey?.(event, activeSuggestion)) {
+      // With the keys swapped, a bare Enter is the new line Shift+Enter makes, and Shift+Enter sends.
+      // Chords with Cmd/Ctrl or Alt keep their meaning.
+      const bare = !event.altKey && !event.metaKey && !event.ctrlKey
+      const swapped = swapEnter && event.key === 'Enter' && bare
+      // Lists pick on the key that sends, so with the keys swapped they read Shift+Enter as Enter
+      // and never send a half-typed token.
+      const listShift = event.shiftKey && !swapped
+      if (mentionKey?.(event, activeSuggestion, listShift)) {
         return
       }
 
@@ -107,12 +119,8 @@ export function useNativeChatComposerKeyDown({
           setActiveSuggestion((index) => (index - 1 + items.length) % items.length)
           return
         }
-        // Shift keeps its own meaning: focus back for Tab, and a newline for Enter. With the keys
-        // swapped Shift+Enter is the send, so it picks too and never sends a half-typed token.
-        const picks =
-          event.key === 'Tab'
-            ? !event.shiftKey
-            : event.key === 'Enter' && (swapEnter || !event.shiftKey)
+        // Shift keeps its own meaning: a newline for Enter, focus back for Tab.
+        const picks = (event.key === 'Enter' || event.key === 'Tab') && !listShift
         if (picks && items.length > 0) {
           event.preventDefault()
           if (autocomplete.mode === 'mention') {
@@ -149,10 +157,7 @@ export function useNativeChatComposerKeyDown({
         }
         return
       }
-      // With the keys swapped, a bare Enter is the new line Shift+Enter makes, and Shift+Enter sends.
-      // Chords with Cmd/Ctrl or Alt keep their meaning, and an open picker still picks on Enter.
-      const bare = !event.altKey && !event.metaKey && !event.ctrlKey
-      const shift = swapEnter && event.key === 'Enter' && bare ? !event.shiftKey : event.shiftKey
+      const shift = swapped ? !event.shiftKey : event.shiftKey
       // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
       const recallingDown =
         event.key === 'ArrowDown' &&
