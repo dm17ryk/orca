@@ -61,12 +61,14 @@ Drop a patch once an upstream release includes its PR, and renumber the ones aft
 
 ## Regenerating the patches
 
-Run these when the fork's changes change. Use the upstream release tag the changes were
-made on as the base, and leave out the commits that only touch `.github/workflows/`:
+Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the
+changes were made on as the base, and leave out the commits that only touch `.github/workflows/`.
+This removes only the fork's own patches: 0004 and the carried PRs come from the sections above
+and stay as they are.
 
 ```bash
 git log --reverse --no-merges --format=%H v<base-tag>..main -- ':!.github/workflows' > fork/commits.txt
-rm -f fork/patches/*.patch
+rm -f fork/patches/000[1-3]-*.patch
 i=0
 while read sha; do
   i=$((i+1))
@@ -78,7 +80,7 @@ Then check that the series still applies to the tag:
 
 ```bash
 git worktree add --detach ../orca-patch-test v<base-tag>
-git -C ../orca-patch-test am --3way fork/patches/*.patch
+git -C ../orca-patch-test am --3way "$PWD"/fork/patches/*.patch
 ```
 
 ## Upstream bumps

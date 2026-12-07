@@ -1,5 +1,5 @@
 From 8649c05872e17446acbfab54a712a3e50c54dd31 Mon Sep 17 00:00:00 2001
-From: t <t@t>
+From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:43 +0200
 Subject: [PATCH] fix: start a fresh Claude conversation when the stored
  transcript is gone (stablyai/orca#59183)

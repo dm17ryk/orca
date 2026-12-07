@@ -1,5 +1,5 @@
 From ac7fcac0aef5e45af354252b0ad6daa4c4c12bd9 Mon Sep 17 00:00:00 2001
-From: t <t@t>
+From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:44 +0200
 Subject: [PATCH] fix(windows): keep System32 ahead of Git for Windows' MSYS
  directories in Orca's PATH (stablyai/orca#57329)

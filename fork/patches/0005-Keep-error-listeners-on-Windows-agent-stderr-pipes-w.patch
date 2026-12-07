@@ -1,5 +1,5 @@
 From 2132e998320fac7fceecf892628b0e2062a9f6bb Mon Sep 17 00:00:00 2001
-From: t <t@t>
+From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:41 +0200
 Subject: [PATCH] Keep error listeners on Windows agent stderr pipes while
  running (stablyai/orca#54802)
