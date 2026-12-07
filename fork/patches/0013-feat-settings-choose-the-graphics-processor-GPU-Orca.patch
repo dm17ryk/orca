@@ -1,6 +1,6 @@
-From 6c0c4b28419a009774baaeb6a7820d9679f7f55c Mon Sep 17 00:00:00 2001
-From: t <t@t>
-Date: Tue, 8 Dec 2026 01:26:44 +0200
+From 0aebb4f5c1219af82c588baf2c5075fcf28e71a4 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
  on (stablyai/orca#59802)
 

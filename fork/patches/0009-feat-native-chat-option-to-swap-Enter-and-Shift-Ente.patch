@@ -1,6 +1,6 @@
-From ebe56035355a7b26aa1a24c9211c90bb53771bbd Mon Sep 17 00:00:00 2001
-From: t <t@t>
-Date: Mon, 7 Dec 2026 21:11:44 +0200
+From 64724c2f477e7e4c774da0dd28fb5d35f782b804 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Tue, 8 Dec 2026 01:34:53 +0200
 Subject: [PATCH] feat(native-chat): option to swap Enter and Shift+Enter in
  the chat composer (fork only)
 
