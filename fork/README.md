@@ -93,6 +93,11 @@ git -C ../orca-patch-test am --3way "$PWD"/fork/patches/*.patch
 
 ## Upstream bumps
 
-When the next upstream stable tag comes out, `git am --3way` either applies the series
-cleanly or the release job fails before anything is built. If it fails, rebase the
-patches by hand on the new tag, regenerate `fork/patches/`, and push.
+When the next upstream stable tag comes out, the release job applies the series one patch at a
+time with `git am --3way`. 0001-0003 are required: if one of them no longer applies, the job
+fails before anything is built. A carried-PR patch (0004 and later) that no longer applies is
+skipped: the release is still built and published, its notes list the skipped patches, and the
+job opens (or comments on) a "Fork patches no longer apply to T" issue. A failed scheduled run
+opens a "Fork release failed" issue. Either way, rebase the patches by hand on the new tag,
+regenerate `fork/patches/`, push, and run the workflow with `rebuild` to publish the next
+`-dm.<n>` with every patch.

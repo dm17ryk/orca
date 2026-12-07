@@ -3,7 +3,8 @@ name: Fork release
 # Publishes an unsigned Windows build of each new stable stablyai/orca release, as v<version>-dm.1.
 #
 # For the upstream tag T (the latest stable release unless `upstream_tag` is given):
-#   1. Check out T on a branch and apply the fork patches in fork/patches/ (git am --3way).
+#   1. Check out T on a branch and apply the fork patches in fork/patches/ (git am --3way). A
+#      carried-PR patch (0004 and later) that no longer applies is skipped and reported.
 #   2. Stamp package.json to T's version, which the installer's latest.yml and the updater read.
 #   3. Take the orcad template, the mobile web page, the Windows agent-browser driver and the two
 #      Windows ripgrep binaries from the official T installer. The template pins their checksums,
@@ -39,6 +40,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: fork-release
@@ -105,6 +107,7 @@ jobs:
           ls "$RUNNER_TEMP/patches"
 
       - name: Fetch the upstream tag and apply the fork patches
+        id: patches
         if: steps.plan.outputs.build == 'true'
         shell: bash
         env:
@@ -117,8 +120,27 @@ jobs:
           git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
           git fetch --no-tags upstream "refs/tags/$TAG:refs/tags/$TAG"
           git checkout -B "release/${RELEASE}" "$TAG"
-          # A patch that no longer applies fails the job here, before anything is built.
-          git am --3way "$RUNNER_TEMP"/patches/*.patch
+          # 0001-0003 make the build a fork build (release URLs, dm.N tags), so the job fails without
+          # them. Every later patch carries an open PR: one that no longer applies to a new upstream
+          # tag is skipped, so a new upstream release still gets a fork build, and the release notes
+          # and an issue name what was left out.
+          required='^000[1-3]-'
+          skipped=''
+          for patch in "$RUNNER_TEMP"/patches/*.patch; do
+            name="$(basename "$patch")"
+            if git am --3way "$patch"; then
+              continue
+            fi
+            git am --abort
+            if [[ "$name" =~ $required ]]; then
+              echo "::error::Fork patch $name no longer applies to $TAG"
+              exit 1
+            fi
+            echo "::warning::Skipped $name: it no longer applies to $TAG"
+            skipped="${skipped}${name}"$'\n'
+          done
+          printf '%s' "$skipped" > "$RUNNER_TEMP/skipped-patches.txt"
+          echo "skipped=$( [ -n "$skipped" ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
 
       - name: Stamp the upstream version into package.json
         if: steps.plan.outputs.build == 'true'
@@ -250,10 +272,47 @@ jobs:
           commit="$(git commit-tree "$(git write-tree)" -p origin/main \
             -m "build: ${RELEASE} sources (stablyai/orca ${TAG} at ${source} plus fork/patches)")"
           git push --force origin "${commit}:refs/heads/release/${RELEASE}"
+          notes="Fork build of stablyai/orca ${TAG} with the fork patches on top. Unsigned Windows installer; the updater skips the publisher check. Includes the official orcad template."
+          if [ -s "$RUNNER_TEMP/skipped-patches.txt" ]; then
+            notes="${notes}"$'\n\n'"Left out because they no longer apply to ${TAG}:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"
+          fi
           gh release create "$RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
             --target "release/${RELEASE}" \
             --title "Orca ${RELEASE#v} (fork of ${TAG})" \
-            --notes "Fork build of stablyai/orca ${TAG} with the fork patches on top. Unsigned Windows installer; the updater skips the publisher check. Includes the official orcad template." \
+            --notes "$notes" \
             --latest \
             dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
+
+      - name: Open an issue for patches left out of the build
+        if: steps.patches.outputs.skipped == 'true' && env.DRY_RUN != 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          RELEASE: ${{ steps.plan.outputs.release }}
+        run: |
+          set -euo pipefail
+          title="Fork patches no longer apply to ${TAG}"
+          body="${RELEASE} was built without these patches. Refresh them on ${TAG} (see fork/README.md) and rebuild:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"$'\n\n'"Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+
+      - name: Open an issue when the fork release fails
+        if: failure() && github.event_name == 'schedule'
+        shell: bash
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          title="Fork release failed for ${TAG:-the latest upstream tag}"
+          body="The scheduled fork release failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
