@@ -1,6 +1,6 @@
-From 7f46a932772933af8e6103058cc4760f2ecf2bcf Mon Sep 17 00:00:00 2001
+From 66d13b33a971fc590d72e6ed4555498136de2278 Mon Sep 17 00:00:00 2001
 From: t <t@t>
-Date: Mon, 7 Dec 2026 20:21:21 +0200
+Date: Mon, 7 Dec 2026 21:11:44 +0200
 Subject: [PATCH] fix(workspace-cleanup): scheduled runs delete only when the
  person turns on unattended deletion (stablyai/orca#59655)
 
@@ -86,8 +86,172 @@ index e1dccca7331b..e2c99b203960 100644
  }
  
  /** The Windows desktop's sync list for one laptop, seen from a browser tab and from its app. */
+diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
+new file mode 100644
+index 000000000000..408a41a3b187
+--- /dev/null
++++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
+@@ -0,0 +1,118 @@
++import { describe, expect, it } from 'vitest'
++import type { WorkspaceCleanupRunTrigger } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
++import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
++import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
++import { deleteCheckedWorkspace } from './workspace-cleanup-checked-deletion'
++import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
++import {
++  createFolderDeletionGuards,
++  mayDeleteWorkspacesOnTrigger
++} from './workspace-cleanup-unattended-guard'
++
++const ref = {
++  worktreeId: 'repo-1::/tmp/checkout',
++  repoId: 'repo-1',
++  repoName: 'repo',
++  displayName: 'checkout',
++  branch: 'feature',
++  path: '/tmp/checkout'
++}
++
++// oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the checked deletion reads only ref and repo.
++const workspace = {
++  ref,
++  repo: { id: 'repo-1', path: '/tmp/repo', displayName: 'repo', badgeColor: '', addedAt: 0 }
++} as unknown as WorkspaceCleanupWorkspace
++
++async function archiveOnce(
++  trigger: WorkspaceCleanupRunTrigger
++): Promise<{ outcome: Awaited<ReturnType<typeof deleteCheckedWorkspace>>; archived: string[] }> {
++  const archived: string[] = []
++  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the checked deletion only calls these members here.
++  const runtime = {
++    getExistingOrchestrationDb: () => null,
++    archiveManagedWorktree: async (selector: string) => {
++      archived.push(selector)
++      return { branch: 'feature' }
++    }
++  } as unknown as OrcaRuntimeService
++  const store = partialRuntimeStore({
++    getSettings: () => ({ workspaceCleanupUnattendedDeletion: false }),
++    getGitHubCache: () => ({ pr: {}, issue: {} })
++  })
++  const outcome = await deleteCheckedWorkspace({
++    runtime,
++    store,
++    workspace,
++    recheck: { action: 'archive', reason: 'merged' },
++    readAutomationIndex: () => ({
++      automationsById: new Map(),
++      getRun: () => undefined,
++      recurringTargetWorktreeIds: new Set()
++    }),
++    mayDelete: () => mayDeleteWorkspacesOnTrigger({ settings: store.getSettings(), trigger })
++  })
++  return { outcome, archived }
++}
++
++describe('archive verdicts under the unattended-deletion switch', () => {
++  it('holds the archive on an unattended run with the switch off', async () => {
++    for (const trigger of ['startup', 'hourly', 'settings'] as const) {
++      const { outcome, archived } = await archiveOnce(trigger)
++      expect(archived, trigger).toEqual([])
++      expect(outcome, trigger).toEqual({ outcome: 'kept', keepCause: 'unattended-deletion-off' })
++    }
++  })
++
++  it('still archives on a run the person started', async () => {
++    for (const trigger of ['run-now', 'cli'] as const) {
++      const { outcome, archived } = await archiveOnce(trigger)
++      expect(archived, trigger).toEqual([`id:${ref.worktreeId}`])
++      expect(outcome, trigger).toEqual({
++        outcome: 'archived',
++        reason: 'merged',
++        branchKept: 'feature'
++      })
++    }
++  })
++})
++
++describe('createFolderDeletionGuards', () => {
++  /** A switch the test flips between guard calls. */
++  function liveSwitch(initial: boolean): { guard: () => boolean; set: (on: boolean) => void } {
++    let on = initial
++    return {
++      guard: () => on,
++      set: (next) => {
++        on = next
++      }
++    }
++  }
++
++  it('keeps the first answer for a folder key', () => {
++    const guardFor = createFolderDeletionGuards()
++    const live = liveSwitch(true)
++    const first = guardFor('folder-1', live.guard)
++    const second = guardFor('folder-1', live.guard)
++    expect(first?.()).toBe(true)
++    live.set(false)
++    expect(second?.()).toBe(true)
++    expect(first?.()).toBe(true)
++    // Another folder reads the switch afresh.
++    expect(guardFor('folder-2', live.guard)?.()).toBe(false)
++  })
++
++  it('re-reads the switch each time for a workspace outside a folder', () => {
++    for (const key of [null, undefined, '']) {
++      const guardFor = createFolderDeletionGuards()
++      const live = liveSwitch(true)
++      expect(guardFor(key, live.guard)?.(), String(key)).toBe(true)
++      live.set(false)
++      expect(guardFor(key, live.guard)?.(), String(key)).toBe(false)
++    }
++  })
++
++  it('leaves a missing guard missing', () => {
++    expect(createFolderDeletionGuards()('folder-1', undefined)).toBeUndefined()
++  })
++})
+diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
+index 053616bbba4b..2da16bcd3ca4 100644
+--- a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
++++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
+@@ -52,8 +52,10 @@ export async function deleteCheckedWorkspace(args: {
+   recheck: Extract<WorkspaceCleanupEvaluation, { action: 'delete' | 'archive' }>
+   readAutomationIndex: () => BotAutomationIndex
+   signal?: AbortSignal
++  /** Re-read right before Git removes the checkout; false holds it (the unattended safety switch). */
++  mayDelete?: () => boolean
+ }): Promise<RemovalOutcome> {
+-  const { runtime, store, workspace, recheck, readAutomationIndex, signal } = args
++  const { runtime, store, workspace, recheck, readAutomationIndex, signal, mayDelete } = args
+   const { worktreeId, repoId, path, executionHostId } = workspace.ref
+   const selector = `id:${worktreeId}`
+   // Cleanup only collects checkouts owned by this execution host.
+@@ -124,6 +126,11 @@ export async function deleteCheckedWorkspace(args: {
+     if (readAutomationIndex().recurringTargetWorktreeIds.has(worktreeId)) {
+       throw new WorkspaceCleanupHold('bot-workspace-shared')
+     }
++    // The person may have turned scheduled deletion off while this batch awaited its checks.
++    // Archiving removes the checkout too, so the switch holds both.
++    if (mayDelete && !mayDelete()) {
++      throw new WorkspaceCleanupHold('unattended-deletion-off')
++    }
+     if (recheck.action === 'archive') {
+       const archived = await runtime.archiveManagedWorktree(selector, { hostId })
+       return { outcome: 'archived', reason: recheck.reason, branchKept: archived.branch }
+@@ -163,7 +170,10 @@ export async function deleteCheckedWorkspace(args: {
+   } catch (error) {
+     // A veto must reject the queued command so it does not settle as a completed deletion.
+     if (error instanceof WorkspaceCleanupHold) {
+-      return { outcome: 'kept', keepCause: error.keepCause, keptOnRecheck: true }
++      // The safety switch is a setting, not evidence found on re-check: report it as the partition does.
++      return error.keepCause === 'unattended-deletion-off'
++        ? { outcome: 'kept', keepCause: error.keepCause }
++        : { outcome: 'kept', keepCause: error.keepCause, keptOnRecheck: true }
+     }
+     return { outcome: 'failed', error: describeRemovalError(error) }
+   }
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts b/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts
-index 53abfcee08dc..4de193979dfd 100644
+index 53abfcee08dc..0f768b4b0fab 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts
 @@ -16,6 +16,7 @@ import type {
@@ -106,12 +270,17 @@ index 53abfcee08dc..4de193979dfd 100644
  
  export type DecidedCleanupWorkspace = {
    workspace: WorkspaceCleanupWorkspace
-@@ -34,8 +36,13 @@ export type DecidedCleanupWorkspace = {
+@@ -34,18 +36,45 @@ export type DecidedCleanupWorkspace = {
    evaluation: WorkspaceCleanupEvaluation
  }
  
 -/** Splits a pass into report rows, removals to re-check, and the kept rows whose evidence may be reused. */
 -export function partitionDecidedWorkspaceCleanups(decided: readonly DecidedCleanupWorkspace[]): {
++type PartitionedRemoval = DecidedCleanupWorkspace & {
++  reason: WorkspaceCleanupRuleReason
++  mayDelete: () => boolean
++}
++
 +/** Splits a pass into report rows, removals to re-check, and the kept rows whose evidence may be reused.
 + * A run nobody started keeps every would-be removal unless the person opted in. */
 +export function partitionDecidedWorkspaceCleanups(
@@ -121,13 +290,17 @@ index 53abfcee08dc..4de193979dfd 100644
 +): {
    keptRows: WorkspaceCleanupRunRow[]
    keptIds: string[]
-   removals: (DecidedCleanupWorkspace & { reason: WorkspaceCleanupRuleReason })[]
-@@ -43,7 +50,15 @@ export function partitionDecidedWorkspaceCleanups(decided: readonly DecidedClean
+-  removals: (DecidedCleanupWorkspace & { reason: WorkspaceCleanupRuleReason })[]
++  removals: PartitionedRemoval[]
+ } {
    const keptRows: WorkspaceCleanupRunRow[] = []
    const keptIds: string[] = []
-   const removals: (DecidedCleanupWorkspace & { reason: WorkspaceCleanupRuleReason })[] = []
+-  const removals: (DecidedCleanupWorkspace & { reason: WorkspaceCleanupRuleReason })[] = []
++  const removals: PartitionedRemoval[] = []
 +  // Read after evaluation, so turning the safety switch off mid-pass still holds this run.
-+  const mayDelete = mayDeleteWorkspacesOnTrigger({ settings: store.getSettings(), trigger })
++  const mayDeleteNow = () =>
++    mayDeleteWorkspacesOnTrigger({ settings: store.getSettings(), trigger })
++  const mayDelete = mayDeleteNow()
    for (const { workspace, ref, evaluation } of decided) {
 +    if (evaluation.action === 'delete' && !mayDelete) {
 +      // Not a reusable keep: the next run must re-read this workspace before it may delete it.
@@ -136,9 +309,19 @@ index 53abfcee08dc..4de193979dfd 100644
 +      continue
 +    }
      if (evaluation.action === 'delete') {
-       removals.push({ workspace, ref, evaluation, reason: evaluation.reason })
+-      removals.push({ workspace, ref, evaluation, reason: evaluation.reason })
++      // Re-read before each deletion: the switch can go off while a long batch is still running.
++      removals.push({
++        workspace,
++        ref,
++        evaluation,
++        reason: evaluation.reason,
++        mayDelete: mayDeleteNow
++      })
        continue
-@@ -104,6 +119,8 @@ export async function evaluateWorkspaceCleanupPass(args: {
+     }
+     keptRows.push({ ...ref, ...keptRunOutcome(evaluation) })
+@@ -104,6 +133,8 @@ export async function evaluateWorkspaceCleanupPass(args: {
    })
  }
  
@@ -147,7 +330,7 @@ index 53abfcee08dc..4de193979dfd 100644
  const CLEANUP_SETTINGS_KEYS = new Set([
    'workspaceCleanupPolicy',
    'deleteAgentTranscriptsWithWorkspace',
-@@ -156,7 +173,13 @@ export function shouldRecordWorkspaceCleanupRun(
+@@ -156,7 +187,13 @@ export function shouldRecordWorkspaceCleanupRun(
      run.counts.removed === 0 &&
      run.counts.archived === 0 &&
      run.counts.failed === 0 &&
@@ -162,6 +345,52 @@ index 53abfcee08dc..4de193979dfd 100644
    return (
      !isScheduled ||
      run.error !== undefined ||
+diff --git a/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts b/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
+index e6acf7d8fc4b..63caa3c7020e 100644
+--- a/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
++++ b/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
+@@ -32,6 +32,7 @@ import {
+   createPassBotAutomationIndex,
+   type BotAutomationIndex
+ } from './workspace-cleanup-bot-holds'
++import { createFolderDeletionGuards } from './workspace-cleanup-unattended-guard'
+ 
+ /** The evaluator's verdict plus the checks only a live host can make; any doubt keeps the workspace. */
+ async function decideWorkspaceCleanup(
+@@ -153,6 +154,8 @@ export type CleanupRemovalTarget<TRef> = {
+   workspace: WorkspaceCleanupWorkspace
+   ref: TRef
+   reason: NonNullable<WorkspaceCleanupRunRow['reason']>
++  /** The run's deletion guard, re-read right before Git removes the checkout; omitted allows it. */
++  mayDelete?: () => boolean
+ }
+ 
+ type FolderRecheckResult =
+@@ -201,12 +204,13 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
+       }
+     }
+     const folderRechecks = new Map<string, FolderRecheckResult>()
++    const deletionGuardFor = createFolderDeletionGuards()
+     const results: {
+       ref: TRef
+       reason: NonNullable<WorkspaceCleanupRunRow['reason']>
+       outcome: RemovalOutcome
+     }[] = []
+-    for (const { workspace, ref, reason } of removals) {
++    for (const { workspace, ref, reason, mayDelete } of removals) {
+       if (signal?.aborted) {
+         break
+       }
+@@ -277,7 +281,8 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
+         workspace: entry.workspace,
+         recheck: entry.evaluation,
+         readAutomationIndex,
+-        signal
++        signal,
++        mayDelete: deletionGuardFor(folderKey, mayDelete)
+       })
+       results.push({ ref, reason, outcome })
+     }
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts b/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
 index d692ecee181d..b5ac409c27bf 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
@@ -185,6 +414,226 @@ index d692ecee181d..b5ac409c27bf 100644
        rows.push(...keptRows)
        pass.commit(keptIds)
        await measureRemovalSizes(removals, this.abort.signal)
+diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
+new file mode 100644
+index 000000000000..753da8513252
+--- /dev/null
++++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
+@@ -0,0 +1,214 @@
++import { mkdtempSync, rmSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, expect, it, vi } from 'vitest'
++import { getDefaultWorkspaceCleanupRules } from '../../../shared/workspace-cleanup/workspace-cleanup-policy'
++import type {
++  WorkspaceCleanupRun,
++  WorkspaceCleanupRunTrigger
++} from '../../../shared/workspace-cleanup/workspace-cleanup-run'
++import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
++import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
++import type { DecidedCleanupWorkspace } from './workspace-cleanup-enabled-rules'
++import type * as RunEvidence from './workspace-cleanup-run-evidence'
++import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
++import { WorkspaceCleanupRunner } from './workspace-cleanup-runner'
++
++const recheck = vi.hoisted(() => ({ workspaces: [] as unknown[] }))
++
++vi.mock('./workspace-cleanup-run-evidence', async (importOriginal) => ({
++  ...(await importOriginal<typeof RunEvidence>()),
++  collectWorkspaceCleanupWorkspaces: async () => recheck.workspaces
++}))
++vi.mock('./workspace-cleanup-terminal-activity', () => ({
++  readWorkspaceCleanupTerminalActivity: async () => 'idle'
++}))
++vi.mock('./workspace-cleanup-removal-sizes', () => ({ measureRemovalSizes: async () => {} }))
++// Keeps the test independent of chat databases in this machine's real profile.
++vi.mock('./workspace-cleanup-bot-usage-limit', () => ({
++  createBotUsageLimitHoldChecker: () => ({
++    coldReadsUsed: () => 0,
++    dispose: () => {},
++    checkWorkspace: async () => 'none'
++  })
++}))
++
++const directories: string[] = []
++afterEach(() => {
++  for (const directory of directories.splice(0)) {
++    rmSync(directory, { recursive: true, force: true })
++  }
++})
++
++const NOW = 1_800_000_000_000
++const rules = { ...getDefaultWorkspaceCleanupRules(), merged: { enabled: true, afterMinutes: 0 } }
++const UNATTENDED = ['startup', 'hourly', 'settings'] as const
++
++function makeWorkspace(name: string, localFolderKey?: string): WorkspaceCleanupWorkspace {
++  const ref = {
++    worktreeId: `repo-1::/tmp/${name}`,
++    repoId: 'repo-1',
++    repoName: 'repo',
++    displayName: name,
++    branch: name,
++    path: `/tmp/${name}`
++  }
++  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: fixture provides every field the re-check and checked deletion read.
++  return {
++    ref,
++    identity: ref.worktreeId,
++    folderSiblings: [],
++    localFolderKey,
++    repo: { id: 'repo-1', path: '/tmp/repo', displayName: 'repo', badgeColor: '', addedAt: 0 },
++    removing: false,
++    paneAgentStates: new Map(),
++    input: {
++      reasons: ['merged'],
++      blockers: [],
++      lastActivityAt: 0,
++      git: { checkedAt: NOW, clean: true, merge: { state: 'merged', via: 'git' } }
++    },
++    policy: { enabled: true, rules },
++    readPairedFolderChildren: async () => new Map(),
++    findPairedHeldFolders: async () => new Set<string>()
++  } as unknown as WorkspaceCleanupWorkspace
++}
++
++/** When the person turns the switch off: never, during the checked deletion's own evidence reads
++ * (after the re-check passed, so only the final guard can refuse), or right after the first removal. */
++type SwitchOff = 'never' | 'before-first-removal' | 'after-first-removal'
++
++/** Runs one pass over `workspaces`, all selected for deletion while the switch is `optedIn`. */
++async function runPass(
++  trigger: WorkspaceCleanupRunTrigger,
++  workspaces: readonly WorkspaceCleanupWorkspace[],
++  options: { optedIn: boolean; switchOff: SwitchOff }
++): Promise<{ run: WorkspaceCleanupRun; deleted: string[] }> {
++  const historyDirectory = mkdtempSync(join(tmpdir(), 'orca-cleanup-midrun-'))
++  directories.push(historyDirectory)
++  const settings = {
++    workspaceCleanupPolicy: rules,
++    workspaceCleanupUnattendedDeletion: options.optedIn
++  }
++  const turnOff = (when: SwitchOff) => {
++    if (options.switchOff === when) {
++      settings.workspaceCleanupUnattendedDeletion = false
++    }
++  }
++  recheck.workspaces = [...workspaces]
++  const deleted: string[] = []
++  const store = partialRuntimeStore({
++    getRepos: () => [],
++    getSettings: () => ({ ...settings }),
++    getGitHubCache: () => ({ pr: {}, issue: {} }),
++    listAutomations: () => [],
++    listAutomationRuns: () => []
++  })
++  const runner = new WorkspaceCleanupRunner({
++    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pass only reads these members.
++    runtime: {
++      onClientEvent: () => () => {},
++      notifyWorkspaceCleanupRunFinished: () => {},
++      getExistingOrchestrationDb: () => {
++        turnOff('before-first-removal')
++        return null
++      },
++      removeManagedWorktree: async (selector: string) => {
++        deleted.push(selector)
++        turnOff('after-first-removal')
++        return {}
++      }
++    } as unknown as OrcaRuntimeService,
++    store,
++    historyDirectory
++  })
++  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: drives the private pass with a verdict the evaluator already reached.
++  const internals = runner as unknown as {
++    enabledRules: Set<string>
++    evaluate: () => Promise<DecidedCleanupWorkspace[]>
++    execute: (trigger: WorkspaceCleanupRunTrigger) => Promise<WorkspaceCleanupRun>
++  }
++  internals.enabledRules = new Set(['repo-1:merged'])
++  internals.evaluate = async () =>
++    workspaces.map((workspace) => ({
++      workspace,
++      ref: workspace.ref,
++      evaluation: { action: 'delete', reason: 'merged' } as const
++    }))
++  const run = await internals.execute(trigger)
++  return { run, deleted }
++}
++
++it('holds a scheduled removal when the switch goes off after the run selected it', async () => {
++  const workspace = makeWorkspace('checkout')
++  for (const trigger of UNATTENDED) {
++    const { run, deleted } = await runPass(trigger, [workspace], {
++      optedIn: true,
++      switchOff: 'before-first-removal'
++    })
++    expect(deleted, trigger).toEqual([])
++    expect(run.rows, trigger).toEqual([
++      { ...workspace.ref, outcome: 'kept', reason: 'merged', keepCause: 'unattended-deletion-off' }
++    ])
++    expect(run.counts, trigger).toEqual({ removed: 0, archived: 0, kept: 1, failed: 0 })
++  }
++})
++
++it('holds the rest of a standalone batch once the switch goes off', async () => {
++  const deep = makeWorkspace('a/deep')
++  const shallow = makeWorkspace('b')
++  const { run, deleted } = await runPass('hourly', [deep, shallow], {
++    optedIn: true,
++    switchOff: 'after-first-removal'
++  })
++  expect(deleted).toEqual([`id:${deep.ref.worktreeId}`])
++  expect(run.rows.map((row) => [row.displayName, row.outcome, row.keepCause])).toEqual([
++    ['a/deep', 'removed', undefined],
++    ['b', 'kept', 'unattended-deletion-off']
++  ])
++  expect(run.counts.kept).toBe(1)
++})
++
++it('never leaves a folder workspace half removed when the switch goes off mid-group', async () => {
++  const members = [makeWorkspace('folder/a', 'folder-1'), makeWorkspace('folder/b', 'folder-1')]
++  const finished = await runPass('hourly', members, {
++    optedIn: true,
++    switchOff: 'after-first-removal'
++  })
++  expect(finished.deleted).toHaveLength(2)
++  expect(finished.run.counts).toEqual({ removed: 2, archived: 0, kept: 0, failed: 0 })
++
++  const held = await runPass('hourly', members, {
++    optedIn: true,
++    switchOff: 'before-first-removal'
++  })
++  expect(held.deleted).toEqual([])
++  expect(held.run.rows.map((row) => row.keepCause)).toEqual([
++    'unattended-deletion-off',
++    'unattended-deletion-off'
++  ])
++  expect(held.run.counts).toEqual({ removed: 0, archived: 0, kept: 2, failed: 0 })
++})
++
++it('still deletes when the switch stays on, and on a run the person started', async () => {
++  const workspace = makeWorkspace('checkout')
++  const scheduled = await runPass('hourly', [workspace], { optedIn: true, switchOff: 'never' })
++  expect(scheduled.deleted).toEqual([`id:${workspace.ref.worktreeId}`])
++  expect(scheduled.run.counts).toEqual({ removed: 1, archived: 0, kept: 0, failed: 0 })
++  // A person-started run ignores the switch: off from the start, or turned off right before removal.
++  for (const trigger of ['run-now', 'cli'] as const) {
++    for (const optedIn of [false, true]) {
++      const started = await runPass(trigger, [workspace], {
++        optedIn,
++        switchOff: optedIn ? 'before-first-removal' : 'never'
++      })
++      expect(started.deleted, `${trigger} ${optedIn}`).toEqual([`id:${workspace.ref.worktreeId}`])
++      expect(started.run.counts, `${trigger} ${optedIn}`).toEqual({
++        removed: 1,
++        archived: 0,
++        kept: 0,
++        failed: 0
++      })
++    }
++  }
++})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts
 new file mode 100644
 index 000000000000..8882ffcb1c18
@@ -314,10 +763,10 @@ index 000000000000..8882ffcb1c18
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts
 new file mode 100644
-index 000000000000..a1bfb8c2a2a6
+index 000000000000..c5eb409da3a5
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,53 @@
 +import { resolveHostOwnedSetting } from '../../../shared/settings/host-owned-settings'
 +import type { WorkspaceCleanupRunTrigger } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 +
@@ -331,6 +780,34 @@ index 000000000000..a1bfb8c2a2a6
 +export type WorkspaceCleanupDeletionGuard = {
 +  settings: Readonly<Record<string, unknown>>
 +  trigger: WorkspaceCleanupRunTrigger
++}
++
++type DeletionGuard = () => boolean
++
++/**
++ * A folder workspace's worktrees go together or not at all, so its members share one answer: the
++ * switch is read right before the group's first removal, and the rest follow it. A standalone
++ * workspace keeps reading the switch before its own removal.
++ */
++export function createFolderDeletionGuards(): (
++  folderKey: string | null | undefined,
++  mayDelete: DeletionGuard | undefined
++) => DeletionGuard | undefined {
++  const answers = new Map<string, boolean>()
++  return (folderKey, mayDelete) => {
++    if (!folderKey || !mayDelete) {
++      return mayDelete
++    }
++    return () => {
++      const known = answers.get(folderKey)
++      if (known !== undefined) {
++        return known
++      }
++      const answer = mayDelete()
++      answers.set(folderKey, answer)
++      return answer
++    }
++  }
 +}
 +
 +/** Run rules now and the CLI always may delete; any other run only when the person opted in. */
