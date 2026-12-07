@@ -123,21 +123,40 @@ jobs:
           # 0001-0003 make the build a fork build (release URLs, dm.N tags), so the job fails without
           # them. Every later patch carries an open PR: one that no longer applies to a new upstream
           # tag is skipped, so a new upstream release still gets a fork build, and the release notes
-          # and an issue name what was left out.
+          # and an issue name what was left out. fork/patches/depends lists patches cut on top of
+          # another one ("0009 0004"): such a patch is skipped with the one it needs.
           required='^000[1-3]-'
+          depends="$RUNNER_TEMP/patches/depends"
           skipped=''
+          skipped_numbers=' '
           for patch in "$RUNNER_TEMP"/patches/*.patch; do
             name="$(basename "$patch")"
-            if git am --3way "$patch"; then
-              continue
+            number="${name%%-*}"
+            missing=''
+            if [ -f "$depends" ]; then
+              for need in $(awk -v n="$number" '$1 == n { for (i = 2; i <= NF; i++) print $i }' "$depends"); do
+                if [[ "$skipped_numbers" == *" $need "* ]]; then
+                  missing="$need"
+                  break
+                fi
+              done
             fi
-            git am --abort
+            if [ -n "$missing" ]; then
+              reason="it needs $missing, which was skipped"
+            elif git am --3way "$patch"; then
+              continue
+            else
+              # A patch git am could not even start on leaves no session to abort.
+              git am --abort || true
+              reason="it no longer applies to $TAG"
+            fi
             if [[ "$name" =~ $required ]]; then
-              echo "::error::Fork patch $name no longer applies to $TAG"
+              echo "::error::Fork patch $name was not applied: $reason"
               exit 1
             fi
-            echo "::warning::Skipped $name: it no longer applies to $TAG"
-            skipped="${skipped}${name}"$'\n'
+            echo "::warning::Skipped $name: $reason"
+            skipped="${skipped}${name} (${reason})"$'\n'
+            skipped_numbers="${skipped_numbers}${number} "
           done
           printf '%s' "$skipped" > "$RUNNER_TEMP/skipped-patches.txt"
           echo "skipped=$( [ -n "$skipped" ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
@@ -274,7 +293,7 @@ jobs:
           git push --force origin "${commit}:refs/heads/release/${RELEASE}"
           notes="Fork build of stablyai/orca ${TAG} with the fork patches on top. Unsigned Windows installer; the updater skips the publisher check. Includes the official orcad template."
           if [ -s "$RUNNER_TEMP/skipped-patches.txt" ]; then
-            notes="${notes}"$'\n\n'"Left out because they no longer apply to ${TAG}:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"
+            notes="${notes}"$'\n\n'"Fork patches left out of this build:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"
           fi
           gh release create "$RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
@@ -294,7 +313,7 @@ jobs:
           set -euo pipefail
           title="Fork patches no longer apply to ${TAG}"
           body="${RELEASE} was built without these patches. Refresh them on ${TAG} (see fork/README.md) and rebuild:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"$'\n\n'"Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number,title --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
           else
@@ -310,7 +329,11 @@ jobs:
           set -euo pipefail
           title="Fork release failed for ${TAG:-the latest upstream tag}"
           body="The scheduled fork release failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
+          # A skipped patch can break a later one that still applied, so name them here too.
+          if [ -s "$RUNNER_TEMP/skipped-patches.txt" ]; then
+            body="${body}"$'\n\n'"Fork patches left out of this build:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"
+          fi
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number,title --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
           else

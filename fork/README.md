@@ -97,7 +97,10 @@ When the next upstream stable tag comes out, the release job applies the series 
 time with `git am --3way`. 0001-0003 are required: if one of them no longer applies, the job
 fails before anything is built. A carried-PR patch (0004 and later) that no longer applies is
 skipped: the release is still built and published, its notes list the skipped patches, and the
-job opens (or comments on) a "Fork patches no longer apply to T" issue. A failed scheduled run
+job opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
+names patches cut on top of another one (`0009 0004`): such a patch is skipped together with the
+patch it needs, so it never applies half a feature. Add a line there when a new patch is cut on top
+of another carried patch. A failed scheduled run
 opens a "Fork release failed" issue. Either way, rebase the patches by hand on the new tag,
 regenerate `fork/patches/`, push, and run the workflow with `rebuild` to publish the next
 `-dm.<n>` with every patch.
