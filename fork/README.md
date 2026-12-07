@@ -33,8 +33,8 @@ Drop it once an upstream release includes the PR.
 When the PR's base on `main` holds upstream changes to the same files that the release tag does
 not have yet, the plain squash conflicts with the tag. Then rebuild 0004 on the tag with those
 changes folded in: apply 0001-0003 to the tag, cherry-pick the missing upstream commits, apply the
-plain squash, and export the result as one commit. The v1.4.294 series carries upstream
-stablyai/orca#59142 this way.
+plain squash, and export the result as one commit. Go back to the plain squash once a tag holds
+those changes: the v1.4.294 series folded in upstream stablyai/orca#59142, and v1.4.295 has it.
 
 ## Carried upstream PRs
 

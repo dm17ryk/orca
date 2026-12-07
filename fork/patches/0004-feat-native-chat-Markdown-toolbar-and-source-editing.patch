@@ -1,11 +1,9 @@
-From ae179da82532ac20ca9d761f348adf08c6567b69 Mon Sep 17 00:00:00 2001
+From 83238c3ebf2ee1cb2f2b76e7930399504c673243 Mon Sep 17 00:00:00 2001
 From: t <t@t>
-Date: Mon, 7 Dec 2026 11:12:19 +0200
+Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
  chat composer (stablyai/orca#57368)
 
-Includes upstream stablyai/orca#59142 (8ef9ab6cb925), which the PR builds on and which is not in
-v1.4.294. Drop that part once the release tag includes it.
 
 diff --git a/.oxlintrc.json b/.oxlintrc.json
 index f71c97284872..247a7791cc22 100644
@@ -1055,7 +1053,7 @@ index 000000000000..c7e99115233b
 +  }
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
-index b6494b5f19f4..2117fe7cdcd1 100644
+index 9e482749309b..2117fe7cdcd1 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 @@ -9,7 +9,8 @@ const MARK_CLASS = {
@@ -1097,26 +1095,6 @@ index b6494b5f19f4..2117fe7cdcd1 100644
      }
    }
    const line = (number: number, className: string): void => {
-@@ -97,8 +109,8 @@ export function chunkDecorations(
- }
- 
- /** How many lines a code block's frame spans, or null when it is too long to style. */
--export function framedCodeLines(index: PromptTextIndex, block: CodeBlock): number | null {
--  const lines = (block.close ?? index.line(block.body.to)) - block.open + 1
-+export function framedCodeLines(_index: PromptTextIndex, block: CodeBlock): number | null {
-+  const lines = block.close - block.open + 1
-   return lines <= MAX_FRAMED_CODE_LINES ? lines : null
- }
- 
-@@ -110,7 +122,7 @@ function codeDecorations(
-   lineStyles: boolean
- ): Decoration[] {
-   const decorations: Decoration[] = []
--  const last = block.close ?? index.line(block.body.to)
-+  const last = block.close
-   for (let number = block.open; lineStyles && number <= last; number++) {
-     const fence = number === block.open || number === block.close ? ' nc-md-code-fence' : ''
-     const first = number === block.open ? ' nc-md-code-first' : ''
 @@ -179,10 +191,9 @@ export function revealDecorations(
    const onLine = (number: number | null): boolean =>
      number !== null && number >= fromLine && number <= toLine
@@ -1131,15 +1109,6 @@ index b6494b5f19f4..2117fe7cdcd1 100644
      }
    }
    const revealLine = (number: number): void => {
-@@ -210,7 +221,7 @@ export function revealDecorations(
-   }
-   for (const block of syntax.code) {
-     for (const number of [block.open, block.close]) {
--      if (number !== null && onLine(number)) {
-+      if (onLine(number)) {
-         revealLine(number)
-       }
-     }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
 index b68526388663..9b460fb085fc 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
@@ -1309,7 +1278,7 @@ index 141330812b68..c8c1ccd05c45 100644
          chunk.to === newTail[index].to
      )
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
-index 20f342358510..b257a1485a41 100644
+index 58b87ec03755..b257a1485a41 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
 @@ -32,12 +32,182 @@ describe('composer Markdown syntax', () => {
@@ -1496,47 +1465,14 @@ index 20f342358510..b257a1485a41 100644
    })
  
    it('finds headings inside quotes and lists, and survives a bare carriage return', () => {
-@@ -46,16 +216,21 @@ describe('composer Markdown syntax', () => {
-     expect(styled('progress\r# done').marks).toEqual([])
-   })
- 
--  it('keeps an unclosed fence open to the end and leaves fence text out of the Markdown', () => {
--    expect(styled('see\n```\n**not bold**').code).toEqual([
--      { lines: [1, null], language: '', body: '**not bold**' }
--    ])
--    expect(styled('see\n```\n**not bold**').marks).toEqual([])
--    // A list item's block ends where the item does; an unindented fence then opens its own block.
--    const listed = styled('- ```js\n  x\n```\nmore')
--    expect(listed.code).toEqual([
--      { lines: [0, null], language: 'js', body: '  x' },
--      { lines: [2, null], language: '', body: 'more' }
-+  it('leaves an unclosed fence and its body plain instead of framing or parsing them as Markdown', () => {
-+    expect(styled('t\n```ts\nt')).toMatchObject({ code: [], marks: [], lines: [] })
-+    expect(styled('```py\n# comment\ndef __init__(self, *a, **kw):')).toMatchObject({
-+      code: [],
-+      marks: [],
-+      lines: []
-+    })
-+    // Once closed, only the fenced region becomes a code block; surrounding text stays Markdown.
-+    expect(styled('t\n```ts\nconst x = 1\n```\n**after**')).toMatchObject({
-+      code: [{ lines: [1, 3], language: 'ts', body: 'const x = 1' }],
-+      marks: ['strong:**after**']
-+    })
-+    // A list item's unclosed fence ends where the item does; a later closed fence still frames.
-+    expect(styled('- ```js\n  x\n```\nmore\n```').code).toEqual([
-+      { lines: [2, 4], language: '', body: 'more' }
-     ])
-     expect(styled('- ```\n  x\n**bold**').marks).toEqual(['strong:**bold**'])
-   })
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
-index 716c598abe0a..4c259ffa25fc 100644
+index 4cdc5748312f..4c259ffa25fc 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
-@@ -4,20 +4,36 @@ import remarkParse from 'remark-parse'
+@@ -4,19 +4,36 @@ import remarkParse from 'remark-parse'
  import remarkGfm from 'remark-gfm'
  import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
  import {
--  closesFence,
 -  fencedLines,
 -  openingFence,
 -  type FencedBlock
@@ -1576,14 +1512,14 @@ index 716c598abe0a..4c259ffa25fc 100644
    /** `-`, `*` or `+` drawn as a dot, and `[ ]`/`[x]` drawn as a checkbox, until the caret touches. */
    bullets: Range[]
    tasks: (Range & { checked: boolean })[]
-@@ -26,20 +42,29 @@ export type MarkdownSyntax = {
+@@ -25,20 +42,29 @@ export type MarkdownSyntax = {
  
  type Range = { from: number; to: number }
  
--/** A fenced block by line: the opening fence, its body, and the closing fence when there is one. */
+-/** A closed fenced block by line: the opening fence, its body, and its closing fence. */
 -export type CodeBlock = {
 -  open: number
--  close: number | null
+-  close: number
 -  /** The line's info string, which the language picker rewrites. */
 -  info: Range
 -  language: string
@@ -1617,7 +1553,7 @@ index 716c598abe0a..4c259ffa25fc 100644
  // Bigger blocks stay plain: parsing one costs about 3 ms per keystroke at this size.
  const MAX_PARSED_BLOCK = 5_000
  // Emphasis matching grows faster than the text with many delimiters, as does redrawing their runs.
-@@ -54,113 +79,106 @@ function delimiterCount(text: string): number {
+@@ -53,113 +79,106 @@ function delimiterCount(text: string): number {
    return count
  }
  
@@ -1737,30 +1673,31 @@ index 716c598abe0a..4c259ffa25fc 100644
 -  return { syntax, blocks, chunks }
 -}
 -
--/** Blank-line separated blocks, with every fenced code block as its own chunk. */
+-/** Blank-line separated blocks, with every closed fenced code block as its own chunk. Unclosed
+- *  fences and their bodies stay plain: not framed as code and not parsed as Markdown. */
 -function* markdownChunks(text: string): Generator<MarkdownChunk> {
 -  let open: MarkdownChunk | null = null
 -  let code: FencedBlock | null = null
+-  let codeStart: { line: number; from: number } | null = null
 -  for (const { line, index, block, closes } of fencedLines(text)) {
--    // A list item's code block ends with the item, closed or not.
+-    // A list item's unclosed fence ends with the item, leaving its lines plain.
 -    if (code && block !== code) {
--      yield open!
--      open = null
 -      code = null
+-      codeStart = null
 -    }
 -    if (block) {
 -      if (block !== code) {
 -        if (open) {
 -          yield open
+-          open = null
 -        }
--        open = { kind: 'code', line: index, from: line.start, to: line.end }
 -        code = block
+-        codeStart = { line: index, from: line.start }
 -      }
--      open!.to = line.end
 -      if (closes) {
--        yield open!
--        open = null
+-        yield { kind: 'code', line: codeStart!.line, from: codeStart!.from, to: line.end }
 -        code = null
+-        codeStart = null
 -      }
 -    } else if (line.text.trim() === '') {
 -      if (open) {
@@ -1773,7 +1710,7 @@ index 716c598abe0a..4c259ffa25fc 100644
 -      open = { kind: 'markdown', line: index, from: line.start, to: line.end }
 -    }
 -  }
--  if (open) {
+-  if (!code && open) {
 -    yield open
 -  }
 +  return { syntax, blocks, chunks, definitions }
@@ -1785,16 +1722,15 @@ index 716c598abe0a..4c259ffa25fc 100644
 -  const fence = openingFence(first)!
 -  const infoStart = first.indexOf(fence.marker) + fence.marker.length
 -  const info = first.slice(infoStart)
--  const closed = lines.length > 1 && closesFence(lines.at(-1)!, fence)
 -  const bodyFrom = chunk.from + first.length + 1
 -  return {
 -    open: chunk.line,
--    close: closed ? chunk.line + lines.length - 1 : null,
+-    close: chunk.line + lines.length - 1,
 -    info: { from: chunk.from + infoStart, to: chunk.from + first.length },
 -    language: info.trim().split(/\s/)[0]?.toLowerCase() ?? '',
 -    body: {
 -      from: Math.min(bodyFrom, chunk.to),
--      to: closed ? Math.max(bodyFrom, chunk.to - lines.at(-1)!.length - 1) : chunk.to
+-      to: Math.max(bodyFrom, chunk.to - lines.at(-1)!.length - 1)
 -    }
 -  }
 -}
@@ -1808,7 +1744,7 @@ index 716c598abe0a..4c259ffa25fc 100644
    const lineStarts = [0]
    for (let index = source.indexOf('\n'); index !== -1; index = source.indexOf('\n', index + 1)) {
      lineStarts.push(index + 1)
-@@ -178,11 +196,39 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
+@@ -177,11 +196,39 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
      if (node.type === 'code' || node.type === 'html') {
        return
      }
@@ -1848,7 +1784,7 @@ index 716c598abe0a..4c259ffa25fc 100644
      if (node.type === 'thematicBreak') {
        block.lines.push({ line: firstLine, style: 'rule', marker: { from, to } })
        return
-@@ -235,7 +281,27 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
+@@ -234,7 +281,27 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
    }
    const tree: Root = parser.parse(source)
    visit(tree)
@@ -5071,7 +5007,7 @@ index 000000000000..42a4dda5b8b5
 +  return edit(first, last, insert, first, first + insert.length)
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
-index 4b88593ae3d1..cff10b146df3 100644
+index e9e9c20a3ead..cff10b146df3 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 @@ -9,6 +9,7 @@ import {
@@ -5082,36 +5018,7 @@ index 4b88593ae3d1..cff10b146df3 100644
  import type { NativeChatComposerInput } from './native-chat-composer-input'
  import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
  import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
-@@ -143,8 +144,15 @@ export function useNativeChatComposerKeyDown({
-         }
-         return
-       }
--      // An open picker keeps Shift+Tab for focus and Enter for its own choice.
--      if (autocomplete.mode === 'none' && applyMarkdownKey(event, inputRef?.current ?? null)) {
-+      // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
-+      const recallingDown =
-+        event.key === 'ArrowDown' &&
-+        Boolean(recallRef.current && isNativeChatRecallActive(recallRef.current.position, draft))
-+      if (
-+        autocomplete.mode === 'none' &&
-+        !recallingDown &&
-+        applyMarkdownKey(event, inputRef?.current ?? null)
-+      ) {
-         event.preventDefault()
-         return
-       }
-@@ -230,12 +238,17 @@ function applyMarkdownKey(
-   input: NativeChatComposerInput | null
- ) {
-   const { key, shiftKey } = event
--  if ((key !== 'Enter' && key !== 'Tab') || !input?.applyTextEdit || input.disabled) {
-+  if (
-+    (key !== 'Enter' && key !== 'Tab' && key !== 'ArrowDown' && key !== 'ArrowRight') ||
-+    !input?.applyTextEdit ||
-+    input.disabled
-+  ) {
-     return false
-   }
+@@ -247,6 +248,7 @@ function applyMarkdownKey(
    if (event.altKey || event.metaKey || event.ctrlKey) {
      return false
    }
@@ -5151,10 +5058,10 @@ index 44980ebb5a7b..4e2a9e426a4d 100644
        )}
        onPointerMove={keepFocusWhileMenuCloses(onPointerMove)}
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 298c06382cec..331a55ef967f 100644
+index 8a106e20bc13..1d27ed075f73 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -24262,6 +24262,43 @@
+@@ -24315,6 +24315,43 @@
          "loadingProgress": "{{loaded}} of {{total}}",
          "loading": "Loading attachment…"
        },
@@ -5597,23 +5504,18 @@ index 000000000000..4c62e88ee1fa
 +  )
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
-index 954ec877a685..70f6ff865826 100644
+index 213323d409f4..70f6ff865826 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
-@@ -2,16 +2,18 @@ import { describe, expect, it } from 'vitest'
- import {
-   applyMarkdownTextEdit,
-   markdownKeyEdit,
--  markdownReturnEdit
-+  markdownReturnEdit,
-+  type MarkdownKey
+@@ -5,6 +5,7 @@ import {
+   markdownReturnEdit,
+   type MarkdownKey
  } from './native-chat-markdown-line-edits'
 +import { parsedStructure } from './native-chat-markdown-tree'
  
  // `«` and `»` mark a selection, `|` a caret; the result is written the same way, or null.
--const key = (name: 'Enter' | 'Tab', shift: boolean) => (marked: string) => {
-+const key = (name: MarkdownKey, shift: boolean) => (marked: string) => {
-   const caret = marked.indexOf('|')
+ const key = (name: MarkdownKey, shift: boolean) => (marked: string) => {
+@@ -12,7 +13,7 @@ const key = (name: MarkdownKey, shift: boolean) => (marked: string) => {
    const start = caret === -1 ? marked.indexOf('«') : caret
    const end = caret === -1 ? marked.indexOf('»') - 1 : caret
    const text = marked.replace(/[|«»]/g, '')
@@ -5622,13 +5524,8 @@ index 954ec877a685..70f6ff865826 100644
    if (!edit) {
      return null
    }
-@@ -24,8 +26,20 @@ const enter = key('Enter', false)
- const lineBreak = key('Enter', true)
- const tab = key('Tab', false)
- const shiftTab = key('Tab', true)
-+const arrowDown = key('ArrowDown', false)
-+const arrowRight = key('ArrowRight', false)
-+const shiftArrowDown = key('ArrowDown', true)
+@@ -30,6 +31,15 @@ const arrowRight = key('ArrowRight', false)
+ const shiftArrowDown = key('ArrowDown', true)
  
  describe('markdown line edits', () => {
 +  it('keeps a phone Return plain after a lone tag, which may open HTML', () => {
@@ -5643,7 +5540,7 @@ index 954ec877a685..70f6ff865826 100644
    it('reads a phone Return as Shift+Enter, from either caret order', () => {
      expect(markdownReturnEdit('- a', '- a\n', 3)).toEqual({ text: '- a\n- ', caret: 6 })
      expect(markdownReturnEdit('- a', '- a\n', 4)).toEqual({ text: '- a\n- ', caret: 6 })
-@@ -57,6 +71,10 @@ describe('markdown line edits', () => {
+@@ -61,6 +71,10 @@ describe('markdown line edits', () => {
      expect(enter('intro\n2. text\n   ```js\ncode|')).toBe('intro\n2. text\n   ```js\ncode\n|')
      expect(enter('intro\n\n2. text\n   ```js\nsend me|')).toBeNull()
      expect(enter('1. a\n   more\n2. ```js\n   x\nsend me|')).toBeNull()
@@ -5654,7 +5551,7 @@ index 954ec877a685..70f6ff865826 100644
      // Four columns in, a fence line is code, so the block is still open.
      expect(enter('```\nx\n    ```|')).toBe('```\nx\n    ```\n    |')
    })
-@@ -88,6 +106,189 @@ describe('markdown line edits', () => {
+@@ -92,6 +106,189 @@ describe('markdown line edits', () => {
      expect(lineBreak('1. p\n   - a\n\n   - |')).toBe('1. p\n   - a\n\n2. |')
      expect(lineBreak('-|')).toBeNull()
      expect(lineBreak('|- one')).toBeNull()
@@ -5844,7 +5741,7 @@ index 954ec877a685..70f6ff865826 100644
    })
  
    it('nests and unnests list items with Tab and Shift+Tab', () => {
-@@ -110,6 +311,50 @@ describe('markdown line edits', () => {
+@@ -114,6 +311,33 @@ describe('markdown line edits', () => {
      expect(shiftTab('- a|')).toBeNull()
    })
  
@@ -5875,28 +5772,20 @@ index 954ec877a685..70f6ff865826 100644
 +    expect(lineBreak('>\t  >|')).toBe('>\t  >\n> |')
 +  })
 +
-+  it('steps below a trailing closing fence on ArrowDown or ArrowRight at its end', () => {
-+    expect(arrowDown('```ts\nhello\n```|')).toBe('```ts\nhello\n```\n|')
-+    expect(arrowDown('```ts\nhello\n|```')).toBe('```ts\nhello\n```\n|')
-+    expect(arrowRight('```ts\nhello\n```|')).toBe('```ts\nhello\n```\n|')
-+    expect(arrowRight('```ts\nhello\n|```')).toBeNull()
-+    expect(arrowDown('~~~\nhi\n~~~  |')).toBe('~~~\nhi\n~~~  \n|')
-+    expect(arrowDown('- ```\n  x\n  ```|')).toBe('- ```\n  x\n  ```\n|')
-+    expect(arrowDown('```\n```|')).toBe('```\n```\n|')
-+    expect(shiftArrowDown('```ts\nhello\n```|')).toBeNull()
-+    expect(arrowDown('```ts\nhello\n```\nafter|')).toBeNull()
-+    expect(arrowDown('```ts\nhello\n```|\nafter')).toBeNull()
-+    expect(arrowDown('```ts\nhello|')).toBeNull()
-+    expect(arrowDown('```|')).toBeNull()
+   it('steps below a trailing closing fence on ArrowDown or ArrowRight at its end', () => {
+     expect(arrowDown('```ts\nhello\n```|')).toBe('```ts\nhello\n```\n|')
+     expect(arrowDown('```ts\nhello\n|```')).toBe('```ts\nhello\n```\n|')
+@@ -127,6 +351,8 @@ describe('markdown line edits', () => {
+     expect(arrowDown('```ts\nhello\n```|\nafter')).toBeNull()
+     expect(arrowDown('```ts\nhello|')).toBeNull()
+     expect(arrowDown('```|')).toBeNull()
 +    // Inside HTML a fence is HTML text, so there is no code frame to step out of.
 +    expect(arrowDown('<!--\n```\nx\n```|')).toBeNull()
-+  })
-+
+   })
+ 
    it('indents the code lines a selection covers', () => {
-     expect(tab('```\na|\n```')).toBe('```\na  |\n```')
-     expect(tab('```\n«a\nb»\n```')).toBe('```\n  «a\n  b»\n```')
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
-index dce5e4dc5b1b..d7d5f7abfe28 100644
+index 57b77d1e9ce2..d7d5f7abfe28 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
 @@ -1,15 +1,31 @@
@@ -6024,10 +5913,11 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
      if (cut > 0 || (!outdent && line.text !== '')) {
        const from = line.start + kept
        changes.push({ from, to: from + cut, text: outdent ? '' : INDENT })
-@@ -91,25 +121,206 @@ function indentCode(
+@@ -91,59 +121,206 @@ function indentCode(
    }
  }
  
+-export type MarkdownKey = 'Enter' | 'Tab' | 'ArrowDown' | 'ArrowRight'
 +/** Shift+Enter on code or a table, inside any quotes and list items; null anywhere else. */
 +function blockLineBreak(
 +  text: string,
@@ -6042,10 +5932,16 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
 +  const end = changes && mapOffset(changes, caret)
 +  return changes && { changes, selection: { start: end!, end: end! } }
 +}
-+
+ 
+-/** Moves below a closing fence at the end of the draft, since its line sits inside the code frame. */
+-function exitTrailingCodeBlock(
 +/** A table, inside the innermost quote or list item that holds it; code is found before this. */
 +function nestedBlockBreak(
-+  text: string,
+   text: string,
+-  start: number,
+-  end: number,
+-  key: 'ArrowDown' | 'ArrowRight',
+-  shift: boolean
 +  caret: number,
 +  structure: MarkdownStructure
 +): MarkdownTextEdit | null {
@@ -6084,7 +5980,8 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
 +  text: string,
 +  caret: number,
 +  structure: MarkdownStructure
-+): MarkdownTextEdit | null {
+ ): MarkdownTextEdit | null {
+-  if (shift || start !== end) {
 +  const item = listItemAround(text, caret, structure)
 +  const inside = item && innerText(text, caret, item)
 +  const own = inside && lineAt(inside.text, inside.caret)
@@ -6094,13 +5991,24 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
 +    !QUOTE_MARKER.test(own.text) ||
 +    (own.end >= inside.text.length && lazyBelow(text, caret, Infinity))
 +  ) {
-+    return null
-+  }
+     return null
+   }
+-  const line = lineAt(text, start)
+-  if (line.end !== text.length || (key === 'ArrowRight' && start !== line.end)) {
 +  const changes =
 +    listLineBreak(inside.text, inside.caret) ?? quoteLineBreak(inside.text, inside.caret)
 +  if (!changes) {
-+    return null
-+  }
+     return null
+   }
+-  for (const entry of fencedLines(text)) {
+-    if (entry.line.start === line.start) {
+-      return entry.closes
+-        ? {
+-            changes: [{ from: text.length, to: text.length, text: '\n' }],
+-            selection: { start: text.length + 1, end: text.length + 1 }
+-          }
+-        : null
+-    }
 +  const end = mapOffset(changes, inside.caret)
 +  return outerEdit(item, { changes, selection: { start: end, end } })
 +}
@@ -6133,7 +6041,8 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
 +  const changes = item && !lazy && !held && !parted && listLineBreak(text, caret)
 +  if (!changes) {
 +    return null
-+  }
+   }
+-  return null
 +  const next = applyMarkdownTextEdit(text, { changes, selection: { start: caret, end: caret } })
 +  // Both the item's line, split or ended, and the line the caret moves to stay items or blank.
 +  const starts = structure.listItemLineStarts(next)
@@ -6169,11 +6078,12 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
 +        selection: { start: text.length + 1, end: text.length + 1 }
 +      }
 +    : null
-+}
-+
+ }
+ 
  /** Enter in a fenced code block adds a line instead of sending; Shift+Enter (a phone's Return) also
 - *  continues a list. Tab and Shift+Tab indent a code block's selected lines or nest the list item at
-- *  the caret. Null leaves the key's default: send, a plain newline, or focus moving. */
+- *  the caret. ArrowDown/ArrowRight on a trailing closing fence steps below the block. Null leaves
+- *  the key's default: send, a plain newline, cursor move, or focus moving. */
 + *  continues a list, a quote or a table. Tab and Shift+Tab indent a code block's selected lines or
 + *  nest the list item at the caret. ArrowDown/ArrowRight on a trailing closing fence steps below the
 + *  block. Null leaves the key's default: send, a plain newline, the caret's move, or focus moving.
@@ -6182,16 +6092,16 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
    text: string,
    start: number,
    end: number,
--  key: 'Enter' | 'Tab',
+   key: MarkdownKey,
 -  shift: boolean
-+  key: MarkdownKey,
 +  shift: boolean,
 +  structure: MarkdownStructure
  ): MarkdownTextEdit | null {
--  const block = codeBlockAt(text, start)
-+  if (key === 'ArrowDown' || key === 'ArrowRight') {
+   if (key === 'ArrowDown' || key === 'ArrowRight') {
+-    return exitTrailingCodeBlock(text, start, end, key, shift)
 +    return shift || start !== end ? null : exitTrailingCodeBlock(text, start, key, structure)
-+  }
+   }
+-  const block = codeBlockAt(text, start)
 +  const block = codeBlockAt(text, start, structure)
 +  const lineStart = lineAt(text, start).start
 +  // Only a marker the parser reads opens an item: `2.` under a paragraph, a marker in indented
@@ -6239,7 +6149,7 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
    }
    if (!changes?.length) {
      return null
-@@ -120,18 +331,13 @@ export function markdownKeyEdit(
+@@ -154,18 +331,13 @@ export function markdownKeyEdit(
  
  /** Applies an edit's sorted changes to the text it was made for. */
  export function applyMarkdownTextEdit(text: string, { changes }: MarkdownTextEdit): string {
@@ -6261,7 +6171,7 @@ index dce5e4dc5b1b..d7d5f7abfe28 100644
  export function markdownReturnEdit(
    before: string,
    after: string,
-@@ -144,7 +350,8 @@ export function markdownReturnEdit(
+@@ -178,7 +350,8 @@ export function markdownReturnEdit(
      (offset) =>
        after[offset] === '\n' && after === `${before.slice(0, offset)}\n${before.slice(offset)}`
    )
