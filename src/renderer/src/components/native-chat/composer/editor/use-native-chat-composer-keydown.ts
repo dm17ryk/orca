@@ -107,8 +107,12 @@ export function useNativeChatComposerKeyDown({
           setActiveSuggestion((index) => (index - 1 + items.length) % items.length)
           return
         }
-        // Shift keeps its own meaning: a newline for Enter, focus back for Tab.
-        const picks = (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey
+        // Shift keeps its own meaning: focus back for Tab, and a newline for Enter. With the keys
+        // swapped Shift+Enter is the send, so it picks too and never sends a half-typed token.
+        const picks =
+          event.key === 'Tab'
+            ? !event.shiftKey
+            : event.key === 'Enter' && (swapEnter || !event.shiftKey)
         if (picks && items.length > 0) {
           event.preventDefault()
           if (autocomplete.mode === 'mention') {
