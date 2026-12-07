@@ -134,7 +134,8 @@ jobs:
             number="${name%%-*}"
             missing=''
             if [ -f "$depends" ]; then
-              for need in $(awk -v n="$number" '$1 == n { for (i = 2; i <= NF; i++) print $i }' "$depends"); do
+              # The Windows runner checks the file out with CRLF line ends.
+              for need in $(awk -v n="$number" '{ sub(/\r$/, "") } $1 == n { for (i = 2; i <= NF; i++) print $i }' "$depends"); do
                 if [[ "$skipped_numbers" == *" $need "* ]]; then
                   missing="$need"
                   break
