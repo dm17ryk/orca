@@ -1,0 +1,632 @@
+From a5f0f76d152761ae4d773dc9d36b995a396a8cfc Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Mon, 7 Dec 2026 20:21:21 +0200
+Subject: [PATCH] feat(native-chat): option to swap Enter and Shift+Enter in
+ the chat composer (fork only)
+
+
+diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.swap-enter.test.tsx b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.swap-enter.test.tsx
+new file mode 100644
+index 000000000000..62d3afbb8989
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.swap-enter.test.tsx
+@@ -0,0 +1,183 @@
++// @vitest-environment happy-dom
++
++import React, { useRef } from 'react'
++import { act, cleanup, render, screen } from '@testing-library/react'
++import { afterEach, expect, it, vi, type Mock } from 'vitest'
++import { useAppStore } from '@/store'
++import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
++import type { MarkdownTextEdit } from '../../../../../../shared/native-chat/input/composer/native-chat-markdown-line-edits'
++import type { NativeChatComposerInput } from './native-chat-composer-input'
++import { useNativeChatComposerKeyDown } from './use-native-chat-composer-keydown'
++
++afterEach(() => {
++  cleanup()
++  useAppStore.setState(useAppStore.getInitialState(), true)
++})
++
++function swapKeys(): void {
++  const { settings } = useAppStore.getState()
++  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the test sets one setting on whatever settings the store starts with.
++  useAppStore.setState({ settings: { ...settings, nativeChatComposerSwapEnter: true } as never })
++}
++
++type Calls = {
++  send: Mock<(intent?: unknown) => void>
++  mention: Mock<(path: string) => void>
++  steer: Mock<() => boolean>
++  /** The Shift each key the `@` list saw carried; the list never takes the key here. */
++  listShift: boolean[]
++  edits: MarkdownTextEdit[]
++}
++
++const MENTION: ComposerAutocomplete = { mode: 'mention', query: 'a', triggerKey: '@a' }
++
++function Composer(props: {
++  draft: string
++  calls: Calls
++  autocomplete: ComposerAutocomplete
++  loading: boolean
++}): React.JSX.Element {
++  const { draft, calls, autocomplete, loading } = props
++  // The caret at the draft's end, where a list line's continuation applies.
++  const inputRef = useRef<NativeChatComposerInput | null>({
++    value: draft,
++    selectionStart: draft.length,
++    selectionEnd: draft.length,
++    disabled: false,
++    focus: () => {},
++    select: () => {},
++    setSelectionRange: () => {},
++    applyTextEdit: (edit) => {
++      calls.edits.push(edit)
++      return true
++    }
++  })
++  const onKeyDown = useNativeChatComposerKeyDown({
++    inputRef,
++    autocomplete,
++    mentionFiles: { files: loading ? [] : ['a.ts'], loading, failed: false },
++    completeMention: calls.mention,
++    mentionKey: (_event, _active, shift) => {
++      calls.listShift.push(shift)
++      return false
++    },
++    steerHead: calls.steer,
++    activeSuggestion: 0,
++    draft,
++    isComposing: () => false,
++    completePickerItem: () => {},
++    dispatchPickerCommand: () => {},
++    dismissPicker: () => {},
++    interrupt: undefined,
++    send: calls.send,
++    setActiveSuggestion: () => {},
++    setDraft: () => {},
++    setCaret: () => {}
++  })
++  return <textarea aria-label="Message" onKeyDown={onKeyDown} />
++}
++
++function setup(
++  draft: string,
++  autocomplete: ComposerAutocomplete = { mode: 'none' },
++  loading = false
++): Calls {
++  const calls: Calls = {
++    send: vi.fn<(intent?: unknown) => void>(),
++    mention: vi.fn<(path: string) => void>(),
++    steer: vi.fn<() => boolean>(() => true),
++    listShift: [],
++    edits: []
++  }
++  render(<Composer draft={draft} calls={calls} autocomplete={autocomplete} loading={loading} />)
++  return calls
++}
++
++function press(init: KeyboardEventInit = {}): KeyboardEvent {
++  const event = new KeyboardEvent('keydown', {
++    key: 'Enter',
++    bubbles: true,
++    cancelable: true,
++    ...init
++  })
++  act(() => {
++    screen.getByRole('textbox', { name: 'Message' }).dispatchEvent(event)
++  })
++  return event
++}
++
++it('sends on Enter and leaves Shift+Enter to the editor by default', () => {
++  const calls = setup('hello')
++  press()
++  expect(calls.send).toHaveBeenCalledTimes(1)
++  expect(press({ shiftKey: true }).defaultPrevented).toBe(false)
++  expect(calls.send).toHaveBeenCalledTimes(1)
++})
++
++it('leaves Enter to the editor and sends on Shift+Enter when the keys are swapped', () => {
++  swapKeys()
++  const calls = setup('hello')
++  expect(press().defaultPrevented).toBe(false)
++  expect(calls.send).not.toHaveBeenCalled()
++  expect(press({ shiftKey: true }).defaultPrevented).toBe(true)
++  expect(calls.send).toHaveBeenCalledTimes(1)
++  expect(calls.send).toHaveBeenCalledWith()
++})
++
++it('continues a list on a swapped Enter as Shift+Enter does by default', () => {
++  const byDefault = setup('- a')
++  press({ shiftKey: true })
++  cleanup()
++  swapKeys()
++  const swapped = setup('- a')
++  press()
++  expect(byDefault.edits).toHaveLength(1)
++  expect(swapped.edits).toEqual(byDefault.edits)
++  expect(swapped.send).not.toHaveBeenCalled()
++})
++
++it('keeps the Cmd/Ctrl+Enter send when the keys are swapped', () => {
++  swapKeys()
++  const calls = setup('hello')
++  press({ ctrlKey: true, metaKey: true })
++  expect(calls.send).toHaveBeenCalledWith({ alternate: true })
++})
++
++it('still picks from an open picker on Enter when the keys are swapped', () => {
++  swapKeys()
++  const calls = setup('@a', MENTION)
++  press()
++  expect(calls.mention).toHaveBeenCalledWith('a.ts')
++  expect(calls.send).not.toHaveBeenCalled()
++})
++
++it('picks on the swapped Shift+Enter send instead of sending a half-typed mention', () => {
++  swapKeys()
++  const open = setup('@a', MENTION)
++  press({ shiftKey: true })
++  cleanup()
++  const loading = setup('@a', MENTION, true)
++  const early = press({ shiftKey: true })
++  expect(open.mention).toHaveBeenCalledWith('a.ts')
++  expect(open.send).not.toHaveBeenCalled()
++  expect(early.defaultPrevented).toBe(true)
++  expect(loading.send).not.toHaveBeenCalled()
++})
++
++it('hands the @ list the swapped Shift+Enter as the Enter that picks', () => {
++  swapKeys()
++  const calls = setup('@a', MENTION)
++  press({ shiftKey: true })
++  press()
++  expect(calls.listShift).toEqual([false, false])
++})
++
++it('steers on Cmd/Ctrl+Shift+Enter over an open picker when the keys are swapped', () => {
++  swapKeys()
++  const calls = setup('@a', MENTION)
++  const event = press({ shiftKey: true, ctrlKey: true, metaKey: true })
++  expect(calls.listShift).toEqual([true])
++  expect(calls.mention).not.toHaveBeenCalled()
++  expect(calls.steer).toHaveBeenCalledTimes(1)
++  expect(event.defaultPrevented).toBe(true)
++})
+diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
+index e9e9c20a3ead..0d5be0442b4b 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
+@@ -13,6 +13,7 @@ import type { NativeChatComposerInput } from './native-chat-composer-input'
+ import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
+ import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
+ import { isMacPlatform } from '../../pane/routing/native-chat-shortcut'
++import { useAppStore } from '@/store'
+ import type { NativeChatMentionFiles } from '../pickers/use-native-chat-mention-files'
+ import type { NativeChatComposerSendIntent } from '../submit/native-chat-composer-send-intent'
+ import {
+@@ -27,8 +28,13 @@ export type UseNativeChatComposerKeyDownArgs = {
+   autocomplete: ComposerAutocomplete
+   mentionFiles: NativeChatMentionFiles
+   completeMention: (path: string) => void
+-  /** The `@` list's own keys first (a bot's chats, a pill's chat list); true when it took the key. */
+-  mentionKey?: (event: KeyboardEvent<HTMLElement>, activeSuggestion: number) => boolean
++  /** The `@` list's own keys first (a bot's chats, a pill's chat list); true when it took the key.
++   *  `shift` is the Shift the key means to a list: none on the Shift+Enter that sends when swapped. */
++  mentionKey?: (
++    event: KeyboardEvent<HTMLElement>,
++    activeSuggestion: number,
++    shift: boolean
++  ) => boolean
+   activeSuggestion: number
+   draft: string
+   /** Image chips count as composer content, like typed text. */
+@@ -75,6 +81,7 @@ export function useNativeChatComposerKeyDown({
+   // Read through a ref: the transcript changes on every streamed frame.
+   const recallRef = useRef(recall)
+   recallRef.current = recall
++  const swapEnter = useAppStore((s) => s.settings?.nativeChatComposerSwapEnter === true)
+   return useCallback(
+     (event) => {
+       if (isComposing() || event.nativeEvent.isComposing || event.keyCode === 229) {
+@@ -89,7 +96,14 @@ export function useNativeChatComposerKeyDown({
+       if (event.key === 'Escape' && event.defaultPrevented && autocomplete.mode === 'none') {
+         return
+       }
+-      if (mentionKey?.(event, activeSuggestion)) {
++      // With the keys swapped, a bare Enter is the new line Shift+Enter makes, and Shift+Enter sends.
++      // Chords with Cmd/Ctrl or Alt keep their meaning.
++      const bare = !event.altKey && !event.metaKey && !event.ctrlKey
++      const swapped = swapEnter && event.key === 'Enter' && bare
++      // Lists pick on the key that sends, so with the keys swapped they read Shift+Enter as Enter
++      // and never send a half-typed token.
++      const listShift = event.shiftKey && !swapped
++      if (mentionKey?.(event, activeSuggestion, listShift)) {
+         return
+       }
+ 
+@@ -106,7 +120,7 @@ export function useNativeChatComposerKeyDown({
+           return
+         }
+         // Shift keeps its own meaning: a newline for Enter, focus back for Tab.
+-        const picks = (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey
++        const picks = (event.key === 'Enter' || event.key === 'Tab') && !listShift
+         if (picks && items.length > 0) {
+           event.preventDefault()
+           if (autocomplete.mode === 'mention') {
+@@ -143,6 +157,7 @@ export function useNativeChatComposerKeyDown({
+         }
+         return
+       }
++      const shift = swapped ? !event.shiftKey : event.shiftKey
+       // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
+       const recallingDown =
+         event.key === 'ArrowDown' &&
+@@ -150,7 +165,7 @@ export function useNativeChatComposerKeyDown({
+       if (
+         autocomplete.mode === 'none' &&
+         !recallingDown &&
+-        applyMarkdownKey(event, inputRef?.current ?? null)
++        applyMarkdownKey(event, shift, inputRef?.current ?? null)
+       ) {
+         event.preventDefault()
+         return
+@@ -165,7 +180,7 @@ export function useNativeChatComposerKeyDown({
+         }
+         return
+       }
+-      if (event.key === 'Enter' && !event.shiftKey) {
++      if (event.key === 'Enter' && !shift) {
+         event.preventDefault()
+         if (!modified) {
+           send()
+@@ -225,6 +240,7 @@ export function useNativeChatComposerKeyDown({
+       send,
+       steerHead,
+       chordSteersHead,
++      swapEnter,
+       setActiveSuggestion,
+       setCaret,
+       setDraft
+@@ -232,11 +248,13 @@ export function useNativeChatComposerKeyDown({
+   )
+ }
+ 
++/** `shiftKey` is the Shift the key means, which the swap setting turns around for Enter. */
+ function applyMarkdownKey(
+   event: KeyboardEvent<HTMLElement>,
++  shiftKey: boolean,
+   input: NativeChatComposerInput | null
+ ) {
+-  const { key, shiftKey } = event
++  const { key } = event
+   if (
+     (key !== 'Enter' && key !== 'Tab' && key !== 'ArrowDown' && key !== 'ArrowRight') ||
+     !input?.applyTextEdit ||
+diff --git a/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts b/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts
+index fdf4d7578d0b..725f8c97c285 100644
+--- a/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts
++++ b/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts
+@@ -32,8 +32,13 @@ export type NativeChatMentionChatDrill = {
+   enter: (botId: string) => void
+   back: () => void
+   pick: (chat: NativeChatMentionChat) => void
+-  /** Keys while the `@` list is open; true when the key was the list's. */
+-  onKey: (event: KeyboardEvent<HTMLElement>, highlightedBotId: string | null) => boolean
++  /** Keys while the `@` list is open; true when the key was the list's. `shift` is the Shift the
++   *  key means here, which the swapped send keys clear on Shift+Enter. */
++  onKey: (
++    event: KeyboardEvent<HTMLElement>,
++    highlightedBotId: string | null,
++    shift?: boolean
++  ) => boolean
+ }
+ 
+ export function useNativeChatMentionChatDrill({
+@@ -127,8 +132,12 @@ export function useNativeChatMentionChatDrill({
+   )
+ 
+   const onKey = useCallback(
+-    (event: KeyboardEvent<HTMLElement>, highlightedBotId: string | null): boolean => {
+-      const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
++    (
++      event: KeyboardEvent<HTMLElement>,
++      highlightedBotId: string | null,
++      shift = event.shiftKey
++    ): boolean => {
++      const plain = !shift && !event.altKey && !event.metaKey && !event.ctrlKey
+       if (!picker) {
+         return false
+       }
+@@ -147,7 +156,7 @@ export function useNativeChatMentionChatDrill({
+           (event.key === 'ArrowRight' && plain && atEnd) ||
+           // The chat's own bot alone would be this chat's own bot: its row opens its chats.
+           ((event.key === 'Enter' || event.key === 'Tab') &&
+-            !event.shiftKey &&
++            !shift &&
+             highlightedBotId === picker.selfId)
+         if (!opens) {
+           return false
+@@ -168,7 +177,7 @@ export function useNativeChatMentionChatDrill({
+           return true
+         case 'Enter':
+         case 'Tab': {
+-          if (event.shiftKey) {
++          if (shift) {
+             return false
+           }
+           // Nothing to pick (still loading, or nothing matches) is no send either.
+diff --git a/src/renderer/src/components/native-chat/native-chat-composer-room.ts b/src/renderer/src/components/native-chat/native-chat-composer-room.ts
+index e0d9f64a1897..e322eaa82abb 100644
+--- a/src/renderer/src/components/native-chat/native-chat-composer-room.ts
++++ b/src/renderer/src/components/native-chat/native-chat-composer-room.ts
+@@ -178,7 +178,7 @@ export function useNativeChatComposerMentions(
+   )
+ 
+   const handleKey = useCallback(
+-    (event: KeyboardEvent<HTMLElement>, activeSuggestion: number): boolean => {
++    (event: KeyboardEvent<HTMLElement>, activeSuggestion: number, shift: boolean): boolean => {
+       // Alt+↓ opens the chat list of the bot pill beside the caret.
+       if (event.key === 'ArrowDown' && event.altKey && !event.metaKey && !event.ctrlKey) {
+         const index = chosen.pills.findIndex(
+@@ -197,7 +197,7 @@ export function useNativeChatComposerMentions(
+         query !== null && files.length > 0
+           ? botIdOf(files[Math.min(activeSuggestion, files.length - 1)] ?? '')
+           : null
+-      return drill.onKey(event, highlighted)
++      return drill.onKey(event, highlighted, shift)
+     },
+     [botIdOf, caret, chatPicker, chosen, drill, mentionFiles.files, query]
+   )
+diff --git a/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx b/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
+index dae6a183aa67..07c4d3d3caf7 100644
+--- a/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
++++ b/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
+@@ -67,6 +67,7 @@ export function ChatBehaviorSetting({
+     entries.markNewMessages,
+     entries.linkPreviews,
+     entries.composerSpellcheck,
++    entries.composerSwapEnter,
+     entries.composerMarkdown,
+     entries.composerDetails,
+     entries.promptSuggestions,
+@@ -81,6 +82,7 @@ export function ChatBehaviorSetting({
+   const markNewMessages = nativeChatMarksNewMessages(settings)
+   const linkPreviewsEnabled = settings.nativeChatLinkPreviews !== false
+   const composerSpellcheckEnabled = settings.nativeChatComposerSpellcheck !== false
++  const composerSwapEnter = settings.nativeChatComposerSwapEnter === true
+   const composerMarkdownEnabled = settings.nativeChatComposerMarkdown !== false
+   const composerDetailsShown = settings.nativeChatComposerDetails === true
+   const promptSuggestions = nativeChatShowsPromptSuggestions(settings)
+@@ -239,6 +241,20 @@ export function ChatBehaviorSetting({
+           }
+         />
+       </SearchableSetting>
++      <SearchableSetting
++        {...entries.composerSwapEnter}
++        id={entries.composerSwapEnter.targetSectionId}
++        forceVisible={forceVisible}
++        className="max-w-none"
++      >
++        <SettingsSwitchRow
++          label={entries.composerSwapEnter.title}
++          description={entries.composerSwapEnter.description}
++          checked={composerSwapEnter}
++          ariaLabel={entries.composerSwapEnter.title}
++          onChange={() => updateSettings({ nativeChatComposerSwapEnter: !composerSwapEnter })}
++        />
++      </SearchableSetting>
+       <SearchableSetting
+         {...entries.composerMarkdown}
+         id={entries.composerMarkdown.targetSectionId}
+diff --git a/src/renderer/src/components/settings/chat/chat-behavior-search.ts b/src/renderer/src/components/settings/chat/chat-behavior-search.ts
+index bbf1b3cdd592..d22e86139f1f 100644
+--- a/src/renderer/src/components/settings/chat/chat-behavior-search.ts
++++ b/src/renderer/src/components/settings/chat/chat-behavior-search.ts
+@@ -169,6 +169,27 @@ export const getChatBehaviorEntriesByKey = createLocalizedCatalog(() => ({
+       )
+     ]
+   },
++  composerSwapEnter: {
++    targetSectionId: 'chat-composer-swap-enter',
++    title: translate(
++      'components.settings.nativeChat.composerSwapEnterTitle',
++      'Enter for a new line, Shift+Enter to send'
++    ),
++    description: translate(
++      'components.settings.nativeChat.composerSwapEnterCopy',
++      'Swaps the two keys in the message box: Enter starts a new line, continuing lists and tables as Shift+Enter does, and Shift+Enter sends. Cmd/Ctrl+Enter is unchanged.'
++    ),
++    keywords: [
++      ...translateSearchKeyword(
++        'components.settings.nativeChat.composerSwapEnterSearchNewline',
++        'new line'
++      ),
++      ...translateSearchKeyword(
++        'components.settings.nativeChat.composerSwapEnterSearchSend',
++        'send'
++      )
++    ]
++  },
+   composerMarkdown: {
+     targetSectionId: 'chat-composer-markdown',
+     title: translate(
+diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
+index a75b364e8351..56b819215bab 100644
+--- a/src/renderer/src/i18n/locales/de.json
++++ b/src/renderer/src/i18n/locales/de.json
+@@ -23902,6 +23902,10 @@
+         "composerSpellcheckCopy": "Unterstreicht falsch geschriebene Wörter und wendet Textersetzungen des Systems im Nachrichtenfeld an. Schalte es aus, um beides hier zu stoppen, ohne es systemweit zu ändern.",
+         "composerSpellcheckSearchSpelling": "Rechtschreibprüfung",
+         "composerSpellcheckSearchAutocorrect": "Autokorrektur",
++        "composerSwapEnterTitle": "Enter für eine neue Zeile, Shift+Enter zum Senden",
++        "composerSwapEnterCopy": "Vertauscht die beiden Tasten im Nachrichtenfeld: Enter beginnt eine neue Zeile und setzt Listen und Tabellen fort wie Shift+Enter, und Shift+Enter sendet. Cmd/Strg+Enter bleibt unverändert.",
++        "composerSwapEnterSearchNewline": "neue Zeile",
++        "composerSwapEnterSearchSend": "senden",
+         "usageLimitContinueTitle": "Chats automatisch fortsetzen, wenn ein Nutzungslimit zurückgesetzt wird",
+         "usageLimitContinueCopy": "Orca sendet „Continue where you left off. Retry with the same models you were using, including for subagents.“, wenn das Limit zurückgesetzt wird. Gilt für alle Chats mit bekannter Zurücksetzungszeit.",
+         "usageLimitContinueSearchLimit": "Nutzungslimit",
+diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
+index 9ef6c916888b..0742990d24e9 100644
+--- a/src/renderer/src/i18n/locales/en.json
++++ b/src/renderer/src/i18n/locales/en.json
+@@ -24884,6 +24884,10 @@
+         "composerSpellcheckCopy": "Underlines misspelled words and applies system text replacements in the message box. Turn off to stop both here without changing them system-wide.",
+         "composerSpellcheckSearchSpelling": "spellcheck",
+         "composerSpellcheckSearchAutocorrect": "autocorrect",
++        "composerSwapEnterTitle": "Enter for a new line, Shift+Enter to send",
++        "composerSwapEnterCopy": "Swaps the two keys in the message box: Enter starts a new line, continuing lists and tables as Shift+Enter does, and Shift+Enter sends. Cmd/Ctrl+Enter is unchanged.",
++        "composerSwapEnterSearchNewline": "new line",
++        "composerSwapEnterSearchSend": "send",
+         "usageLimitContinueTitle": "Continue chats automatically when a usage limit resets",
+         "usageLimitContinueCopy": "Orca sends \"Continue where you left off. Retry with the same models you were using, including for subagents.\" when the limit resets. Applies to all chats with a known reset time.",
+         "usageLimitContinueSearchLimit": "usage limit",
+diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
+index bb1fd2dc28ad..3701c3f0d424 100644
+--- a/src/renderer/src/i18n/locales/es.json
++++ b/src/renderer/src/i18n/locales/es.json
+@@ -23335,6 +23335,10 @@
+         "composerSpellcheckCopy": "Subraya las palabras mal escritas y aplica los reemplazos de texto del sistema en el cuadro de mensaje. Desactívalo para detener ambos aquí sin cambiarlos en todo el sistema.",
+         "composerSpellcheckSearchSpelling": "corrector ortográfico",
+         "composerSpellcheckSearchAutocorrect": "autocorrección",
++        "composerSwapEnterTitle": "Enter para una nueva línea, Shift+Enter para enviar",
++        "composerSwapEnterCopy": "Intercambia las dos teclas en el cuadro de mensaje: Enter empieza una nueva línea y continúa listas y tablas como Shift+Enter, y Shift+Enter envía. Cmd/Ctrl+Intro no cambia.",
++        "composerSwapEnterSearchNewline": "nueva línea",
++        "composerSwapEnterSearchSend": "enviar",
+         "usageLimitContinueUnsupported": "Actualiza Orca en {{host}} para cambiar este ajuste allí.",
+         "usageLimitContinueUpdateFailed": "No se pudo actualizar el ajuste en {{host}}.",
+         "openedPullRequestsSearchPr": "PR",
+diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
+index 28c6dd3688ad..f398c14cf32e 100644
+--- a/src/renderer/src/i18n/locales/fr.json
++++ b/src/renderer/src/i18n/locales/fr.json
+@@ -23892,6 +23892,10 @@
+         "composerSpellcheckCopy": "Souligne les mots mal orthographiés et applique les remplacements de texte du système dans la zone de message. Désactivez cette option pour arrêter les deux ici sans les modifier dans tout le système.",
+         "composerSpellcheckSearchSpelling": "orthographe",
+         "composerSpellcheckSearchAutocorrect": "correction automatique",
++        "composerSwapEnterTitle": "Entrée pour un retour à la ligne, Maj+Entrée pour envoyer",
++        "composerSwapEnterCopy": "Inverse les deux touches dans la zone de message : Entrée commence une nouvelle ligne et poursuit les listes et les tableaux comme Maj+Entrée, et Maj+Entrée envoie. Cmd/Ctrl+Entrée ne change pas.",
++        "composerSwapEnterSearchNewline": "nouvelle ligne",
++        "composerSwapEnterSearchSend": "envoyer",
+         "usageLimitContinueTitle": "Reprendre automatiquement les chats quand une limite d’utilisation est réinitialisée",
+         "usageLimitContinueCopy": "Orca envoie « Continue where you left off. Retry with the same models you were using, including for subagents. » quand la limite est réinitialisée. S’applique à tous les chats dont l’heure de réinitialisation est connue.",
+         "usageLimitContinueSearchLimit": "limite d’utilisation",
+diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
+index 6391b2a1129b..788920a5b8e9 100644
+--- a/src/renderer/src/i18n/locales/ja.json
++++ b/src/renderer/src/i18n/locales/ja.json
+@@ -22846,6 +22846,10 @@
+         "composerSpellcheckCopy": "メッセージ欄で、スペルミスのある単語に下線を引き、システムのテキスト置換を適用します。オフにすると、システム全体の設定は変えずに、ここでの両方の機能を停止します。",
+         "composerSpellcheckSearchSpelling": "スペルチェック",
+         "composerSpellcheckSearchAutocorrect": "自動修正",
++        "composerSwapEnterTitle": "Enter で改行、Shift+Enter で送信",
++        "composerSwapEnterCopy": "メッセージ欄の 2 つのキーを入れ替えます。Enter は Shift+Enter と同じようにリストや表を続けて改行し、Shift+Enter で送信します。Cmd/Ctrl+Enter は変わりません。",
++        "composerSwapEnterSearchNewline": "改行",
++        "composerSwapEnterSearchSend": "送信",
+         "usageLimitContinueUnsupported": "この設定を変更するには、{{host}} の Orca を更新してください。",
+         "usageLimitContinueUpdateFailed": "{{host}} の設定を更新できませんでした。"
+       },
+diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
+index d24f03fec24d..cee6137865d5 100644
+--- a/src/renderer/src/i18n/locales/ko.json
++++ b/src/renderer/src/i18n/locales/ko.json
+@@ -23101,6 +23101,10 @@
+         "composerSpellcheckCopy": "메시지 입력란에서 틀린 단어에 밑줄을 긋고 시스템 텍스트 대치를 적용합니다. 끄면 시스템 전체 설정은 바꾸지 않고 이곳에서만 둘 다 중지합니다.",
+         "composerSpellcheckSearchSpelling": "맞춤법 검사",
+         "composerSpellcheckSearchAutocorrect": "자동 고침",
++        "composerSwapEnterTitle": "Enter로 새 줄, Shift+Enter로 보내기",
++        "composerSwapEnterCopy": "메시지 입력란에서 두 키를 서로 바꿉니다. Enter는 Shift+Enter처럼 목록과 표를 이어 가며 새 줄을 시작하고, Shift+Enter는 메시지를 보냅니다. Cmd/Ctrl+Enter는 그대로입니다.",
++        "composerSwapEnterSearchNewline": "새 줄",
++        "composerSwapEnterSearchSend": "보내기",
+         "usageLimitContinueTitle": "사용 한도가 재설정되면 채팅을 자동으로 계속하기",
+         "usageLimitContinueCopy": "한도가 재설정되면 Orca가 \"Continue where you left off. Retry with the same models you were using, including for subagents.\"를 보냅니다. 재설정 시간을 알 수 있는 모든 채팅에 적용됩니다.",
+         "usageLimitContinueSearchLimit": "사용 한도",
+diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
+index 0f686f9260a1..92d6b3ac1ea5 100644
+--- a/src/renderer/src/i18n/locales/pt.json
++++ b/src/renderer/src/i18n/locales/pt.json
+@@ -25067,6 +25067,10 @@
+         "composerSpellcheckCopy": "Sublinha palavras com erros de ortografia e aplica as substituições de texto do sistema na caixa de mensagem. Desative para interromper ambas aqui sem alterá-las no sistema todo.",
+         "composerSpellcheckSearchSpelling": "verificação ortográfica",
+         "composerSpellcheckSearchAutocorrect": "correção automática",
++        "composerSwapEnterTitle": "Enter para uma nova linha, Shift+Enter para enviar",
++        "composerSwapEnterCopy": "Troca as duas teclas na caixa de mensagem: Enter começa uma nova linha e continua listas e tabelas como Shift+Enter, e Shift+Enter envia. Cmd/Ctrl+Enter não muda.",
++        "composerSwapEnterSearchNewline": "nova linha",
++        "composerSwapEnterSearchSend": "enviar",
+         "usageLimitContinueUnsupported": "Atualize o Orca em {{host}} para alterar esta configuração lá.",
+         "usageLimitContinueUpdateFailed": "Não foi possível atualizar a configuração em {{host}}."
+       },
+diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
+index 5b6b785cbbbe..356024bdf7ed 100644
+--- a/src/renderer/src/i18n/locales/ru.json
++++ b/src/renderer/src/i18n/locales/ru.json
+@@ -25316,6 +25316,10 @@
+         "composerSpellcheckCopy": "Подчёркивает слова с ошибками и применяет системные замены текста в поле сообщения. Выключите, чтобы отключить и то и другое здесь, не меняя их во всей системе.",
+         "composerSpellcheckSearchSpelling": "проверка орфографии",
+         "composerSpellcheckSearchAutocorrect": "автозамена",
++        "composerSwapEnterTitle": "Enter — новая строка, Shift+Enter — отправить",
++        "composerSwapEnterCopy": "Меняет местами две клавиши в поле сообщения: Enter начинает новую строку и продолжает списки и таблицы, как Shift+Enter, а Shift+Enter отправляет. Cmd/Ctrl+Enter работает как раньше.",
++        "composerSwapEnterSearchNewline": "новая строка",
++        "composerSwapEnterSearchSend": "отправить",
+         "usageLimitContinueTitle": "Автоматически продолжать чаты, когда лимит использования сбрасывается",
+         "usageLimitContinueCopy": "Orca отправляет \"Continue where you left off. Retry with the same models you were using, including for subagents.\", когда лимит сбрасывается. Применяется ко всем чатам с известным временем сброса.",
+         "usageLimitContinueSearchLimit": "лимит использования",
+diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
+index 8c9c34659aa7..e40b32bf886d 100644
+--- a/src/renderer/src/i18n/locales/tr.json
++++ b/src/renderer/src/i18n/locales/tr.json
+@@ -23912,6 +23912,10 @@
+         "composerSpellcheckCopy": "Mesaj kutusunda yanlış yazılan sözcüklerin altını çizer ve sistemde tanımlı metin değiştirme kurallarını uygular. Kapatırsanız her iki özellik de yalnızca burada devre dışı kalır; sistem ayarları değişmez.",
+         "composerSpellcheckSearchSpelling": "yazım denetimi",
+         "composerSpellcheckSearchAutocorrect": "otomatik düzeltme",
++        "composerSwapEnterTitle": "Yeni satır için Enter, göndermek için Shift+Enter",
++        "composerSwapEnterCopy": "Mesaj kutusunda iki tuşun yerini değiştirir: Enter, Shift+Enter gibi listeleri ve tabloları sürdürerek yeni satır başlatır, Shift+Enter ise gönderir. Cmd/Ctrl+Enter değişmez.",
++        "composerSwapEnterSearchNewline": "yeni satır",
++        "composerSwapEnterSearchSend": "gönder",
+         "usageLimitContinueTitle": "Kullanım sınırı sıfırlandığında sohbetlere otomatik olarak devam et",
+         "usageLimitContinueCopy": "Sınır sıfırlandığında Orca, “Continue where you left off. Retry with the same models you were using, including for subagents.” mesajını gönderir. Bu ayar, sıfırlama zamanı bilinen tüm sohbetler için geçerlidir.",
+         "usageLimitContinueSearchLimit": "kullanım sınırı",
+diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
+index 78bdfea3e49d..64c54cbba70b 100644
+--- a/src/renderer/src/i18n/locales/zh-Hant.json
++++ b/src/renderer/src/i18n/locales/zh-Hant.json
+@@ -23556,6 +23556,10 @@
+         "composerSpellcheckCopy": "在訊息輸入框中為拼錯的字加上底線，並套用系統的文字替換。關閉後只會在這裡停用這兩項功能，不會變更系統層級的設定。",
+         "composerSpellcheckSearchSpelling": "拼字檢查",
+         "composerSpellcheckSearchAutocorrect": "自動修正",
++        "composerSwapEnterTitle": "Enter 換行，Shift+Enter 傳送",
++        "composerSwapEnterCopy": "交換訊息框中的這兩個鍵：Enter 會像 Shift+Enter 一樣換行並延續清單與表格，Shift+Enter 則傳送。Cmd/Ctrl+Enter 不變。",
++        "composerSwapEnterSearchNewline": "換行",
++        "composerSwapEnterSearchSend": "傳送",
+         "usageLimitContinueTitle": "用量上限重設時自動繼續聊天",
+         "usageLimitContinueCopy": "上限重設時，Orca 會傳送「Continue where you left off. Retry with the same models you were using, including for subagents.」。適用於所有已知重設時間的聊天。",
+         "usageLimitContinueSearchLimit": "用量上限",
+diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
+index bc022d551477..6862a7b3c486 100644
+--- a/src/renderer/src/i18n/locales/zh.json
++++ b/src/renderer/src/i18n/locales/zh.json
+@@ -22914,6 +22914,10 @@
+         "composerSpellcheckCopy": "在消息框中为拼写错误的单词添加下划线，并应用系统文本替换。关闭后只会在这里停用这两项功能，不会更改系统范围的设置",
+         "composerSpellcheckSearchSpelling": "拼写检查",
+         "composerSpellcheckSearchAutocorrect": "自动更正",
++        "composerSwapEnterTitle": "Enter 换行，Shift+Enter 发送",
++        "composerSwapEnterCopy": "交换消息框中的这两个键：Enter 像 Shift+Enter 一样换行并延续列表和表格，Shift+Enter 发送。Cmd/Ctrl+Enter 不变。",
++        "composerSwapEnterSearchNewline": "换行",
++        "composerSwapEnterSearchSend": "发送",
+         "openedPullRequestsSearchPr": "PR",
+         "ciResultLinesTitle": "CI 结果提示",
+         "ciResultLinesCopy": "当智能体创建或推送过的拉取请求上的 CI 运行完成时，在聊天中显示一行提示",
+diff --git a/src/shared/native-chat/settings/native-chat-appearance-settings.ts b/src/shared/native-chat/settings/native-chat-appearance-settings.ts
+index e107bad828bc..30abd0576493 100644
+--- a/src/shared/native-chat/settings/native-chat-appearance-settings.ts
++++ b/src/shared/native-chat/settings/native-chat-appearance-settings.ts
+@@ -41,6 +41,8 @@ export type NativeChatGlobalSettings = {
+   nativeChatMarkNewMessages?: boolean
+   /** Markdown styled as it is typed in the chat composer; the text sent is unchanged. Absent means on. */
+   nativeChatComposerMarkdown?: boolean
++  /** In the chat composer Enter starts a new line and Shift+Enter sends; absent means off. */
++  nativeChatComposerSwapEnter?: boolean
+   /** The agent's suggested next prompt in an empty composer. Absent means on. */
+   nativeChatPromptSuggestions?: boolean
+   /** The computer, folder, branch and sign-in row under the composer; off for new profiles, on for older ones. */

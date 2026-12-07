@@ -48,6 +48,14 @@ commit of the PR's head on its merge base with upstream `main`:
 | 0006 | stablyai/orca#59183 | Claude chats start a new conversation when the stored transcript is gone |
 | 0007 | stablyai/orca#57329 | Windows: System32 stays ahead of Git for Windows' MSYS directories in PATH |
 | 0008 | stablyai/orca#54738 | The browser pane no longer steals focus or raises background windows |
+| 0009 | none (fork only) | Option to swap Enter and Shift+Enter in the chat composer (branch `feat/native-chat-swap-enter`; upstream has #43600 for the same idea) |
+| 0010 | stablyai/orca#59655 | Scheduled workspace cleanup deletes only when "Let scheduled cleanup delete workspaces" is on (#56504) |
+| 0011 | stablyai/orca#59672 | Windows: Claude hooks start Orca's hook exe directly, without cmd.exe (#56781) |
+| 0012 | stablyai/orca#59676 | A stale terminal daemon holding only ended agents is replaced after an update (#57828) |
+
+0009-0012 come from this fork's branches (`feat/native-chat-swap-enter`, `feat/workspace-cleanup-guard`,
+`fix/agent-hooks-exec-form`, `fix/stale-daemon-after-update`), refreshed the same way with the branch in
+place of `upstream-pr/N`.
 
 Refresh one from its PR (`N` is the PR number, `K` its patch number):
 
