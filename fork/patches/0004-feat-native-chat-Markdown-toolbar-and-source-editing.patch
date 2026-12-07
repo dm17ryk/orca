@@ -1,12 +1,12 @@
-From 9125244ee778583b2736e5f3427bcc9d5354a07c Mon Sep 17 00:00:00 2001
-From: t <t@t>
-Date: Mon, 7 Dec 2026 00:24:02 +0200
+From 83238c3ebf2ee1cb2f2b76e7930399504c673243 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
  chat composer (stablyai/orca#57368)
 
 
 diff --git a/.oxlintrc.json b/.oxlintrc.json
-index f71c9728487..247a7791cc2 100644
+index f71c97284872..247a7791cc22 100644
 --- a/.oxlintrc.json
 +++ b/.oxlintrc.json
 @@ -159,6 +159,27 @@
@@ -38,7 +38,7 @@ index f71c9728487..247a7791cc2 100644
        "files": ["src/main/backend/**/*.ts"],
        "excludeFiles": ["**/*.{test,spec}.{js,cjs,mjs,jsx,ts,tsx,mts,cts}", "**/__tests__/**"],
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
-index 22c31e8482e..21af4c61ba0 100644
+index 22c31e8482ea..21af4c61ba0c 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 @@ -1,4 +1,5 @@
@@ -59,7 +59,7 @@ index 22c31e8482e..21af4c61ba0 100644
                  'flex flex-wrap items-center gap-2 pt-0.5',
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
 new file mode 100644
-index 00000000000..e6eb1c7a44f
+index 000000000000..e6eb1c7a44f1
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
 @@ -0,0 +1,73 @@
@@ -138,7 +138,7 @@ index 00000000000..e6eb1c7a44f
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 new file mode 100644
-index 00000000000..e12f1740570
+index 000000000000..e12f17405702
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 @@ -0,0 +1,32 @@
@@ -176,7 +176,7 @@ index 00000000000..e12f1740570
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
 new file mode 100644
-index 00000000000..075106fd1ce
+index 000000000000..075106fd1ced
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
 @@ -0,0 +1,270 @@
@@ -452,7 +452,7 @@ index 00000000000..075106fd1ce
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx
 new file mode 100644
-index 00000000000..5d07c26ecba
+index 000000000000..5d07c26ecba7
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx
 @@ -0,0 +1,62 @@
@@ -520,7 +520,7 @@ index 00000000000..5d07c26ecba
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownTableGrid.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownTableGrid.tsx
 new file mode 100644
-index 00000000000..f2b277cd24b
+index 000000000000..f2b277cd24b3
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownTableGrid.tsx
 @@ -0,0 +1,69 @@
@@ -595,7 +595,7 @@ index 00000000000..f2b277cd24b
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx
 new file mode 100644
-index 00000000000..5f2f0c34640
+index 000000000000..5f2f0c34640e
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx
 @@ -0,0 +1,103 @@
@@ -704,7 +704,7 @@ index 00000000000..5f2f0c34640
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbarButton.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbarButton.tsx
 new file mode 100644
-index 00000000000..84c4cf5bb22
+index 000000000000..84c4cf5bb229
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbarButton.tsx
 @@ -0,0 +1,32 @@
@@ -741,7 +741,7 @@ index 00000000000..84c4cf5bb22
 +  )
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx
-index a9d9e5200a0..f00a93a93bc 100644
+index a9d9e5200a04..f00a93a93bc4 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx
 @@ -5,6 +5,7 @@ import {
@@ -771,17 +771,16 @@ index a9d9e5200a0..f00a93a93bc 100644
                const range = { from: promptTextPosition(doc, from), to: promptTextPosition(doc, to) }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-chunks.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-chunks.ts
 new file mode 100644
-index 00000000000..2c2dbe32a46
+index 000000000000..c7e99115233b
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-chunks.ts
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,277 @@
 +import type { Nodes, Root } from 'mdast'
 +import {
 +  htmlOpening,
 +  LONE_TAG
 +} from '../../../../../../../shared/native-chat/input/composer/native-chat-markdown-html'
 +import {
-+  closesFence,
 +  columns,
 +  fencedLines,
 +  leadingSpace,
@@ -793,10 +792,10 @@ index 00000000000..2c2dbe32a46
 +
 +type Range = { from: number; to: number }
 +
-+/** A fenced block by line: the opening fence, its body, and the closing fence when there is one. */
++/** A closed fenced block by line: the opening fence, its body, and its closing fence. */
 +export type CodeBlock = {
 +  open: number
-+  close: number | null
++  close: number
 +  /** The line's info string, which the language picker rewrites. */
 +  info: Range
 +  language: string
@@ -812,8 +811,6 @@ index 00000000000..2c2dbe32a46
 +  /** The text column of the list item that holds the chunk after a blank line; 0 or absent when
 +   *  none does. An edit above can change it without touching the chunk. */
 +  context?: number
-+  /** A code chunk's fence closes relative to this column: the text of the list item holding it. */
-+  fenceColumn?: number
 +}
 +
 +const LIST_MARKERS = /^(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)+/
@@ -826,8 +823,9 @@ index 00000000000..2c2dbe32a46
 +  return closes && !closes.test(line) ? closes : null
 +}
 +
-+/** Blank-line separated blocks, with every fenced code block as its own chunk. An HTML block that
-+ *  runs on through blank lines stays one chunk, so what it holds is never read as Markdown. */
++/** Blank-line separated blocks, with every closed fenced code block as its own chunk. Unclosed
++ *  fences and their bodies stay plain: not framed as code and not parsed as Markdown. An HTML block
++ *  that runs on through blank lines stays one chunk, so what it holds is never read as Markdown. */
 +export function* markdownChunks(text: string): Generator<MarkdownChunk> {
 +  let open: MarkdownChunk | null = null
 +  let code: FencedBlock | null = null
@@ -851,9 +849,8 @@ index 00000000000..2c2dbe32a46
 +      ignored.add(fenced)
 +    }
 +    const block = fenced && !ignored.has(fenced) ? fenced : null
-+    // A list item's code block ends with the item, closed or not.
++    // A list item's unclosed fence ends with the item, leaving its lines plain.
 +    if (code && block !== code) {
-+      yield open!
 +      open = null
 +      code = null
 +    }
@@ -862,13 +859,7 @@ index 00000000000..2c2dbe32a46
 +        if (open) {
 +          yield open
 +        }
-+        open = {
-+          kind: 'code',
-+          line: index,
-+          from: line.start,
-+          to: line.end,
-+          fenceColumn: block.container
-+        }
++        open = { kind: 'code', line: index, from: line.start, to: line.end }
 +        code = block
 +        html = null
 +      }
@@ -903,7 +894,7 @@ index 00000000000..2c2dbe32a46
 +      }
 +    }
 +  }
-+  if (open) {
++  if (open && !code) {
 +    yield open
 +  }
 +}
@@ -1042,28 +1033,27 @@ index 00000000000..2c2dbe32a46
 +  return { source: lines.map((line, index) => line.slice(cut[index])).join('\n'), place }
 +}
 +
-+/** A code chunk's fences, language and body. */
++/** A closed code chunk's fences, language and body. */
 +export function codeBlock(text: string, chunk: MarkdownChunk): CodeBlock {
 +  const lines = text.slice(chunk.from, chunk.to).split('\n')
 +  const first = lines[0]
 +  const fence = openingFence(first)!
 +  const infoStart = first.indexOf(fence.marker) + fence.marker.length
 +  const info = first.slice(infoStart)
-+  const closed = lines.length > 1 && closesFence(lines.at(-1)!, fence, chunk.fenceColumn)
 +  const bodyFrom = chunk.from + first.length + 1
 +  return {
 +    open: chunk.line,
-+    close: closed ? chunk.line + lines.length - 1 : null,
++    close: chunk.line + lines.length - 1,
 +    info: { from: chunk.from + infoStart, to: chunk.from + first.length },
 +    language: info.trim().split(/\s/)[0]?.toLowerCase() ?? '',
 +    body: {
 +      from: Math.min(bodyFrom, chunk.to),
-+      to: closed ? Math.max(bodyFrom, chunk.to - lines.at(-1)!.length - 1) : chunk.to
++      to: Math.max(bodyFrom, chunk.to - lines.at(-1)!.length - 1)
 +    }
 +  }
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
-index b6494b5f19f..a43a6ad7c3e 100644
+index 9e482749309b..2117fe7cdcd1 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 @@ -9,7 +9,8 @@ const MARK_CLASS = {
@@ -1120,7 +1110,7 @@ index b6494b5f19f..a43a6ad7c3e 100644
    }
    const revealLine = (number: number): void => {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
-index b6852638866..9b460fb085f 100644
+index b68526388663..9b460fb085fc 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
 @@ -1,6 +1,6 @@
@@ -1215,7 +1205,7 @@ index b6852638866..9b460fb085f 100644
 +  })
  })
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts
-index 141330812b6..6574486dca6 100644
+index 141330812b68..c8c1ccd05c45 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts
 @@ -17,6 +17,8 @@ export type Styling = {
@@ -1279,20 +1269,19 @@ index 141330812b6..6574486dca6 100644
  }
  
  // Lines styled times lines in the draft: ProseMirror's check per keystroke stays near a millisecond.
-@@ -200,6 +220,8 @@ export function changedChunks(
+@@ -200,6 +220,7 @@ export function changedChunks(
      oldTail.every(
        (chunk, index) =>
          chunk.kind === newTail[index].kind &&
 +        (chunk.context ?? 0) === (newTail[index].context ?? 0) &&
-+        (chunk.fenceColumn ?? 0) === (newTail[index].fenceColumn ?? 0) &&
          chunk.from === newTail[index].from &&
          chunk.to === newTail[index].to
      )
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
-index 20f34235851..a1d2b105f3f 100644
+index 58b87ec03755..b257a1485a41 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
-@@ -32,12 +32,181 @@ describe('composer Markdown syntax', () => {
+@@ -32,12 +32,182 @@ describe('composer Markdown syntax', () => {
      })
    })
  
@@ -1438,8 +1427,9 @@ index 20f34235851..a1d2b105f3f 100644
 +    expect(styled('1. a\n   - b\n\n    - c').bullets).toEqual(['-', '-'])
 +    expect(styled('- a\nlazy\n\n  para\n===').lines).toEqual([])
 +    const lazyFence = styled('- [x] d\n`c`\n   ```\n[r]\n[r]: http://x\n  - [ ] z')
-+    // The fence in the item ends with it, at `[r]`, whose definition-like line is paragraph text.
-+    expect(lazyFence.code.map((block) => block.lines)).toEqual([[2, null]])
++    // The unclosed fence in the item ends with it, at `[r]`, and stays plain; the definition-like
++    // line after it is paragraph text.
++    expect(lazyFence.code).toEqual([])
 +    expect(lazyFence.marks).toEqual(['code:`c`', 'link:http://x'])
 +    expect(lazyFence.tasks).toEqual(['[x]', '[ ]'])
 +  })
@@ -1476,14 +1466,13 @@ index 20f34235851..a1d2b105f3f 100644
  
    it('finds headings inside quotes and lists, and survives a bare carriage return', () => {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
-index 716c598abe0..4c259ffa25f 100644
+index 4cdc5748312f..4c259ffa25fc 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
-@@ -4,20 +4,36 @@ import remarkParse from 'remark-parse'
+@@ -4,19 +4,36 @@ import remarkParse from 'remark-parse'
  import remarkGfm from 'remark-gfm'
  import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
  import {
--  closesFence,
 -  fencedLines,
 -  openingFence,
 -  type FencedBlock
@@ -1523,14 +1512,14 @@ index 716c598abe0..4c259ffa25f 100644
    /** `-`, `*` or `+` drawn as a dot, and `[ ]`/`[x]` drawn as a checkbox, until the caret touches. */
    bullets: Range[]
    tasks: (Range & { checked: boolean })[]
-@@ -26,20 +42,29 @@ export type MarkdownSyntax = {
+@@ -25,20 +42,29 @@ export type MarkdownSyntax = {
  
  type Range = { from: number; to: number }
  
--/** A fenced block by line: the opening fence, its body, and the closing fence when there is one. */
+-/** A closed fenced block by line: the opening fence, its body, and its closing fence. */
 -export type CodeBlock = {
 -  open: number
--  close: number | null
+-  close: number
 -  /** The line's info string, which the language picker rewrites. */
 -  info: Range
 -  language: string
@@ -1564,7 +1553,7 @@ index 716c598abe0..4c259ffa25f 100644
  // Bigger blocks stay plain: parsing one costs about 3 ms per keystroke at this size.
  const MAX_PARSED_BLOCK = 5_000
  // Emphasis matching grows faster than the text with many delimiters, as does redrawing their runs.
-@@ -54,113 +79,106 @@ function delimiterCount(text: string): number {
+@@ -53,113 +79,106 @@ function delimiterCount(text: string): number {
    return count
  }
  
@@ -1684,30 +1673,31 @@ index 716c598abe0..4c259ffa25f 100644
 -  return { syntax, blocks, chunks }
 -}
 -
--/** Blank-line separated blocks, with every fenced code block as its own chunk. */
+-/** Blank-line separated blocks, with every closed fenced code block as its own chunk. Unclosed
+- *  fences and their bodies stay plain: not framed as code and not parsed as Markdown. */
 -function* markdownChunks(text: string): Generator<MarkdownChunk> {
 -  let open: MarkdownChunk | null = null
 -  let code: FencedBlock | null = null
+-  let codeStart: { line: number; from: number } | null = null
 -  for (const { line, index, block, closes } of fencedLines(text)) {
--    // A list item's code block ends with the item, closed or not.
+-    // A list item's unclosed fence ends with the item, leaving its lines plain.
 -    if (code && block !== code) {
--      yield open!
--      open = null
 -      code = null
+-      codeStart = null
 -    }
 -    if (block) {
 -      if (block !== code) {
 -        if (open) {
 -          yield open
+-          open = null
 -        }
--        open = { kind: 'code', line: index, from: line.start, to: line.end }
 -        code = block
+-        codeStart = { line: index, from: line.start }
 -      }
--      open!.to = line.end
 -      if (closes) {
--        yield open!
--        open = null
+-        yield { kind: 'code', line: codeStart!.line, from: codeStart!.from, to: line.end }
 -        code = null
+-        codeStart = null
 -      }
 -    } else if (line.text.trim() === '') {
 -      if (open) {
@@ -1720,7 +1710,7 @@ index 716c598abe0..4c259ffa25f 100644
 -      open = { kind: 'markdown', line: index, from: line.start, to: line.end }
 -    }
 -  }
--  if (open) {
+-  if (!code && open) {
 -    yield open
 -  }
 +  return { syntax, blocks, chunks, definitions }
@@ -1732,16 +1722,15 @@ index 716c598abe0..4c259ffa25f 100644
 -  const fence = openingFence(first)!
 -  const infoStart = first.indexOf(fence.marker) + fence.marker.length
 -  const info = first.slice(infoStart)
--  const closed = lines.length > 1 && closesFence(lines.at(-1)!, fence)
 -  const bodyFrom = chunk.from + first.length + 1
 -  return {
 -    open: chunk.line,
--    close: closed ? chunk.line + lines.length - 1 : null,
+-    close: chunk.line + lines.length - 1,
 -    info: { from: chunk.from + infoStart, to: chunk.from + first.length },
 -    language: info.trim().split(/\s/)[0]?.toLowerCase() ?? '',
 -    body: {
 -      from: Math.min(bodyFrom, chunk.to),
--      to: closed ? Math.max(bodyFrom, chunk.to - lines.at(-1)!.length - 1) : chunk.to
+-      to: Math.max(bodyFrom, chunk.to - lines.at(-1)!.length - 1)
 -    }
 -  }
 -}
@@ -1755,7 +1744,7 @@ index 716c598abe0..4c259ffa25f 100644
    const lineStarts = [0]
    for (let index = source.indexOf('\n'); index !== -1; index = source.indexOf('\n', index + 1)) {
      lineStarts.push(index + 1)
-@@ -178,11 +196,39 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
+@@ -177,11 +196,39 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
      if (node.type === 'code' || node.type === 'html') {
        return
      }
@@ -1795,7 +1784,7 @@ index 716c598abe0..4c259ffa25f 100644
      if (node.type === 'thematicBreak') {
        block.lines.push({ line: firstLine, style: 'rule', marker: { from, to } })
        return
-@@ -235,7 +281,27 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
+@@ -234,7 +281,27 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
    }
    const tree: Root = parser.parse(source)
    visit(tree)
@@ -1825,7 +1814,7 @@ index 716c598abe0..4c259ffa25f 100644
  
  function runLength(text: string, from: number): number {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
-index d6b9ddb40ea..385e6890df7 100644
+index d6b9ddb40ea3..385e6890df78 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
 @@ -25,6 +25,27 @@
@@ -1857,7 +1846,7 @@ index d6b9ddb40ea..385e6890df7 100644
    display: none;
  }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
-index e8454a37594..5d3b02f73f7 100644
+index e8454a37594d..5d3b02f73f75 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
 @@ -9,6 +9,9 @@ import { toLfPastedText } from '@/lib/clipboard/clipboard-line-endings'
@@ -1884,7 +1873,7 @@ index e8454a37594..5d3b02f73f7 100644
  }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-editor-text-commands.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-editor-text-commands.ts
 new file mode 100644
-index 00000000000..1b5c37d4848
+index 000000000000..1b5c37d48480
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-editor-text-commands.ts
 @@ -0,0 +1,37 @@
@@ -1927,7 +1916,7 @@ index 00000000000..1b5c37d4848
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-clear.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-clear.ts
 new file mode 100644
-index 00000000000..8220430cb37
+index 000000000000..8220430cb371
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-clear.ts
 @@ -0,0 +1,204 @@
@@ -2137,7 +2126,7 @@ index 00000000000..8220430cb37
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-edit-changes.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-edit-changes.ts
 new file mode 100644
-index 00000000000..a9537dbd143
+index 000000000000..a9537dbd1431
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-edit-changes.ts
 @@ -0,0 +1,41 @@
@@ -2184,10 +2173,10 @@ index 00000000000..a9537dbd143
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.test.ts
 new file mode 100644
-index 00000000000..a8e605de4a2
+index 000000000000..e751536f6b52
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.test.ts
-@@ -0,0 +1,723 @@
+@@ -0,0 +1,754 @@
 +import { describe, expect, it } from 'vitest'
 +import {
 +  headingLevelAt,
@@ -2399,6 +2388,37 @@ index 00000000000..a8e605de4a2
 +    expect(run('> **1. one**', 'clearFormatting')).toBe('> 1\\. one')
 +    expect(run('- a\n\t- b\n    - c', 'numberedList')).toBe('1. a\n     1. b\n     2. c')
 +    expect(run('a]b [c]', 'link')).toBe('[a\\]b [c]](https://)')
++  })
++
++  it('makes a selected address the link target and selects a label to type', () => {
++    const url = 'https://github.com/stablyai/orca/pull/57368'
++    const text = `see ${url} now`
++    const made = markdownFormatEdit(text, 4, 4 + url.length, 'link')
++    const next = applyEdit(text, made)
++    expect(next).toBe(`see [text](${url}) now`)
++    expect(next.slice(made.selectionStart, made.selectionEnd)).toBe('text')
++    // Balanced parentheses stay in the address; a list marker stays outside the link.
++    const wiki = 'https://en.wikipedia.org/wiki/A_(b)'
++    expect(
++      applyEdit(`- ${wiki}`, markdownFormatEdit(`- ${wiki}`, 0, wiki.length + 2, 'link'))
++    ).toBe(`- [text](${wiki})`)
++    expect(applyEdit('mailto:a@b.dev', markdownFormatEdit('mailto:a@b.dev', 0, 14, 'link'))).toBe(
++      '[text](mailto:a@b.dev)'
++    )
++    // A lone parenthesis would end a bare target, so the address goes in angle brackets; `&` and
++    // `\` are escaped so the target reads back as the address selected.
++    const open = 'https://x.dev/a('
++    expect(applyEdit(open, markdownFormatEdit(open, 0, open.length, 'link'))).toBe(
++      `[text](<${open}>)`
++    )
++    const entity = 'https://x.dev/?a=1&amp;b=2\\_c'
++    expect(applyEdit(entity, markdownFormatEdit(entity, 0, entity.length, 'link'))).toBe(
++      '[text](https://x.dev/?a=1&amp;amp;b=2\\\\_c)'
++    )
++    // Words that are not an address alone still become the label.
++    expect(
++      applyEdit('go https://x.dev', markdownFormatEdit('go https://x.dev', 0, 16, 'link'))
++    ).toBe('[go https://x.dev](https://)')
 +  })
 +
 +  it('does not drop characters that are code or that end a link label', () => {
@@ -2913,17 +2933,17 @@ index 00000000000..a8e605de4a2
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.ts
 new file mode 100644
-index 00000000000..c55591cb4f1
+index 000000000000..1fcedaee0755
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.ts
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,310 @@
 +import { lineBlock } from '../../../../../../shared/native-chat/input/composer/native-chat-markdown-lines'
 +import { renderTableRow } from '../../../../../../shared/native-chat/input/composer/native-chat-markdown-tables'
 +import type { TextRange } from './native-chat-composer-input'
 +import { markdownNodes, shownText } from './markdown/native-chat-composer-markdown-syntax'
 +import { clearInlineEdit } from './native-chat-markdown-clear'
 +import { wrapEdit } from './native-chat-markdown-inline'
-+import { caretPlace, insideLine, linkLabel, pairTakesHold } from './native-chat-markdown-places'
++import { linkEdit } from './native-chat-markdown-link'
 +import { tableEdit, type TableOperation } from './native-chat-markdown-table-edits'
 +import {
 +  edit,
@@ -2935,7 +2955,6 @@ index 00000000000..c55591cb4f1
 +  blockLines,
 +  headingStarts,
 +  literalValues,
-+  MARKS,
 +  RULES,
 +  unmarkableLines
 +} from './native-chat-markdown-literal-lines'
@@ -2988,7 +3007,6 @@ index 00000000000..c55591cb4f1
 +const HEADING_MARKER = /^#{1,6}(?:[ \t]+|$)/
 +const HEADING_CLOSER = /(?:^|[ \t]+)#+[ \t]*$/
 +const TABLE_LABEL = 'Column'
-+const LINK_TARGET = 'https://'
 +
 +/** A line's container markers, its heading level (0 for none) and its text without either. Hashes
 + *  count only on a line the parser reads as a heading; elsewhere they are the line's text. */
@@ -3142,44 +3160,6 @@ index 00000000000..c55591cb4f1
 +  return edit(start, end, `${prefix}${block}`, selectionStart, selectionStart + selectedLength)
 +}
 +
-+function linkEdit(text: string, start: number, end: number): MarkdownFormatEdit {
-+  if (start === end) {
-+    const [link, nodes] = [`[text](${LINK_TARGET})`, markdownNodes(text)]
-+    // Like a style's pair, the link goes after the line's markers and its item's indent.
-+    const at = caretPlace(text, start, nodes) ?? -1
-+    const next = markdownNodes(text.slice(0, at) + link + text.slice(at))
-+    // After a backslash, in a code span or a link's address, the brackets would be characters;
-+    // before indented code the link would end it, and above `---` it would make a heading.
-+    const kept = at >= 0 && literalValues(next, MARKS) === literalValues(nodes, MARKS)
-+    return kept && pairTakesHold(text, at, ['[', `](${LINK_TARGET})`], 'link')
-+      ? edit(at, at, link, at + 1, at + 5)
-+      : edit(start, start, '', start, end)
-+  }
-+  // On one line the link goes after the heading, list or quote markers.
-+  const nodes = markdownNodes(text)
-+  const [from, to] = text.slice(start, end).includes('\n')
-+    ? [start, end]
-+    : insideLine(text, start, end, nodes)
-+  const label = linkLabel(text.slice(from, Math.max(from, to)))
-+  const link = `[${label}](${LINK_TARGET})`
-+  const next = text.slice(0, from) + link + text.slice(to)
-+  // Inside code, or across blocks, the brackets would only be characters; a blank label shows
-+  // nothing to click, and across lines the link must not end HTML or code or make a heading.
-+  const after = markdownNodes(next)
-+  const linked = after.some(
-+    ({ type, position }) => type === 'link' && position!.start.offset === from
-+  )
-+  const same =
-+    label.trim() !== '' &&
-+    literalValues(after, MARKS) === literalValues(nodes, MARKS) &&
-+    blockLines(after, true) === blockLines(nodes, true)
-+  if (!linked || !same || shownText(next) !== shownText(text)) {
-+    return edit(start, start, '', start, end)
-+  }
-+  const targetStart = from + label.length + 3
-+  return edit(from, to, link, targetStart, targetStart + LINK_TARGET.length)
-+}
-+
 +/** Whether new fences on the selected lines would cut into a code block: a fence inside one closes
 + *  it, so fences go only around whole blocks. */
 +function cutsCode(text: string, start: number, end: number): boolean {
@@ -3269,7 +3249,7 @@ index 00000000000..c55591cb4f1
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-inline.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-inline.ts
 new file mode 100644
-index 00000000000..655286170b3
+index 000000000000..655286170b3b
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-inline.ts
 @@ -0,0 +1,345 @@
@@ -3620,7 +3600,7 @@ index 00000000000..655286170b3
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-line-prefix.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-line-prefix.ts
 new file mode 100644
-index 00000000000..e96711eb5fb
+index 000000000000..e96711eb5fb2
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-line-prefix.ts
 @@ -0,0 +1,346 @@
@@ -3970,9 +3950,83 @@ index 00000000000..e96711eb5fb
 +      node.type === 'listItem' && node.checked != null ? [node.position!.start.line - 1] : []
 +    )
 +  )
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-link.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-link.ts
+new file mode 100644
+index 000000000000..4ea2fd3c6532
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-link.ts
+@@ -0,0 +1,68 @@
++import { markdownNodes, shownText } from './markdown/native-chat-composer-markdown-syntax'
++import { caretPlace, insideLine, linkLabel, pairTakesHold } from './native-chat-markdown-places'
++import { edit, type MarkdownFormatEdit } from './native-chat-markdown-line-prefix'
++import { blockLines, literalValues, MARKS } from './native-chat-markdown-literal-lines'
++
++const LINK_TARGET = 'https://'
++const LINK_LABEL = 'text'
++// A web or mail address alone, as a link's target takes it: no spaces or angle brackets.
++const LINK_ADDRESS = /^(?:https?:\/\/[^\s<>]+|mailto:[^\s<>]+)$/i
++
++/** A link at the caret, or around the selection: selected words become its label and the address
++ *  is selected to type; a selected address becomes its target and the label is selected instead. */
++export function linkEdit(text: string, start: number, end: number): MarkdownFormatEdit {
++  if (start === end) {
++    const [link, nodes] = [`[${LINK_LABEL}](${LINK_TARGET})`, markdownNodes(text)]
++    // Like a style's pair, the link goes after the line's markers and its item's indent.
++    const at = caretPlace(text, start, nodes) ?? -1
++    const next = markdownNodes(text.slice(0, at) + link + text.slice(at))
++    // After a backslash, in a code span or a link's address, the brackets would be characters;
++    // before indented code the link would end it, and above `---` it would make a heading.
++    const kept = at >= 0 && literalValues(next, MARKS) === literalValues(nodes, MARKS)
++    return kept && pairTakesHold(text, at, ['[', `](${LINK_TARGET})`], 'link')
++      ? edit(at, at, link, at + 1, at + 1 + LINK_LABEL.length)
++      : edit(start, start, '', start, end)
++  }
++  // On one line the link goes after the heading, list or quote markers.
++  const nodes = markdownNodes(text)
++  const [from, to] = text.slice(start, end).includes('\n')
++    ? [start, end]
++    : insideLine(text, start, end, nodes)
++  const selected = text.slice(from, Math.max(from, to))
++  const made = (label: string, target: string, address: string | null): string | null => {
++    const link = `[${label}](${target})`
++    const next = text.slice(0, from) + link + text.slice(to)
++    // Inside code, or across blocks, the brackets would only be characters; a blank label shows
++    // nothing to click, and across lines the link must not end HTML or code or make a heading.
++    const after = markdownNodes(next)
++    const linked = after.some(
++      (node) =>
++        node.type === 'link' &&
++        node.position!.start.offset === from &&
++        (address === null || node.url === address)
++    )
++    const same =
++      label.trim() !== '' &&
++      literalValues(after, MARKS) === literalValues(nodes, MARKS) &&
++      blockLines(after, true) === blockLines(nodes, true)
++    // Past the address the link shows its label, and nothing else may change.
++    const shown = address ? text.slice(0, from) + label + text.slice(to) : text
++    return linked && same && shownText(next) === shownText(shown) ? link : null
++  }
++  if (LINK_ADDRESS.test(selected)) {
++    // Escaped, so the parser decodes `&amp;` or `\_` back to what was selected; bare, or in angle
++    // brackets where a lone parenthesis would end it.
++    const target = selected.replace(/[&\\]/g, (char) => (char === '&' ? '&amp;' : '\\\\'))
++    const link = made(LINK_LABEL, target, selected) ?? made(LINK_LABEL, `<${target}>`, selected)
++    if (link) {
++      return edit(from, to, link, from + 1, from + 1 + LINK_LABEL.length)
++    }
++  }
++  const label = linkLabel(selected)
++  const link = made(label, LINK_TARGET, null)
++  if (!link) {
++    return edit(start, start, '', start, end)
++  }
++  const targetStart = from + label.length + 3
++  return edit(from, to, link, targetStart, targetStart + LINK_TARGET.length)
++}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-list-nesting.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-list-nesting.ts
 new file mode 100644
-index 00000000000..1d2e3ea9b5a
+index 000000000000..1d2e3ea9b5aa
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-list-nesting.ts
 @@ -0,0 +1,97 @@
@@ -4075,7 +4129,7 @@ index 00000000000..1d2e3ea9b5a
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-literal-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-literal-lines.ts
 new file mode 100644
-index 00000000000..4e233e4e813
+index 000000000000..4e233e4e8137
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-literal-lines.ts
 @@ -0,0 +1,161 @@
@@ -4242,7 +4296,7 @@ index 00000000000..4e233e4e813
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-places.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-places.ts
 new file mode 100644
-index 00000000000..330910d1597
+index 000000000000..330910d15979
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-places.ts
 @@ -0,0 +1,129 @@
@@ -4377,7 +4431,7 @@ index 00000000000..330910d1597
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-table-edits.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-table-edits.ts
 new file mode 100644
-index 00000000000..6ee6b05afc4
+index 000000000000..6ee6b05afc4c
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-table-edits.ts
 @@ -0,0 +1,275 @@
@@ -4658,7 +4712,7 @@ index 00000000000..6ee6b05afc4
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.test.tsx b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.test.tsx
 new file mode 100644
-index 00000000000..51b0113b658
+index 000000000000..51b0113b6586
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.test.tsx
 @@ -0,0 +1,109 @@
@@ -4773,7 +4827,7 @@ index 00000000000..51b0113b658
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.ts
 new file mode 100644
-index 00000000000..a7bed68af58
+index 000000000000..a7bed68af58e
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.ts
 @@ -0,0 +1,84 @@
@@ -4863,7 +4917,7 @@ index 00000000000..a7bed68af58
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-unwrap.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-unwrap.ts
 new file mode 100644
-index 00000000000..42a4dda5b8b
+index 000000000000..42a4dda5b8b5
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-unwrap.ts
 @@ -0,0 +1,85 @@
@@ -4953,7 +5007,7 @@ index 00000000000..42a4dda5b8b
 +  return edit(first, last, insert, first, first + insert.length)
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
-index 4b88593ae3d..d74a4da637a 100644
+index e9e9c20a3ead..cff10b146df3 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 @@ -9,6 +9,7 @@ import {
@@ -4964,7 +5018,7 @@ index 4b88593ae3d..d74a4da637a 100644
  import type { NativeChatComposerInput } from './native-chat-composer-input'
  import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
  import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
-@@ -236,6 +237,7 @@ function applyMarkdownKey(
+@@ -247,6 +248,7 @@ function applyMarkdownKey(
    if (event.altKey || event.metaKey || event.ctrlKey) {
      return false
    }
@@ -4974,7 +5028,7 @@ index 4b88593ae3d..d74a4da637a 100644
    return edit !== null && input.applyTextEdit(edit)
  }
 diff --git a/src/renderer/src/components/ui/dropdown-menu.tsx b/src/renderer/src/components/ui/dropdown-menu.tsx
-index 44980ebb5a7..4e2a9e426a4 100644
+index 44980ebb5a7b..4e2a9e426a4d 100644
 --- a/src/renderer/src/components/ui/dropdown-menu.tsx
 +++ b/src/renderer/src/components/ui/dropdown-menu.tsx
 @@ -139,7 +139,8 @@ function DropdownMenuItem({
@@ -5004,10 +5058,10 @@ index 44980ebb5a7..4e2a9e426a4 100644
        )}
        onPointerMove={keepFocusWhileMenuCloses(onPointerMove)}
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 73aeb5580cc..b12fab49546 100644
+index 8a106e20bc13..1d27ed075f73 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -24262,6 +24262,43 @@
+@@ -24315,6 +24315,43 @@
          "loadingProgress": "{{loaded}} of {{total}}",
          "loading": "Loading attachment…"
        },
@@ -5053,7 +5107,7 @@ index 73aeb5580cc..b12fab49546 100644
          "addNote": "Add note",
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-containers.ts b/src/shared/native-chat/input/composer/native-chat-markdown-containers.ts
 new file mode 100644
-index 00000000000..fcf0f86cd55
+index 000000000000..fcf0f86cd557
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-containers.ts
 @@ -0,0 +1,279 @@
@@ -5338,7 +5392,7 @@ index 00000000000..fcf0f86cd55
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-html.ts b/src/shared/native-chat/input/composer/native-chat-markdown-html.ts
 new file mode 100644
-index 00000000000..0efd2bec777
+index 000000000000..0efd2bec7775
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-html.ts
 @@ -0,0 +1,22 @@
@@ -5366,7 +5420,7 @@ index 00000000000..0efd2bec777
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-item-moves.ts b/src/shared/native-chat/input/composer/native-chat-markdown-item-moves.ts
 new file mode 100644
-index 00000000000..4c62e88ee1f
+index 000000000000..4c62e88ee1fa
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-item-moves.ts
 @@ -0,0 +1,79 @@
@@ -5450,18 +5504,18 @@ index 00000000000..4c62e88ee1f
 +  )
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
-index 954ec877a68..b26f08adc87 100644
+index 213323d409f4..70f6ff865826 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
-@@ -4,6 +4,7 @@ import {
-   markdownKeyEdit,
-   markdownReturnEdit
+@@ -5,6 +5,7 @@ import {
+   markdownReturnEdit,
+   type MarkdownKey
  } from './native-chat-markdown-line-edits'
 +import { parsedStructure } from './native-chat-markdown-tree'
  
  // `«` and `»` mark a selection, `|` a caret; the result is written the same way, or null.
- const key = (name: 'Enter' | 'Tab', shift: boolean) => (marked: string) => {
-@@ -11,7 +12,7 @@ const key = (name: 'Enter' | 'Tab', shift: boolean) => (marked: string) => {
+ const key = (name: MarkdownKey, shift: boolean) => (marked: string) => {
+@@ -12,7 +13,7 @@ const key = (name: MarkdownKey, shift: boolean) => (marked: string) => {
    const start = caret === -1 ? marked.indexOf('«') : caret
    const end = caret === -1 ? marked.indexOf('»') - 1 : caret
    const text = marked.replace(/[|«»]/g, '')
@@ -5470,8 +5524,8 @@ index 954ec877a68..b26f08adc87 100644
    if (!edit) {
      return null
    }
-@@ -26,6 +27,15 @@ const tab = key('Tab', false)
- const shiftTab = key('Tab', true)
+@@ -30,6 +31,15 @@ const arrowRight = key('ArrowRight', false)
+ const shiftArrowDown = key('ArrowDown', true)
  
  describe('markdown line edits', () => {
 +  it('keeps a phone Return plain after a lone tag, which may open HTML', () => {
@@ -5486,7 +5540,7 @@ index 954ec877a68..b26f08adc87 100644
    it('reads a phone Return as Shift+Enter, from either caret order', () => {
      expect(markdownReturnEdit('- a', '- a\n', 3)).toEqual({ text: '- a\n- ', caret: 6 })
      expect(markdownReturnEdit('- a', '- a\n', 4)).toEqual({ text: '- a\n- ', caret: 6 })
-@@ -57,6 +67,10 @@ describe('markdown line edits', () => {
+@@ -61,6 +71,10 @@ describe('markdown line edits', () => {
      expect(enter('intro\n2. text\n   ```js\ncode|')).toBe('intro\n2. text\n   ```js\ncode\n|')
      expect(enter('intro\n\n2. text\n   ```js\nsend me|')).toBeNull()
      expect(enter('1. a\n   more\n2. ```js\n   x\nsend me|')).toBeNull()
@@ -5497,7 +5551,7 @@ index 954ec877a68..b26f08adc87 100644
      // Four columns in, a fence line is code, so the block is still open.
      expect(enter('```\nx\n    ```|')).toBe('```\nx\n    ```\n    |')
    })
-@@ -88,6 +102,189 @@ describe('markdown line edits', () => {
+@@ -92,6 +106,189 @@ describe('markdown line edits', () => {
      expect(lineBreak('1. p\n   - a\n\n   - |')).toBe('1. p\n   - a\n\n2. |')
      expect(lineBreak('-|')).toBeNull()
      expect(lineBreak('|- one')).toBeNull()
@@ -5687,7 +5741,7 @@ index 954ec877a68..b26f08adc87 100644
    })
  
    it('nests and unnests list items with Tab and Shift+Tab', () => {
-@@ -110,6 +307,33 @@ describe('markdown line edits', () => {
+@@ -114,6 +311,33 @@ describe('markdown line edits', () => {
      expect(shiftTab('- a|')).toBeNull()
    })
  
@@ -5718,11 +5772,20 @@ index 954ec877a68..b26f08adc87 100644
 +    expect(lineBreak('>\t  >|')).toBe('>\t  >\n> |')
 +  })
 +
+   it('steps below a trailing closing fence on ArrowDown or ArrowRight at its end', () => {
+     expect(arrowDown('```ts\nhello\n```|')).toBe('```ts\nhello\n```\n|')
+     expect(arrowDown('```ts\nhello\n|```')).toBe('```ts\nhello\n```\n|')
+@@ -127,6 +351,8 @@ describe('markdown line edits', () => {
+     expect(arrowDown('```ts\nhello\n```|\nafter')).toBeNull()
+     expect(arrowDown('```ts\nhello|')).toBeNull()
+     expect(arrowDown('```|')).toBeNull()
++    // Inside HTML a fence is HTML text, so there is no code frame to step out of.
++    expect(arrowDown('<!--\n```\nx\n```|')).toBeNull()
+   })
+ 
    it('indents the code lines a selection covers', () => {
-     expect(tab('```\na|\n```')).toBe('```\na  |\n```')
-     expect(tab('```\n«a\nb»\n```')).toBe('```\n  «a\n  b»\n```')
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
-index dce5e4dc5b1..ef69a590394 100644
+index 57b77d1e9ce2..d7d5f7abfe28 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
 @@ -1,15 +1,31 @@
@@ -5805,8 +5868,6 @@ index dce5e4dc5b1..ef69a590394 100644
 -  let length = 0
 -  while (length < space.length && columns(space.slice(0, length)) < column) {
 -    length++
--  }
--  return length
 +  // Before the opening fence's marker, the fence keeps its own indent on the next line; in the list
 +  // marker before it, a line break would split that marker, so the key does what it does by default.
 +  // Inside the marker, a line break would split the fence itself.
@@ -5816,7 +5877,8 @@ index dce5e4dc5b1..ef69a590394 100644
 +  const listed = start <= marker && !blank(text.slice(line.start, start))
 +  if (opening && (listed || (start > marker && start < marker + block.fence.marker.length))) {
 +    return null
-+  }
+   }
+-  return length
 +  // The new line keeps the indent before the caret, so a fence split in its indent keeps its column.
 +  const own = leadingSpace(text.slice(line.start, start))
 +  return [{ from: start, to: end, text: `\n${opening && !beforeMarker ? fenceIndent : own}` }]
@@ -5851,10 +5913,11 @@ index dce5e4dc5b1..ef69a590394 100644
      if (cut > 0 || (!outdent && line.text !== '')) {
        const from = line.start + kept
        changes.push({ from, to: from + cut, text: outdent ? '' : INDENT })
-@@ -91,25 +121,178 @@ function indentCode(
+@@ -91,59 +121,206 @@ function indentCode(
    }
  }
  
+-export type MarkdownKey = 'Enter' | 'Tab' | 'ArrowDown' | 'ArrowRight'
 +/** Shift+Enter on code or a table, inside any quotes and list items; null anywhere else. */
 +function blockLineBreak(
 +  text: string,
@@ -5869,10 +5932,16 @@ index dce5e4dc5b1..ef69a590394 100644
 +  const end = changes && mapOffset(changes, caret)
 +  return changes && { changes, selection: { start: end!, end: end! } }
 +}
-+
+ 
+-/** Moves below a closing fence at the end of the draft, since its line sits inside the code frame. */
+-function exitTrailingCodeBlock(
 +/** A table, inside the innermost quote or list item that holds it; code is found before this. */
 +function nestedBlockBreak(
-+  text: string,
+   text: string,
+-  start: number,
+-  end: number,
+-  key: 'ArrowDown' | 'ArrowRight',
+-  shift: boolean
 +  caret: number,
 +  structure: MarkdownStructure
 +): MarkdownTextEdit | null {
@@ -5911,7 +5980,8 @@ index dce5e4dc5b1..ef69a590394 100644
 +  text: string,
 +  caret: number,
 +  structure: MarkdownStructure
-+): MarkdownTextEdit | null {
+ ): MarkdownTextEdit | null {
+-  if (shift || start !== end) {
 +  const item = listItemAround(text, caret, structure)
 +  const inside = item && innerText(text, caret, item)
 +  const own = inside && lineAt(inside.text, inside.caret)
@@ -5921,13 +5991,24 @@ index dce5e4dc5b1..ef69a590394 100644
 +    !QUOTE_MARKER.test(own.text) ||
 +    (own.end >= inside.text.length && lazyBelow(text, caret, Infinity))
 +  ) {
-+    return null
-+  }
+     return null
+   }
+-  const line = lineAt(text, start)
+-  if (line.end !== text.length || (key === 'ArrowRight' && start !== line.end)) {
 +  const changes =
 +    listLineBreak(inside.text, inside.caret) ?? quoteLineBreak(inside.text, inside.caret)
 +  if (!changes) {
-+    return null
-+  }
+     return null
+   }
+-  for (const entry of fencedLines(text)) {
+-    if (entry.line.start === line.start) {
+-      return entry.closes
+-        ? {
+-            changes: [{ from: text.length, to: text.length, text: '\n' }],
+-            selection: { start: text.length + 1, end: text.length + 1 }
+-          }
+-        : null
+-    }
 +  const end = mapOffset(changes, inside.caret)
 +  return outerEdit(item, { changes, selection: { start: end, end } })
 +}
@@ -5960,7 +6041,8 @@ index dce5e4dc5b1..ef69a590394 100644
 +  const changes = item && !lazy && !held && !parted && listLineBreak(text, caret)
 +  if (!changes) {
 +    return null
-+  }
+   }
+-  return null
 +  const next = applyMarkdownTextEdit(text, { changes, selection: { start: caret, end: caret } })
 +  // Both the item's line, split or ended, and the line the caret moves to stay items or blank.
 +  const starts = structure.listItemLineStarts(next)
@@ -5974,21 +6056,51 @@ index dce5e4dc5b1..ef69a590394 100644
 +  return lines && kept.every((made) => blank(made.text) || starts.has(made.start)) ? changes : null
 +}
 +
++export type MarkdownKey = 'Enter' | 'Tab' | 'ArrowDown' | 'ArrowRight'
++
++/** Moves below a closing fence at the end of the draft, since its line sits inside the code frame.
++ *  A fence inside HTML is HTML text and closes no block. */
++function exitTrailingCodeBlock(
++  text: string,
++  caret: number,
++  key: 'ArrowDown' | 'ArrowRight',
++  structure: MarkdownStructure
++): MarkdownTextEdit | null {
++  const line = lineAt(text, caret)
++  if (line.end !== text.length || (key === 'ArrowRight' && caret !== line.end)) {
++    return null
++  }
++  const opens = (open: Line): boolean => !structure.inHtmlBlock(text, open.start)
++  const last = [...fencedLines(text, 0, opens)].at(-1)
++  return last?.line.start === line.start && last.closes
++    ? {
++        changes: [{ from: text.length, to: text.length, text: '\n' }],
++        selection: { start: text.length + 1, end: text.length + 1 }
++      }
++    : null
+ }
+ 
  /** Enter in a fenced code block adds a line instead of sending; Shift+Enter (a phone's Return) also
 - *  continues a list. Tab and Shift+Tab indent a code block's selected lines or nest the list item at
-- *  the caret. Null leaves the key's default: send, a plain newline, or focus moving. */
+- *  the caret. ArrowDown/ArrowRight on a trailing closing fence steps below the block. Null leaves
+- *  the key's default: send, a plain newline, cursor move, or focus moving. */
 + *  continues a list, a quote or a table. Tab and Shift+Tab indent a code block's selected lines or
-+ *  nest the list item at the caret. Null leaves the key's default: send, a plain newline, or focus
-+ *  moving. `structure` reads the lists, HTML and code spans that decide what a line is. */
++ *  nest the list item at the caret. ArrowDown/ArrowRight on a trailing closing fence steps below the
++ *  block. Null leaves the key's default: send, a plain newline, the caret's move, or focus moving.
++ *  `structure` reads the lists, HTML and code spans that decide what a line is. */
  export function markdownKeyEdit(
    text: string,
    start: number,
    end: number,
-   key: 'Enter' | 'Tab',
+   key: MarkdownKey,
 -  shift: boolean
 +  shift: boolean,
 +  structure: MarkdownStructure
  ): MarkdownTextEdit | null {
+   if (key === 'ArrowDown' || key === 'ArrowRight') {
+-    return exitTrailingCodeBlock(text, start, end, key, shift)
++    return shift || start !== end ? null : exitTrailingCodeBlock(text, start, key, structure)
+   }
 -  const block = codeBlockAt(text, start)
 +  const block = codeBlockAt(text, start, structure)
 +  const lineStart = lineAt(text, start).start
@@ -6037,7 +6149,7 @@ index dce5e4dc5b1..ef69a590394 100644
    }
    if (!changes?.length) {
      return null
-@@ -120,18 +303,13 @@ export function markdownKeyEdit(
+@@ -154,18 +331,13 @@ export function markdownKeyEdit(
  
  /** Applies an edit's sorted changes to the text it was made for. */
  export function applyMarkdownTextEdit(text: string, { changes }: MarkdownTextEdit): string {
@@ -6059,7 +6171,7 @@ index dce5e4dc5b1..ef69a590394 100644
  export function markdownReturnEdit(
    before: string,
    after: string,
-@@ -144,7 +322,8 @@ export function markdownReturnEdit(
+@@ -178,7 +350,8 @@ export function markdownReturnEdit(
      (offset) =>
        after[offset] === '\n' && after === `${before.slice(0, offset)}\n${before.slice(offset)}`
    )
@@ -6070,7 +6182,7 @@ index dce5e4dc5b1..ef69a590394 100644
      return null
    }
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts b/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts
-index 6c0798c9b21..640bcc0dc90 100644
+index 6c0798c9b21e..640bcc0dc904 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts
 @@ -1,3 +1,8 @@
@@ -6358,7 +6470,7 @@ index 6c0798c9b21..640bcc0dc90 100644
        starts.add(line.start)
      }
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
-index 392329186d2..e3c1e1cb9c2 100644
+index 392329186d2a..e3c1e1cb9c2c 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 @@ -1,3 +1,4 @@
@@ -6466,7 +6578,7 @@ index 392329186d2..e3c1e1cb9c2 100644
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-quote-lines.ts b/src/shared/native-chat/input/composer/native-chat-markdown-quote-lines.ts
 new file mode 100644
-index 00000000000..3a958867e19
+index 000000000000..3a958867e19b
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-quote-lines.ts
 @@ -0,0 +1,75 @@
@@ -6547,7 +6659,7 @@ index 00000000000..3a958867e19
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-structure.ts b/src/shared/native-chat/input/composer/native-chat-markdown-structure.ts
 new file mode 100644
-index 00000000000..3e918571d8f
+index 000000000000..3e918571d8fc
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-structure.ts
 @@ -0,0 +1,50 @@
@@ -6603,7 +6715,7 @@ index 00000000000..3e918571d8f
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-tables.test.ts b/src/shared/native-chat/input/composer/native-chat-markdown-tables.test.ts
 new file mode 100644
-index 00000000000..cb92bcd456b
+index 000000000000..cb92bcd456ba
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-tables.test.ts
 @@ -0,0 +1,179 @@
@@ -6788,7 +6900,7 @@ index 00000000000..cb92bcd456b
 +})
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-tables.ts b/src/shared/native-chat/input/composer/native-chat-markdown-tables.ts
 new file mode 100644
-index 00000000000..13f25a7092d
+index 000000000000..13f25a7092da
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-tables.ts
 @@ -0,0 +1,161 @@
@@ -6955,7 +7067,7 @@ index 00000000000..13f25a7092d
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-tree.ts b/src/shared/native-chat/input/composer/native-chat-markdown-tree.ts
 new file mode 100644
-index 00000000000..5a6f17b851b
+index 000000000000..5a6f17b851be
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-tree.ts
 @@ -0,0 +1,109 @@
