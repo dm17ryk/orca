@@ -79,9 +79,15 @@ export function foldSubagentHistory(
     }
   }
   const endedIds = new Set(ended.map(nodeKey))
-  const kept = history.finished
-    .filter((tree) => !liveIds.has(nodeKey(tree)) && !endedIds.has(nodeKey(tree)))
-    .map((tree) => withoutLive(tree, liveIds))
+  // A root that runs again leaves its finished work behind as roots of their own; its live row starts without it.
+  const kept = history.finished.flatMap((tree) => {
+    if (endedIds.has(nodeKey(tree))) {
+      return []
+    }
+    return liveIds.has(nodeKey(tree))
+      ? withoutLive(tree, liveIds).owned.filter((owned) => !endedIds.has(nodeKey(owned)))
+      : [withoutLive(tree, liveIds)]
+  })
   const finished =
     ended.length === 0 &&
     kept.length === history.finished.length &&

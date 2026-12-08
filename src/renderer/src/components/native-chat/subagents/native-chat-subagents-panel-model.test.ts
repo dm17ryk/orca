@@ -121,14 +121,15 @@ describe('foldSubagentHistory', () => {
       ['lead', 3_000],
       ['child', 2_000]
     ])
-    // Work that runs again leaves the finished list.
+    // Work that runs again leaves the finished list; what it finished before stays, on its own.
     expect(foldSubagentHistory(third, [row('child')], 4_000).finished.map((t) => t.id)).toEqual([
-      'lead'
+      'lead',
+      'grand'
     ])
     // Also when an older host names it `codex-agent:<id>`.
     expect(
       foldSubagentHistory(third, [row('codex-agent:child')], 4_000).finished.map((t) => t.id)
-    ).toEqual(['lead'])
+    ).toEqual(['lead', 'grand'])
   })
 
   it('drops finished copies of work that runs again under a new row id or a new owner', () => {
@@ -154,6 +155,14 @@ describe('foldSubagentHistory', () => {
     expect(resumed.finished.map((t) => [t.id, t.owned.map((o) => o.id)])).toEqual([
       ['lead', ['shell']]
     ])
+    // The owner resumes too: the shell it finished stays in Done on its own.
+    expect(
+      foldSubagentHistory(
+        resumed,
+        [row('u2', { providerId: 't1' }), row('lead'), row('helper')],
+        4_000
+      ).finished.map((t) => t.id)
+    ).toEqual(['shell'])
   })
 
   it('shows finished trees in Done with the roster ending for agents', () => {
