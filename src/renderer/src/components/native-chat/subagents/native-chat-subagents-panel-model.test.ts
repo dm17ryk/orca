@@ -46,6 +46,7 @@ describe('buildSubagentPanelModel', () => {
       ['grandchild', 2]
     ])
     expect(model.active[0].stopId).toBeNull()
+    expect(model.active.map((r) => r.running)).toEqual([false, true, true])
     expect(model.active[1].stopId).toBe('child')
     expect(model.done).toEqual([])
   })

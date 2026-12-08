@@ -1,11 +1,16 @@
 import { defineFixture } from '../../../component-fixtures/component-fixture'
-import type { SubagentPanelModel } from '../../native-chat/subagents/native-chat-subagents-panel-model'
+import type {
+  SubagentPanelModel,
+  SubagentPanelRow
+} from '../../native-chat/subagents/native-chat-subagents-panel-model'
 import { SubagentsPanelList } from './SubagentsPanel'
 
 const now = Date.now()
 const SEC = 1000
 
-const model: SubagentPanelModel = {
+type FixtureRow = Omit<SubagentPanelRow, 'running'>
+
+const rows: { active: FixtureRow[]; done: FixtureRow[] } = {
   active: [
     {
       key: 'lead',
@@ -81,6 +86,11 @@ const model: SubagentPanelModel = {
       stopId: null
     }
   ]
+}
+
+const model: SubagentPanelModel = {
+  active: rows.active.map((row) => ({ ...row, running: true })),
+  done: rows.done.map((row) => ({ ...row, running: false }))
 }
 
 const stop = { stoppingTaskIds: new Set(['grep']), stoppingAll: false, onStop: () => {} }

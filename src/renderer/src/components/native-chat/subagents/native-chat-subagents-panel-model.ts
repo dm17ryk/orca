@@ -14,6 +14,8 @@ export type SubagentPanelRow = {
   name: string
   kind: AgentChildWorkKind
   state: AgentDotState
+  /** Still running, whatever its dot says (a blocked or waiting row runs too). */
+  running: boolean
   /** Nesting under the row's owner, 0 for top-level work. */
   depth: number
   startedAt?: number
@@ -44,6 +46,7 @@ function flattenTree(
     name: rowName(row),
     kind: row.kind,
     state: row.displayState,
+    running: !row.settled,
     depth,
     // Legacy roster rows hold 0 when the host gave no start time.
     startedAt: row.firstObservedAt > 0 ? row.firstObservedAt : undefined,
@@ -106,16 +109,17 @@ export function buildSubagentPanelModel(
       name: entry.label || entry.agentType || '',
       kind: 'agent',
       state: SUBAGENT_DOT_STATE[entry.state],
+      running: entry.state === 'working',
       depth: 0,
       startedAt: entry.startedAt,
       settledAt: entry.settledAt,
       stopId: null
     })
   }
-  active.push(...rosterRows.filter((row) => row.state === 'working'))
+  active.push(...rosterRows.filter((row) => row.running))
   done.push(
     ...rosterRows
-      .filter((row) => row.state !== 'working')
+      .filter((row) => !row.running)
       .sort((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0))
   )
   return { active, done }

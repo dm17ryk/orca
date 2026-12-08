@@ -127,7 +127,7 @@ function rowElapsed(row: SubagentPanelRow, now: number): string | null {
     return null
   }
   // A finished row with no end time has no honest duration; never let it count up.
-  const end = row.state === 'working' || row.state === 'monitoring' ? now : row.settledAt
+  const end = row.running ? now : row.settledAt
   return end === undefined ? null : formatSubagentElapsed(end - row.startedAt)
 }
 
