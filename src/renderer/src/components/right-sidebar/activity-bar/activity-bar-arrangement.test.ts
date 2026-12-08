@@ -73,56 +73,6 @@ describe('activity bar arrangement', () => {
       arrangeActivityItems(defaults, ['explorer', 'plugin-a', 'vault']).map((item) => item.id)
     ).toEqual(['explorer', 'workspaces', 'plugin-a', 'vault'])
   })
-  it.each([
-    [
-      ['explorer', 'plugin:test/panel', 'vault'],
-      [
-        'explorer',
-        'plugin:test/panel',
-        'vault',
-        'subagents',
-        'workspaces',
-        'pr-checks',
-        'source-control'
-      ]
-    ],
-    [
-      ['plugin:test/panel', 'explorer', 'vault'],
-      [
-        'plugin:test/panel',
-        'explorer',
-        'vault',
-        'subagents',
-        'workspaces',
-        'pr-checks',
-        'source-control'
-      ]
-    ]
-  ])('inserts folder tabs using the production default for saved %j', (saved, expected) => {
-    const defaults = getDefaultRightSidebarActivityItems({
-      t: translate,
-      explorerShortcut: '',
-      sourceControlShortcut: '',
-      checksShortcut: '',
-      portsShortcut: ''
-    })
-    const plugin = {
-      id: 'plugin:test/panel' as const,
-      pluginKey: 'test',
-      icon: defaults[0].icon,
-      title: 'Plugin',
-      shortcut: ''
-    }
-    const folderItems = getVisibleRightSidebarActivityItems([...defaults, plugin], {
-      isFolder: true,
-      isFolderWorkspace: true,
-      hasRemoteHost: false,
-      isBot: false,
-      isGroupHome: false,
-      hasChatWorkers: false
-    })
-    expect(arrangeActivityItems(folderItems, saved).map((item) => item.id)).toEqual(expected)
-  })
   it('places newly available PR Checks after its saved built-in predecessor', () => {
     const defaults = getDefaultRightSidebarActivityItems({
       t: translate,

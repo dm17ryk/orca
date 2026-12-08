@@ -3,6 +3,7 @@ import type { AgentChildRowModel } from '../../../../../shared/agent-status/pres
 import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 import type { NativeChatSubagentEntry } from '../../../../../shared/native-chat/native-chat-types'
 import { buildSubagentPanelModel, formatSubagentElapsed } from './native-chat-subagents-panel-model'
+import { foldSubagentHistory, NO_SUBAGENT_HISTORY } from './native-chat-subagent-panel-history'
 
 function row(id: string, patch: Partial<AgentChildRowModel> = {}): AgentChildRowModel {
   const settled = patch.settled ?? false
@@ -79,6 +80,53 @@ describe('buildSubagentPanelModel', () => {
     expect(model.done.map((r) => [r.key, r.state, r.agentId])).toEqual([
       ['roster:gone', 'done', 'gone']
     ])
+  })
+})
+
+describe('legacy Codex agent ids', () => {
+  it('matches a codex-agent: row to its roster entry and opens the bare thread id', () => {
+    const model = buildSubagentPanelModel(
+      [row('codex-agent:t1')],
+      roster({ id: 't1', label: 'Child', state: 'working' }),
+      true
+    )
+    expect(model.active.map((r) => [r.key, r.agentId])).toEqual([['codex-agent:t1', 't1']])
+  })
+})
+
+describe('foldSubagentHistory', () => {
+  it('moves work that left the running list to finished, keeping its owner and nesting', () => {
+    const live = [row('lead', { owned: [row('child', { owned: [row('grand')] }), row('cmd')] })]
+    const first = foldSubagentHistory(NO_SUBAGENT_HISTORY, live, 1_000)
+    // The child's subtree ends while its owner still runs; the owner then ends too.
+    const second = foldSubagentHistory(first, [row('lead', { owned: [row('cmd')] })], 2_000)
+    expect(second.finished.map((t) => [t.id, t.owned.map((o) => o.id), t.settled])).toEqual([
+      ['child', ['grand'], true]
+    ])
+    const third = foldSubagentHistory(second, [], 3_000)
+    expect(third.finished.map((t) => [t.id, t.settledAt])).toEqual([
+      ['lead', 3_000],
+      ['child', 2_000]
+    ])
+    // Work that runs again leaves the finished list.
+    expect(foldSubagentHistory(third, [row('child')], 4_000).finished.map((t) => t.id)).toEqual([
+      'lead'
+    ])
+  })
+
+  it('shows finished trees in Done with the roster ending for agents', () => {
+    const history = foldSubagentHistory(
+      foldSubagentHistory(NO_SUBAGENT_HISTORY, [row('a1')], 1_000),
+      [],
+      2_000
+    )
+    const model = buildSubagentPanelModel(
+      [],
+      roster({ id: 'a1', label: 'A1', state: 'failed' }),
+      true,
+      history.finished
+    )
+    expect(model.done.map((r) => [r.key, r.state, r.running])).toEqual([['a1', 'failed', false]])
   })
 })
 

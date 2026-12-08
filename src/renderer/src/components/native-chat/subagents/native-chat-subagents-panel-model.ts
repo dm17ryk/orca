@@ -29,32 +29,63 @@ export type SubagentPanelModel = {
   done: SubagentPanelRow[]
 }
 
+// Older hosts name a Codex child's background task `codex-agent:<thread>` (codexAgentBackgroundTaskId);
+// its transcript and the roster use the bare thread id.
+const LEGACY_CODEX_AGENT_PREFIX = 'codex-agent:'
+
+/** The id the roster and the transcript know an agent row by. */
+export function subagentRosterId(providerId: string): string {
+  return providerId.startsWith(LEGACY_CODEX_AGENT_PREFIX)
+    ? providerId.slice(LEGACY_CODEX_AGENT_PREFIX.length)
+    : providerId
+}
+
+function rowAgentId(row: AgentChildRowModel): string | null {
+  return row.kind === 'agent' && row.providerId ? subagentRosterId(row.providerId) : null
+}
+
 function rowName(row: AgentChildRowModel): string {
   const base = row.name || row.agentType || ''
   return row.idSuffix ? `${base} ${row.idSuffix}`.trim() : base
 }
 
+type FlattenContext = {
+  supportsStop: boolean
+  roster: StructuredAgentSubagentRoster | undefined
+}
+
+/** A finished agent reads its ending from the roster, which outlives the host's running list. */
+function rowState(
+  row: AgentChildRowModel,
+  agentId: string | null,
+  context: FlattenContext
+): AgentDotState {
+  const named = row.settled && agentId ? context.roster?.get(agentId) : undefined
+  return named ? SUBAGENT_DOT_STATE[named.entry.state] : row.displayState
+}
+
 function flattenTree(
   row: AgentChildRowModel,
   depth: number,
-  supportsStop: boolean,
+  context: FlattenContext,
   out: SubagentPanelRow[]
 ): void {
+  const agentId = rowAgentId(row)
   out.push({
     key: row.id,
-    agentId: row.kind === 'agent' ? (row.providerId ?? null) : null,
+    agentId,
     name: rowName(row),
     kind: row.kind,
-    state: row.displayState,
+    state: rowState(row, agentId, context),
     running: !row.settled,
     depth,
     // Legacy roster rows hold 0 when the host gave no start time.
     startedAt: row.firstObservedAt > 0 ? row.firstObservedAt : undefined,
     settledAt: row.settledAt,
-    stopId: backgroundTaskRowStopId(row, supportsStop)
+    stopId: backgroundTaskRowStopId(row, context.supportsStop)
   })
   for (const owned of row.owned) {
-    flattenTree(owned, depth + 1, supportsStop, out)
+    flattenTree(owned, depth + 1, context, out)
   }
 }
 
@@ -66,6 +97,7 @@ function treeIds(row: AgentChildRowModel, seen: Set<string>): void {
   seen.add(row.id)
   if (row.providerId) {
     seen.add(row.providerId)
+    seen.add(subagentRosterId(row.providerId))
   }
   for (const owned of row.owned) {
     treeIds(owned, seen)
@@ -76,26 +108,35 @@ function latestSettledAt(row: AgentChildRowModel): number {
   return Math.max(row.settledAt ?? 0, ...row.owned.map(latestSettledAt))
 }
 
-/** A tree stays in Active while any node in it runs, so a finished owner keeps its running children in view. */
+/** A tree stays in Active while any node in it runs, so a finished owner keeps its running children in view.
+ *  `finished` holds trees that have left the host's running list (see foldSubagentHistory). */
 export function buildSubagentPanelModel(
   trees: readonly AgentChildRowModel[],
   roster: StructuredAgentSubagentRoster | undefined,
-  supportsStop: boolean
+  supportsStop: boolean,
+  finished: readonly AgentChildRowModel[] = []
 ): SubagentPanelModel {
+  const context: FlattenContext = { supportsStop, roster }
   const active: SubagentPanelRow[] = []
   const doneTrees: AgentChildRowModel[] = []
   const seen = new Set<string>()
   for (const tree of trees) {
     treeIds(tree, seen)
     if (treeRunning(tree)) {
-      flattenTree(tree, 0, supportsStop, active)
+      flattenTree(tree, 0, context, active)
     } else {
+      doneTrees.push(tree)
+    }
+  }
+  for (const tree of finished) {
+    if (!seen.has(tree.id)) {
+      treeIds(tree, seen)
       doneTrees.push(tree)
     }
   }
   const done: SubagentPanelRow[] = []
   for (const tree of [...doneTrees].sort((a, b) => latestSettledAt(b) - latestSettledAt(a))) {
-    flattenTree(tree, 0, supportsStop, done)
+    flattenTree(tree, 0, context, done)
   }
   // The roster remembers agents the live trees have dropped; it names no owner, so they stay top-level.
   const rosterRows: SubagentPanelRow[] = []

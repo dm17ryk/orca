@@ -10,6 +10,7 @@ import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
 import { NativeChatStructuredDock } from './NativeChatStructuredDock'
 import { useNativeChatOpenSubagent } from './native-chat-open-subagent'
 import {
+  noteNativeChatSubagentWork,
   publishNativeChatSubagentPanelFeed,
   retractNativeChatSubagentPanelFeed
 } from './native-chat-subagent-panel-feed'
@@ -48,6 +49,11 @@ export function useStructuredNativeChatSubagents({
     publishNativeChatSubagentPanelFeed(paneKey, feed)
     return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
   }, [paneKey, roster, background, stop])
+  // The listed work, not the view object, which a transcript row alone rebuilds.
+  const { tasks, settledTasks, children } = background
+  useEffect(() => {
+    noteNativeChatSubagentWork(paneKey, { tasks, settledTasks, children }, Date.now())
+  }, [paneKey, tasks, settledTasks, children])
   useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
   const hasWork = Boolean(
     background.workerDock?.open ||

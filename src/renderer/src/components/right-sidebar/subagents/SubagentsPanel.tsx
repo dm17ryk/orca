@@ -7,7 +7,10 @@ import { useNow } from '@/lib/window-activity/use-now'
 import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { ActivitySection } from '../../bots/ActivitySection'
-import { useNativeChatSubagentPanelFeed } from '../../native-chat/subagents/native-chat-subagent-panel-feed'
+import {
+  useNativeChatSubagentHistory,
+  useNativeChatSubagentPanelFeed
+} from '../../native-chat/subagents/native-chat-subagent-panel-feed'
 import { openNativeChatSubagent } from '../../native-chat/subagents/native-chat-open-subagent'
 import {
   buildSubagentPanelModel,
@@ -29,6 +32,7 @@ export default function SubagentsPanel(): React.JSX.Element {
   )
   const paneKey = sessionId ? chatPaneKey(sessionId) : null
   const feed = useNativeChatSubagentPanelFeed(paneKey)
+  const history = useNativeChatSubagentHistory(paneKey)
   const context = useStructuredSessionChildRowContext(paneKey ?? '', paneKey !== null)
   const background = feed?.backgroundTasks
   const roster = feed?.roster
@@ -41,8 +45,13 @@ export default function SubagentsPanel(): React.JSX.Element {
           context
         ).flatMap((group) => group.tasks.map((task) => task.row))
       : []
-    return buildSubagentPanelModel(trees, roster, background?.supportsStop ?? false)
-  }, [background, context, roster])
+    return buildSubagentPanelModel(
+      trees,
+      roster,
+      background?.supportsStop ?? false,
+      history.finished
+    )
+  }, [background, context, roster, history.finished])
   const now = useNow(1000, model.active.length > 0)
 
   if (paneKey === null || feed === null) {
