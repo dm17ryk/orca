@@ -114,7 +114,9 @@ export function buildSubagentPanelModel(
   trees: readonly AgentChildRowModel[],
   roster: StructuredAgentSubagentRoster | undefined,
   supportsStop: boolean,
-  finished: readonly AgentChildRowModel[] = []
+  finished: readonly AgentChildRowModel[] = [],
+  /** The latest /clear's sequence; the roster keeps naming agents spawned before it. */
+  clearFloor = 0
 ): SubagentPanelModel {
   const context: FlattenContext = { supportsStop, roster }
   const active: SubagentPanelRow[] = []
@@ -129,7 +131,8 @@ export function buildSubagentPanelModel(
     }
   }
   for (const tree of finished) {
-    if (!seen.has(tree.id)) {
+    // A resumed agent runs under a new row id but the same provider id.
+    if (!seen.has(tree.id) && !(tree.providerId && seen.has(subagentRosterId(tree.providerId)))) {
       treeIds(tree, seen)
       doneTrees.push(tree)
     }
@@ -140,8 +143,8 @@ export function buildSubagentPanelModel(
   }
   // The roster remembers agents the live trees have dropped; it names no owner, so they stay top-level.
   const rosterRows: SubagentPanelRow[] = []
-  for (const [agentId, { entry }] of roster ?? []) {
-    if (seen.has(agentId)) {
+  for (const [agentId, { entry, rosterPosition }] of roster ?? []) {
+    if (seen.has(agentId) || rosterPosition.sequence < clearFloor) {
       continue
     }
     rosterRows.push({

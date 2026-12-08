@@ -25,9 +25,14 @@ function row(id: string, patch: Partial<AgentChildRowModel> = {}): AgentChildRow
 
 function roster(...entries: NativeChatSubagentEntry[]): StructuredAgentSubagentRoster {
   return new Map(
-    entries.map((entry) => [
+    entries.map((entry, i) => [
       entry.id,
-      { entry, rosterItemId: 'item', rosterPosition: { seq: 1 } as never, rosterRevision: 1 }
+      {
+        entry,
+        rosterItemId: 'item',
+        rosterPosition: { sequence: (i + 1) * 10 } as never,
+        rosterRevision: 1
+      }
     ])
   )
 }
@@ -80,6 +85,14 @@ describe('buildSubagentPanelModel', () => {
     expect(model.done.map((r) => [r.key, r.state, r.agentId])).toEqual([
       ['roster:gone', 'done', 'gone']
     ])
+    // After a /clear at sequence 15, the roster's earlier agents belong to the cleared conversation.
+    const cleared = roster(
+      { id: 'old', label: 'Old', state: 'completed' },
+      { id: 'new', label: 'New', state: 'completed' }
+    )
+    expect(buildSubagentPanelModel([], cleared, true, [], 15).done.map((r) => r.key)).toEqual([
+      'roster:new'
+    ])
   })
 })
 
@@ -116,6 +129,27 @@ describe('foldSubagentHistory', () => {
     expect(
       foldSubagentHistory(third, [row('codex-agent:child')], 4_000).finished.map((t) => t.id)
     ).toEqual(['lead'])
+  })
+
+  it('drops finished copies of work that runs again under a new row id or a new owner', () => {
+    const done = foldSubagentHistory(
+      foldSubagentHistory(
+        NO_SUBAGENT_HISTORY,
+        [row('u1', { providerId: 't1' }), row('lead', { owned: [row('helper')] })],
+        1_000
+      ),
+      [],
+      2_000
+    )
+    // t1 resumes as a new child-work row; the helper resumes on its own, outside its finished owner.
+    const resumed = foldSubagentHistory(
+      done,
+      [row('u2', { providerId: 't1' }), row('helper')],
+      3_000
+    )
+    expect(resumed.finished.map((t) => [t.id, t.owned.map((o) => o.id)])).toEqual([
+      ['lead', []]
+    ])
   })
 
   it('shows finished trees in Done with the roster ending for agents', () => {

@@ -36,7 +36,7 @@ export function useStructuredNativeChatSubagents({
     stopBackgroundTask: (taskId?: string) => Promise<AgentSessionCancelResult | null>
     prompts: readonly StructuredPromptItem[]
     epoch: string | null
-    contextClear: { clears: number }
+    contextClear: { clears: number; floor?: number }
   }
 }) {
   const openId = useNativeChatOpenSubagent(paneKey)?.agentId ?? null
@@ -44,16 +44,18 @@ export function useStructuredNativeChatSubagents({
   const prompt = controller.prompts[0]
   const background = controller.backgroundTasks
   const roster = controller.subagentRoster
+  // The latest /clear's sequence: the roster still names agents from before it, which the panel leaves out.
+  const clearFloor = controller.contextClear.floor ?? 0
   useEffect(() => {
-    const feed = { roster, backgroundTasks: background, stop }
+    const feed = { roster, clearFloor, backgroundTasks: background, stop }
     publishNativeChatSubagentPanelFeed(paneKey, feed)
     return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
-  }, [paneKey, roster, background, stop])
+  }, [paneKey, roster, clearFloor, background, stop])
   // The listed work, not the view object, which a transcript row alone rebuilds.
   const { tasks, settledTasks, children } = background
-  // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work.
-  const conversation =
-    controller.epoch === null ? null : `${controller.epoch}:${controller.contextClear.clears}`
+  // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work. The floor, unlike
+  // the live clear count, names the same conversation after a remount.
+  const conversation = controller.epoch === null ? null : `${controller.epoch}:${clearFloor}`
   useEffect(() => {
     noteNativeChatSubagentWork(paneKey, conversation, { tasks, settledTasks, children }, Date.now())
   }, [paneKey, conversation, tasks, settledTasks, children])

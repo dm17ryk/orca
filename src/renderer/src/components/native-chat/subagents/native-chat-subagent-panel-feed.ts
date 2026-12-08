@@ -14,6 +14,8 @@ import {
 /** The chat's own reads and its one Stop, so the panel and the agents strip never disagree. */
 export type NativeChatSubagentPanelFeed = {
   roster: StructuredAgentSubagentRoster | undefined
+  /** The sequence of the chat's latest /clear, 0 for none; roster agents spawned before it are not this conversation's. */
+  clearFloor: number
   backgroundTasks: StructuredSessionBackgroundTasksView
   stop: StructuredSessionTaskStop
 }

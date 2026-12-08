@@ -28,9 +28,22 @@ function settledTree(row: AgentChildRowModel, finishedAt: number): AgentChildRow
   }
 }
 
-/** One key for a node however the host spelled it, so a legacy `codex-agent:` row matches its bare id. */
+/**
+ * One key for a node however the host spelled it: a resumed agent runs under a new row id but the same provider id,
+ * and a legacy `codex-agent:` id matches the bare one.
+ */
 function nodeKey(row: AgentChildRowModel): string {
-  return subagentRosterId(row.id)
+  return subagentRosterId(row.providerId || row.id)
+}
+
+/** A finished tree without the nodes that run again; their live rows show them. */
+function withoutLive(row: AgentChildRowModel, liveIds: ReadonlyMap<string, unknown>): AgentChildRowModel {
+  const owned = row.owned
+    .filter((child) => !liveIds.has(nodeKey(child)))
+    .map((child) => withoutLive(child, liveIds))
+  return owned.length === row.owned.length && owned.every((child, i) => child === row.owned[i])
+    ? row
+    : { ...row, owned }
 }
 
 function indexTrees(trees: readonly AgentChildRowModel[]): Map<string, IndexedNode> {
@@ -61,15 +74,17 @@ export function foldSubagentHistory(
   for (const [id, { row, parentId }] of indexTrees(history.live)) {
     // A node whose owner left too rides in its owner's tree.
     if (!liveIds.has(id) && (parentId === null || liveIds.has(parentId))) {
-      ended.push(settledTree(row, now))
+      ended.push(withoutLive(settledTree(row, now), liveIds))
     }
   }
   const endedIds = new Set(ended.map(nodeKey))
-  const kept = history.finished.filter(
-    (tree) => !liveIds.has(nodeKey(tree)) && !endedIds.has(nodeKey(tree))
-  )
+  const kept = history.finished
+    .filter((tree) => !liveIds.has(nodeKey(tree)) && !endedIds.has(nodeKey(tree)))
+    .map((tree) => withoutLive(tree, liveIds))
   const finished =
-    ended.length === 0 && kept.length === history.finished.length
+    ended.length === 0 &&
+    kept.length === history.finished.length &&
+    kept.every((tree, i) => tree === history.finished[i])
       ? history.finished
       : [...ended, ...kept].slice(0, MAX_FINISHED_TREES)
   return { live, finished }

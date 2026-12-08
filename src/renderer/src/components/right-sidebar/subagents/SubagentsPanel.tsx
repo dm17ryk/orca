@@ -49,9 +49,10 @@ export default function SubagentsPanel(): React.JSX.Element {
       trees,
       roster,
       background?.supportsStop ?? false,
-      history.finished
+      history.finished,
+      feed?.clearFloor ?? 0
     )
-  }, [background, context, roster, history.finished])
+  }, [background, context, roster, history.finished, feed?.clearFloor])
   const now = useNow(1000, model.active.length > 0)
 
   if (paneKey === null || feed === null) {
