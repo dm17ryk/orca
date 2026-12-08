@@ -1,6 +1,7 @@
 // Hosts publish running child work only; the Subagents panel remembers what finished, for this app session.
 
 import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
+import { subagentRosterId } from './native-chat-subagents-panel-model'
 
 /** The last running trees a chat published, and the trees that have since left them. */
 export type SubagentHistory = {
@@ -27,12 +28,17 @@ function settledTree(row: AgentChildRowModel, finishedAt: number): AgentChildRow
   }
 }
 
+/** One key for a node however the host spelled it, so a legacy `codex-agent:` row matches its bare id. */
+function nodeKey(row: AgentChildRowModel): string {
+  return subagentRosterId(row.id)
+}
+
 function indexTrees(trees: readonly AgentChildRowModel[]): Map<string, IndexedNode> {
   const out = new Map<string, IndexedNode>()
   const visit = (row: AgentChildRowModel, parentId: string | null): void => {
-    out.set(row.id, { row, parentId })
+    out.set(nodeKey(row), { row, parentId })
     for (const owned of row.owned) {
-      visit(owned, row.id)
+      visit(owned, nodeKey(row))
     }
   }
   for (const tree of trees) {
@@ -58,8 +64,10 @@ export function foldSubagentHistory(
       ended.push(settledTree(row, now))
     }
   }
-  const endedIds = new Set(ended.map((tree) => tree.id))
-  const kept = history.finished.filter((tree) => !liveIds.has(tree.id) && !endedIds.has(tree.id))
+  const endedIds = new Set(ended.map(nodeKey))
+  const kept = history.finished.filter(
+    (tree) => !liveIds.has(nodeKey(tree)) && !endedIds.has(nodeKey(tree))
+  )
   const finished =
     ended.length === 0 && kept.length === history.finished.length
       ? history.finished

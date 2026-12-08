@@ -112,6 +112,10 @@ describe('foldSubagentHistory', () => {
     expect(foldSubagentHistory(third, [row('child')], 4_000).finished.map((t) => t.id)).toEqual([
       'lead'
     ])
+    // Also when an older host names it `codex-agent:<id>`.
+    expect(
+      foldSubagentHistory(third, [row('codex-agent:child')], 4_000).finished.map((t) => t.id)
+    ).toEqual(['lead'])
   })
 
   it('shows finished trees in Done with the roster ending for agents', () => {

@@ -51,9 +51,12 @@ export function useStructuredNativeChatSubagents({
   }, [paneKey, roster, background, stop])
   // The listed work, not the view object, which a transcript row alone rebuilds.
   const { tasks, settledTasks, children } = background
+  // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work.
+  const conversation =
+    controller.epoch === null ? null : `${controller.epoch}:${controller.contextClear.clears}`
   useEffect(() => {
-    noteNativeChatSubagentWork(paneKey, { tasks, settledTasks, children }, Date.now())
-  }, [paneKey, tasks, settledTasks, children])
+    noteNativeChatSubagentWork(paneKey, conversation, { tasks, settledTasks, children }, Date.now())
+  }, [paneKey, conversation, tasks, settledTasks, children])
   useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
   const hasWork = Boolean(
     background.workerDock?.open ||
