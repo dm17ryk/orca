@@ -3,6 +3,21 @@
 This fork (dm17ryk/orca) is upstream stablyai/orca plus a few changes. Each upstream
 stable release gets rebuilt here with those changes on top.
 
+## Tracking work
+
+- Every fork change has an issue: `type: feature`, `type: bug` or `type: chore`, an `area:` label,
+  and `upstream-pr` (carried from an open stablyai/orca PR) or `fork-only`. The issue names its patch
+  number and upstream PR.
+- Every fork PR names its issue with `Closes #N`, so merging it closes the issue.
+- Milestones are fork releases (`v1.4.299-dm.2`). An issue's milestone is the release that first
+  ships it.
+- The [Orca fork project](https://github.com/users/dm17ryk/projects/7) tracks all of it. Its
+  statuses are Backlog, Ready, In progress, In review and Carried. Carried means shipped in a fork
+  release and still waiting for upstream. Done means the upstream release includes it, or a
+  fork-only change has shipped. Start and Target drive the roadmap view.
+- When a carried patch no longer applies to a new tag, its issue becomes a sub-issue of that tag's
+  "Fork patches no longer apply" issue.
+
 ## How it fits together
 
 - `fork/patches/*.patch` is the fork's own change set, exported with `git format-patch`.
