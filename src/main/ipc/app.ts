@@ -6,6 +6,10 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
+import type { GpuPreferenceStatus } from '../../shared/settings/gpu-preference'
+// Static: the launch choice lives in this module's state, recorded during preflight.
+import { getLaunchedGpuPreference } from '../startup/gpu-preference/gpu-preference-marker'
+import { waitForGpuPreferenceRegistrySync } from '../startup/gpu-preference/windows-gpu-preference-sync-queue'
 import type { MarkdownDocument } from '../../shared/file-listing/file-document'
 import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
 import {
@@ -31,6 +35,9 @@ import type { RendererShutdownCheckpointService } from '../core-desktop/renderer
 import { registerMacKeyboardLayoutChangeNotifications } from './keyboard/macos-keyboard-layout-change-notifications'
 import { isProfileStateSaveDelayed } from '../startup/profile-startup/profile-state-save-delay'
 import { readCommandStdout } from './keyboard/macos-keyboard-input-source'
+
+// A relaunch must not race the registry write that picks its GPU, nor hang on reg.exe.
+const GPU_REGISTRY_SYNC_DRAIN_MS = 3_000
 
 type RegisterAppHandlersOptions = {
   rendererCheckpoint: RendererShutdownCheckpointService
@@ -174,6 +181,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
       await import('../windows/windows-administrator-status')
     return getWindowsAdministratorStatus()
   })
+  ipcMain.handle('app:getGpuPreferenceStatus', async (): Promise<GpuPreferenceStatus> => {
+    const { activeGpuDisplayName } =
+      await import('../crash-reporting/capture/gpu-crash-diagnostics')
+    let activeGpuName: string | null = null
+    try {
+      // Windows basic info often lacks the device name; complete info adds it.
+      activeGpuName =
+        activeGpuDisplayName(await app.getGPUInfo('basic')) ??
+        activeGpuDisplayName(await app.getGPUInfo('complete'))
+    } catch {
+      // The GPU process may be gone; the launch choice is still known.
+    }
+    return { launchedWith: getLaunchedGpuPreference(), activeGpuName }
+  })
   ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
     const { getMacosUpgradeSupport } =
       await import('../macos-update-requirement/macos-upgrade-support')
@@ -254,6 +275,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
   })
 
   ipcMain.handle('app:relaunch', async () => {
+    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
     // Delay teardown so the renderer can paint Restarting after cleanup.
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
     await announceRuntimeRelaunch()
@@ -269,6 +291,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
   ipcMain.handle('app:quit', (event) => handleAppQuitRequest(event, () => options.onQuit?.()))
 
   ipcMain.handle('app:restart', async () => {
+    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
     // Normal quit flushes daemon checkpoints and telemetry.
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
     await announceRuntimeRelaunch()
@@ -282,6 +305,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
     const { prepareWindowsAdministratorRestart } =
       await import('../windows/windows-administrator-restart')
     const relaunchOptions = prepareWindowsAdministratorRestart()
+    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
     await announceRuntimeRelaunch()
     setTimeout(() => {
