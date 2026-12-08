@@ -1,0 +1,1070 @@
+From d590a6b0c931b56b325b496a0a58d910cd3a8db9 Mon Sep 17 00:00:00 2001
+From: AgentK <dmitryk@3vium.com>
+Date: Tue, 8 Dec 2026 16:14:44 +0200
+Subject: [PATCH] feat(right-sidebar): Subagents panel for the focused chat
+
+Lists the focused native chat's subagents and background work as a nested tree, split into Active and Done, with elapsed time, Stop and click-to-open transcript.
+---
+ .../ui-selection-normalization.ts             |   1 +
+ .../NativeChatSubagentStatusIcon.tsx          |   4 +-
+ .../native-chat-subagent-panel-feed.ts        |  68 +++++++
+ .../native-chat-subagents-panel-model.test.ts |  91 +++++++++
+ .../native-chat-subagents-panel-model.ts      | 141 +++++++++++++
+ .../use-structured-native-chat-subagents.tsx  |  11 ++
+ .../activity-bar-arrangement.test.ts          |  20 +-
+ .../right-sidebar-default-activity-items.ts   |   7 +
+ .../right-sidebar-panel-content.tsx           |   2 +
+ .../subagents/SubagentsPanel.fixture.tsx      | 113 +++++++++++
+ .../subagents/SubagentsPanel.tsx              | 187 ++++++++++++++++++
+ src/renderer/src/i18n/locales/de.json         |  11 ++
+ src/renderer/src/i18n/locales/en.json         |  11 ++
+ src/renderer/src/i18n/locales/es.json         |  11 ++
+ src/renderer/src/i18n/locales/fr.json         |  11 ++
+ src/renderer/src/i18n/locales/ja.json         |  11 ++
+ src/renderer/src/i18n/locales/ko.json         |  11 ++
+ src/renderer/src/i18n/locales/pt.json         |  11 ++
+ src/renderer/src/i18n/locales/ru.json         |  11 ++
+ src/renderer/src/i18n/locales/tr.json         |  11 ++
+ src/renderer/src/i18n/locales/zh-Hant.json    |  11 ++
+ src/renderer/src/i18n/locales/zh.json         |  11 ++
+ .../right-sidebar/right-sidebar-route.ts      |   1 +
+ src/shared/ui-chrome/ui-chrome-types.ts       |   1 +
+ 24 files changed, 764 insertions(+), 4 deletions(-)
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
+ create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
+ create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
+
+diff --git a/src/main/persistence/applying-settings/ui-selection-normalization.ts b/src/main/persistence/applying-settings/ui-selection-normalization.ts
+index 45b352047842..32fff731e765 100644
+--- a/src/main/persistence/applying-settings/ui-selection-normalization.ts
++++ b/src/main/persistence/applying-settings/ui-selection-normalization.ts
+@@ -75,6 +75,7 @@ export function normalizeRightSidebarTab(tab: unknown): PersistedState['ui']['ri
+     tab === 'explorer' ||
+     tab === 'search' ||
+     tab === 'vault' ||
++    tab === 'subagents' ||
+     tab === 'workspaces' ||
+     tab === 'pr-checks' ||
+     tab === 'source-control' ||
+diff --git a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
+index 1290336f7e1e..f64efb6e9a44 100644
+--- a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
++++ b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
+@@ -1,7 +1,7 @@
+ import { AgentStateDot, type AgentDotState } from '@/components/agent/status/AgentStateDot'
+ import type { NativeChatSubagentState } from '../../../../../shared/native-chat/native-chat-types'
+ 
+-const DOT_STATE: Record<NativeChatSubagentState, AgentDotState> = {
++export const SUBAGENT_DOT_STATE: Record<NativeChatSubagentState, AgentDotState> = {
+   working: 'working',
+   idle: 'idle',
+   completed: 'done',
+@@ -17,5 +17,5 @@ export function NativeChatSubagentStatusIcon({
+   state: NativeChatSubagentState
+ }): React.JSX.Element {
+   // The words beside it say the state; the glyph adds no tooltip of its own.
+-  return <AgentStateDot state={DOT_STATE[state]} size="sm" title={null} />
++  return <AgentStateDot state={SUBAGENT_DOT_STATE[state]} size="sm" title={null} />
+ }
+diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
+new file mode 100644
+index 000000000000..50f41dd2ec51
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
+@@ -0,0 +1,68 @@
++// What each mounted structured chat offers the right sidebar's Subagents panel; session-only.
++
++import { useCallback, useSyncExternalStore } from 'react'
++import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
++import type { StructuredSessionBackgroundTasksView } from '../../../../../shared/agent-session/view/structured-session-background-tasks-view'
++import type { StructuredSessionTaskStop } from '../tools/tasks/use-structured-session-task-stop'
++
++/** The chat's own reads and its one Stop, so the panel and the agents strip never disagree. */
++export type NativeChatSubagentPanelFeed = {
++  roster: StructuredAgentSubagentRoster | undefined
++  backgroundTasks: StructuredSessionBackgroundTasksView
++  stop: StructuredSessionTaskStop
++}
++
++// One conversation can show in several views; each publishes, and the latest one still mounted wins.
++const feedsByPane = new Map<string, NativeChatSubagentPanelFeed[]>()
++const listeners = new Set<() => void>()
++
++function subscribe(listener: () => void): () => void {
++  listeners.add(listener)
++  return () => listeners.delete(listener)
++}
++
++function notify(): void {
++  for (const listener of listeners) {
++    listener()
++  }
++}
++
++export function publishNativeChatSubagentPanelFeed(
++  paneKey: string,
++  feed: NativeChatSubagentPanelFeed
++): void {
++  const feeds = feedsByPane.get(paneKey) ?? []
++  if (feeds.at(-1) !== feed) {
++    feedsByPane.set(paneKey, [...feeds.filter((held) => held !== feed), feed])
++    notify()
++  }
++}
++
++/** Only the feed a view published leaves with it; another view of the chat keeps its own. */
++export function retractNativeChatSubagentPanelFeed(
++  paneKey: string,
++  feed: NativeChatSubagentPanelFeed
++): void {
++  const feeds = feedsByPane.get(paneKey)
++  if (!feeds?.includes(feed)) {
++    return
++  }
++  const rest = feeds.filter((held) => held !== feed)
++  if (rest.length === 0) {
++    feedsByPane.delete(paneKey)
++  } else {
++    feedsByPane.set(paneKey, rest)
++  }
++  notify()
++}
++
++function currentFeed(paneKey: string | null): NativeChatSubagentPanelFeed | null {
++  return (paneKey ? feedsByPane.get(paneKey)?.at(-1) : undefined) ?? null
++}
++
++export function useNativeChatSubagentPanelFeed(
++  paneKey: string | null
++): NativeChatSubagentPanelFeed | null {
++  const read = useCallback(() => currentFeed(paneKey), [paneKey])
++  return useSyncExternalStore(subscribe, read, read)
++}
+diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
+new file mode 100644
+index 000000000000..d175a77aaac1
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
+@@ -0,0 +1,91 @@
++import { describe, expect, it } from 'vitest'
++import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
++import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
++import type { NativeChatSubagentEntry } from '../../../../../shared/native-chat/native-chat-types'
++import { buildSubagentPanelModel, formatSubagentElapsed } from './native-chat-subagents-panel-model'
++
++function row(id: string, patch: Partial<AgentChildRowModel> = {}): AgentChildRowModel {
++  const settled = patch.settled ?? false
++  return {
++    id,
++    providerId: id,
++    kind: 'agent',
++    displayState: settled ? 'done' : 'working',
++    name: id,
++    detail: null,
++    firstObservedAt: 1_000,
++    recencyAt: 1_000,
++    canStop: !settled,
++    settled,
++    owned: [],
++    ...patch
++  }
++}
++
++function roster(...entries: NativeChatSubagentEntry[]): StructuredAgentSubagentRoster {
++  return new Map(
++    entries.map((entry) => [
++      entry.id,
++      { entry, rosterItemId: 'item', rosterPosition: { seq: 1 } as never, rosterRevision: 1 }
++    ])
++  )
++}
++
++describe('buildSubagentPanelModel', () => {
++  it('keeps a finished owner in Active while a nested agent still runs', () => {
++    const tree = row('lead', {
++      settled: true,
++      settledAt: 5_000,
++      owned: [row('child', { owned: [row('grandchild')] })]
++    })
++    const model = buildSubagentPanelModel([tree], undefined, true)
++    expect(buildSubagentPanelModel([tree], undefined, false).active[1].stopId).toBeNull()
++    expect(model.active.map((r) => [r.key, r.depth])).toEqual([
++      ['lead', 0],
++      ['child', 1],
++      ['grandchild', 2]
++    ])
++    expect(model.active[0].stopId).toBeNull()
++    expect(model.active.map((r) => r.running)).toEqual([false, true, true])
++    expect(model.active[1].stopId).toBe('child')
++    expect(model.done).toEqual([])
++  })
++
++  it('lists settled trees newest first and opens only agents', () => {
++    const older = row('older', { settled: true, settledAt: 2_000 })
++    const newer = row('newer', {
++      settled: true,
++      settledAt: 1_000,
++      owned: [row('cmd', { kind: 'command', settled: true, settledAt: 9_000 })]
++    })
++    const model = buildSubagentPanelModel([older, newer], undefined, true)
++    expect(model.done.map((r) => r.key)).toEqual(['newer', 'cmd', 'older'])
++    expect(model.done[1].agentId).toBeNull()
++    const unknownStart = buildSubagentPanelModel([row('x', { firstObservedAt: 0 })], undefined, true)
++    expect(unknownStart.active[0].startedAt).toBeUndefined()
++  })
++
++  it('adds roster agents the trees no longer hold, without duplicating live ones', () => {
++    const model = buildSubagentPanelModel(
++      [row('live')],
++      roster(
++        { id: 'live', label: 'Live', state: 'working' },
++        { id: 'gone', label: 'Gone', state: 'completed', settledAt: 3_000 },
++        { id: 'still', label: 'Still', state: 'working' }
++      ),
++      true
++    )
++    expect(model.active.map((r) => r.key)).toEqual(['live', 'roster:still'])
++    expect(model.done.map((r) => [r.key, r.state, r.agentId])).toEqual([
++      ['roster:gone', 'done', 'gone']
++    ])
++  })
++})
++
++describe('formatSubagentElapsed', () => {
++  it('formats seconds, minutes and hours', () => {
++    expect(formatSubagentElapsed(12_400)).toBe('12s')
++    expect(formatSubagentElapsed(185_000)).toBe('3m 05s')
++    expect(formatSubagentElapsed(3_720_000)).toBe('1h 02m')
++  })
++})
+diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
+new file mode 100644
+index 000000000000..356921070ae7
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
+@@ -0,0 +1,141 @@
++// The right sidebar's Subagents panel: the chat's child-work trees and its roster, split into running and finished.
++
++import type { AgentDotState } from '@/components/agent/status/AgentStateDot'
++import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
++import type { AgentChildWorkKind } from '../../../../../shared/agent-status/child-work/agent-status-child-work'
++import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
++import { backgroundTaskRowStopId } from '../../../../../shared/agent-status/presentation/background-tasks/background-task-roster'
++import { SUBAGENT_DOT_STATE } from './NativeChatSubagentStatusIcon'
++
++export type SubagentPanelRow = {
++  key: string
++  /** The id that opens the agent's transcript; null for work that has none. */
++  agentId: string | null
++  name: string
++  kind: AgentChildWorkKind
++  state: AgentDotState
++  /** Still running, whatever its dot says (a blocked or waiting row runs too). */
++  running: boolean
++  /** Nesting under the row's owner, 0 for top-level work. */
++  depth: number
++  startedAt?: number
++  settledAt?: number
++  /** The id Stop names, while the work runs and the host can stop it. */
++  stopId: string | null
++}
++
++export type SubagentPanelModel = {
++  active: SubagentPanelRow[]
++  done: SubagentPanelRow[]
++}
++
++function rowName(row: AgentChildRowModel): string {
++  const base = row.name || row.agentType || ''
++  return row.idSuffix ? `${base} ${row.idSuffix}`.trim() : base
++}
++
++function flattenTree(
++  row: AgentChildRowModel,
++  depth: number,
++  supportsStop: boolean,
++  out: SubagentPanelRow[]
++): void {
++  out.push({
++    key: row.id,
++    agentId: row.kind === 'agent' ? (row.providerId ?? null) : null,
++    name: rowName(row),
++    kind: row.kind,
++    state: row.displayState,
++    running: !row.settled,
++    depth,
++    // Legacy roster rows hold 0 when the host gave no start time.
++    startedAt: row.firstObservedAt > 0 ? row.firstObservedAt : undefined,
++    settledAt: row.settledAt,
++    stopId: backgroundTaskRowStopId(row, supportsStop)
++  })
++  for (const owned of row.owned) {
++    flattenTree(owned, depth + 1, supportsStop, out)
++  }
++}
++
++function treeRunning(row: AgentChildRowModel): boolean {
++  return !row.settled || row.owned.some(treeRunning)
++}
++
++function treeIds(row: AgentChildRowModel, seen: Set<string>): void {
++  seen.add(row.id)
++  if (row.providerId) {
++    seen.add(row.providerId)
++  }
++  for (const owned of row.owned) {
++    treeIds(owned, seen)
++  }
++}
++
++function latestSettledAt(row: AgentChildRowModel): number {
++  return Math.max(row.settledAt ?? 0, ...row.owned.map(latestSettledAt))
++}
++
++/** A tree stays in Active while any node in it runs, so a finished owner keeps its running children in view. */
++export function buildSubagentPanelModel(
++  trees: readonly AgentChildRowModel[],
++  roster: StructuredAgentSubagentRoster | undefined,
++  supportsStop: boolean
++): SubagentPanelModel {
++  const active: SubagentPanelRow[] = []
++  const doneTrees: AgentChildRowModel[] = []
++  const seen = new Set<string>()
++  for (const tree of trees) {
++    treeIds(tree, seen)
++    if (treeRunning(tree)) {
++      flattenTree(tree, 0, supportsStop, active)
++    } else {
++      doneTrees.push(tree)
++    }
++  }
++  const done: SubagentPanelRow[] = []
++  for (const tree of [...doneTrees].sort((a, b) => latestSettledAt(b) - latestSettledAt(a))) {
++    flattenTree(tree, 0, supportsStop, done)
++  }
++  // The roster remembers agents the live trees have dropped; it names no owner, so they stay top-level.
++  const rosterRows: SubagentPanelRow[] = []
++  for (const [agentId, { entry }] of roster ?? []) {
++    if (seen.has(agentId)) {
++      continue
++    }
++    rosterRows.push({
++      key: `roster:${agentId}`,
++      agentId,
++      name: entry.label || entry.agentType || '',
++      kind: 'agent',
++      state: SUBAGENT_DOT_STATE[entry.state],
++      running: entry.state === 'working',
++      depth: 0,
++      startedAt: entry.startedAt,
++      settledAt: entry.settledAt,
++      stopId: null
++    })
++  }
++  active.push(...rosterRows.filter((row) => row.running))
++  done.push(
++    ...rosterRows
++      .filter((row) => !row.running)
++      .sort((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0))
++  )
++  return { active, done }
++}
++
++/** Whole seconds as `12s`, `3m 05s`, `1h 02m`. */
++export function formatSubagentElapsed(ms: number): string {
++  const total = Math.max(0, Math.floor(ms / 1000))
++  const hours = Math.floor(total / 3600)
++  const minutes = Math.floor((total % 3600) / 60)
++  const seconds = total % 60
++  if (hours > 0) {
++    return `${hours}h ${String(minutes).padStart(2, '0')}m`
++  }
++  if (minutes > 0) {
++    return `${minutes}m ${String(seconds).padStart(2, '0')}s`
++  }
++  return `${seconds}s`
++}
+diff --git a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
+index 1a5bcc631bba..b9e2f94385e1 100644
+--- a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
++++ b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
+@@ -1,3 +1,4 @@
++import { useEffect } from 'react'
+ import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+ import type { AgentSessionCancelResult } from '../../../../../shared/agent-session/agent-session-wire'
+ import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
+@@ -8,6 +9,10 @@ import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-sess
+ import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
+ import { NativeChatStructuredDock } from './NativeChatStructuredDock'
+ import { useNativeChatOpenSubagent } from './native-chat-open-subagent'
++import {
++  publishNativeChatSubagentPanelFeed,
++  retractNativeChatSubagentPanelFeed
++} from './native-chat-subagent-panel-feed'
+ import { NativeChatStructuredSubagentStop } from './NativeChatStructuredSubagentStop'
+ import { NativeChatSubagentSheetPromptSlot } from './NativeChatSubagentSheetLayer'
+ import { nativeChatWorkerApprovalParty } from '../worker-approvals/NativeChatWorkerApprovals'
+@@ -37,6 +42,12 @@ export function useStructuredNativeChatSubagents({
+   const stop = useStructuredSessionTaskStop(sessionId, controller)
+   const prompt = controller.prompts[0]
+   const background = controller.backgroundTasks
++  const roster = controller.subagentRoster
++  useEffect(() => {
++    const feed = { roster, backgroundTasks: background, stop }
++    publishNativeChatSubagentPanelFeed(paneKey, feed)
++    return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
++  }, [paneKey, roster, background, stop])
+   useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
+   const hasWork = Boolean(
+     background.workerDock?.open ||
+diff --git a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
+index afeaf5709e7c..777fcca48c43 100644
+--- a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
++++ b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
+@@ -76,11 +76,27 @@ describe('activity bar arrangement', () => {
+   it.each([
+     [
+       ['explorer', 'plugin:test/panel', 'vault'],
+-      ['explorer', 'plugin:test/panel', 'vault', 'workspaces', 'pr-checks', 'source-control']
++      [
++        'explorer',
++        'plugin:test/panel',
++        'vault',
++        'subagents',
++        'workspaces',
++        'pr-checks',
++        'source-control'
++      ]
+     ],
+     [
+       ['plugin:test/panel', 'explorer', 'vault'],
+-      ['plugin:test/panel', 'explorer', 'vault', 'workspaces', 'pr-checks', 'source-control']
++      [
++        'plugin:test/panel',
++        'explorer',
++        'vault',
++        'subagents',
++        'workspaces',
++        'pr-checks',
++        'source-control'
++      ]
+     ]
+   ])('inserts folder tabs using the production default for saved %j', (saved, expected) => {
+     const defaults = getDefaultRightSidebarActivityItems({
+diff --git a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts b/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
+index 2a5b214d5386..e01675964c96 100644
+--- a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
++++ b/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
+@@ -5,6 +5,7 @@ import {
+   House,
+   ListChecks,
+   MessagesSquare,
++  Network,
+   Plug,
+   Users,
+   Workflow
+@@ -108,6 +109,12 @@ export function getDefaultRightSidebarActivityItems({
+       title: t('auto.components.right.sidebar.index.aiVaultSessionHistory', 'Agents'),
+       shortcut: ''
+     },
++    {
++      id: 'subagents',
++      icon: Network,
++      title: t('rightSidebar.subagents.tab', 'Subagents'),
++      shortcut: ''
++    },
+     {
+       id: 'workspaces',
+       icon: Workflow,
+diff --git a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
+index efa6e073e58e..afd3bc8727cc 100644
+--- a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
++++ b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
+@@ -13,6 +13,7 @@ const SourceControl = lazy(() => import('./source-control/panel/SourceControl'))
+ const ChecksPanel = lazy(() => import('./checks-panel/ChecksPanel'))
+ const PortsPanel = lazy(() => import('./ports/PortsPanel'))
+ const AiVaultSidebarPanel = lazy(() => import('./ai-vault/panel/AiVaultSidebarPanel'))
++const SubagentsPanel = lazy(() => import('./subagents/SubagentsPanel'))
+ const FolderWorkspaceWorktreesPanel = lazy(
+   () => import('./folder-workspaces/FolderWorkspaceWorktreesPanel')
+ )
+@@ -67,6 +68,7 @@ export function RightSidebarPanelContent({
+             onFocusSearchHandled={onVaultSearchFocusHandled}
+           />
+         )}
++        {effectiveTab === 'subagents' && <SubagentsPanel />}
+         {effectiveTab === 'workspaces' && <FolderWorkspaceWorktreesPanel />}
+         {effectiveTab === 'pr-checks' && (
+           <FolderWorkspacePrChecksPanel
+diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
+new file mode 100644
+index 000000000000..c3fc83457b9b
+--- /dev/null
++++ b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
+@@ -0,0 +1,113 @@
++import { defineFixture } from '../../../component-fixtures/component-fixture'
++import type {
++  SubagentPanelModel,
++  SubagentPanelRow
++} from '../../native-chat/subagents/native-chat-subagents-panel-model'
++import { SubagentsPanelList } from './SubagentsPanel'
++
++const now = Date.now()
++const SEC = 1000
++
++type FixtureRow = Omit<SubagentPanelRow, 'running'>
++
++const rows: { active: FixtureRow[]; done: FixtureRow[] } = {
++  active: [
++    {
++      key: 'lead',
++      agentId: 'lead',
++      name: 'Plan the auth refactor',
++      kind: 'agent',
++      state: 'monitoring',
++      depth: 0,
++      startedAt: now - 412 * SEC,
++      stopId: null
++    },
++    {
++      key: 'explore',
++      agentId: 'explore',
++      name: 'Map token refresh callers',
++      kind: 'agent',
++      state: 'working',
++      depth: 1,
++      startedAt: now - 185 * SEC,
++      stopId: 'explore'
++    },
++    {
++      key: 'grep',
++      agentId: 'grep',
++      name: 'Search legacy session cookies',
++      kind: 'agent',
++      state: 'working',
++      depth: 2,
++      startedAt: now - 42 * SEC,
++      stopId: 'grep'
++    },
++    {
++      key: 'tests',
++      agentId: null,
++      name: 'pnpm vitest run auth',
++      kind: 'command',
++      state: 'working',
++      depth: 1,
++      startedAt: now - 12 * SEC,
++      stopId: 'tests'
++    }
++  ],
++  done: [
++    {
++      key: 'review',
++      agentId: 'review',
++      name: 'Review the session store diff',
++      kind: 'agent',
++      state: 'done',
++      depth: 0,
++      startedAt: now - 1_900 * SEC,
++      settledAt: now - 1_520 * SEC,
++      stopId: null
++    },
++    {
++      key: 'docs',
++      agentId: 'docs',
++      name: 'Check refresh race in docs',
++      kind: 'agent',
++      state: 'failed',
++      depth: 1,
++      startedAt: now - 1_800 * SEC,
++      settledAt: now - 1_760 * SEC,
++      stopId: null
++    },
++    {
++      key: 'roster:old',
++      agentId: 'old',
++      name: 'Audit cookie flags',
++      kind: 'agent',
++      state: 'interrupted',
++      depth: 0,
++      stopId: null
++    }
++  ]
++}
++
++const model: SubagentPanelModel = {
++  active: rows.active.map((row) => ({ ...row, running: true })),
++  done: rows.done.map((row) => ({ ...row, running: false }))
++}
++
++const stop = { stoppingTaskIds: new Set(['grep']), stoppingAll: false, onStop: () => {} }
++
++function Panel({ empty = false }: { empty?: boolean }) {
++  return (
++    <div className="flex h-[420px] flex-col bg-sidebar">
++      <SubagentsPanelList
++        model={empty ? { active: [], done: [] } : model}
++        now={now}
++        stop={stop}
++        onOpen={() => {}}
++      />
++    </div>
++  )
++}
++
++export const nested = defineFixture({ width: 320, render: () => <Panel /> })
++
++export const empty = defineFixture({ width: 320, render: () => <Panel empty /> })
+diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
+new file mode 100644
+index 000000000000..473c34196508
+--- /dev/null
++++ b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
+@@ -0,0 +1,187 @@
++import { useMemo } from 'react'
++import { Square } from 'lucide-react'
++import { useAppStore } from '@/store'
++import { useTranslate } from '@/i18n/use-translate'
++import { selectFocusedChatTab } from '@/lib/focused-chat-workers'
++import { useNow } from '@/lib/window-activity/use-now'
++import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
++import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
++import { ActivitySection } from '../../bots/ActivitySection'
++import { useNativeChatSubagentPanelFeed } from '../../native-chat/subagents/native-chat-subagent-panel-feed'
++import { openNativeChatSubagent } from '../../native-chat/subagents/native-chat-open-subagent'
++import {
++  buildSubagentPanelModel,
++  formatSubagentElapsed,
++  type SubagentPanelModel,
++  type SubagentPanelRow
++} from '../../native-chat/subagents/native-chat-subagents-panel-model'
++import { structuredSessionBackgroundTaskGroups } from '../../native-chat/tools/tasks/background-task-roster'
++import { useStructuredSessionChildRowContext } from '../../native-chat/tools/tasks/use-structured-session-child-row-context'
++import type { StructuredSessionTaskStop } from '../../native-chat/tools/tasks/use-structured-session-task-stop'
++
++const DEPTH_INDENT_PX = 14
++
++/** The focused chat's subagents and background work, running and finished, as one nested list. */
++export default function SubagentsPanel(): React.JSX.Element {
++  const t = useTranslate()
++  const sessionId = useAppStore(
++    (state) => selectFocusedChatTab(state, state.activeWorktreeId)?.entityId ?? null
++  )
++  const paneKey = sessionId ? chatPaneKey(sessionId) : null
++  const feed = useNativeChatSubagentPanelFeed(paneKey)
++  const context = useStructuredSessionChildRowContext(paneKey ?? '', paneKey !== null)
++  const background = feed?.backgroundTasks
++  const roster = feed?.roster
++  const model = useMemo(() => {
++    const trees = background
++      ? structuredSessionBackgroundTaskGroups(
++          background.tasks,
++          background.settledTasks,
++          background.children,
++          context
++        ).flatMap((group) => group.tasks.map((task) => task.row))
++      : []
++    return buildSubagentPanelModel(trees, roster, background?.supportsStop ?? false)
++  }, [background, context, roster])
++  const now = useNow(1000, model.active.length > 0)
++
++  if (paneKey === null || feed === null) {
++    return (
++      <PanelMessage>
++        {t('rightSidebar.subagents.noChat', 'Focus a chat to see its subagents.')}
++      </PanelMessage>
++    )
++  }
++  return (
++    <SubagentsPanelList
++      model={model}
++      now={now}
++      stop={feed.stop}
++      onOpen={(agentId) => openNativeChatSubagent(paneKey, agentId)}
++    />
++  )
++}
++
++/** The panel's list alone, so a fixture can draw it without a mounted chat. */
++export function SubagentsPanelList({
++  model,
++  now,
++  stop,
++  onOpen
++}: {
++  model: SubagentPanelModel
++  now: number
++  stop: StructuredSessionTaskStop
++  onOpen: (agentId: string) => void
++}): React.JSX.Element {
++  const t = useTranslate()
++  if (model.active.length === 0 && model.done.length === 0) {
++    return (
++      <PanelMessage>
++        {t('rightSidebar.subagents.empty', 'This chat has not started any subagents.')}
++      </PanelMessage>
++    )
++  }
++  const renderRow = (row: SubagentPanelRow): React.JSX.Element => {
++    const agentId = row.agentId
++    return (
++      <SubagentRow
++        key={row.key}
++        row={row}
++        now={now}
++        stop={stop}
++        unnamed={t('rightSidebar.subagents.unnamed', 'Subagent')}
++        stopLabel={t('rightSidebar.subagents.stop', 'Stop')}
++        onOpen={agentId ? () => onOpen(agentId) : undefined}
++      />
++    )
++  }
++  return (
++    <div className="scrollbar-sleek flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 py-3">
++      {model.active.length > 0 ? (
++        <ActivitySection
++          title={t('rightSidebar.subagents.active', 'Active')}
++          count={model.active.length}
++        >
++          {model.active.map(renderRow)}
++        </ActivitySection>
++      ) : null}
++      {model.done.length > 0 ? (
++        <ActivitySection
++          title={t('rightSidebar.subagents.done', 'Done')}
++          count={model.done.length}
++        >
++          {model.done.map(renderRow)}
++        </ActivitySection>
++      ) : null}
++    </div>
++  )
++}
++
++function PanelMessage({ children }: { children: React.ReactNode }): React.JSX.Element {
++  return <div className="px-4 py-6 text-center text-xs text-muted-foreground">{children}</div>
++}
++
++function rowElapsed(row: SubagentPanelRow, now: number): string | null {
++  if (row.startedAt === undefined) {
++    return null
++  }
++  // A finished row with no end time has no honest duration; never let it count up.
++  const end = row.running ? now : row.settledAt
++  return end === undefined ? null : formatSubagentElapsed(end - row.startedAt)
++}
++
++function SubagentRow({
++  row,
++  now,
++  stop,
++  unnamed,
++  stopLabel,
++  onOpen
++}: {
++  row: SubagentPanelRow
++  now: number
++  stop: StructuredSessionTaskStop
++  unnamed: string
++  stopLabel: string
++  onOpen?: () => void
++}): React.JSX.Element {
++  const elapsed = rowElapsed(row, now)
++  const stopId = row.stopId
++  const stopping = stopId !== null && (stop.stoppingAll || stop.stoppingTaskIds.has(stopId))
++  return (
++    <div
++      className="group flex min-w-0 items-center gap-1 rounded-sm pr-1 hover:bg-accent"
++      style={{ paddingLeft: row.depth * DEPTH_INDENT_PX }}
++    >
++      <button
++        type="button"
++        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1 text-left enabled:cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
++        disabled={!onOpen}
++        onClick={onOpen}
++      >
++        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
++          <AgentStateDot state={row.state} size="sm" />
++        </span>
++        <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
++          {row.name || unnamed}
++        </span>
++        {elapsed ? (
++          <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">{elapsed}</span>
++        ) : null}
++      </button>
++      {stopId !== null ? (
++        <button
++          type="button"
++          className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
++          aria-label={`${stopLabel} ${row.name || unnamed}`}
++          title={stopLabel}
++          disabled={stopping}
++          onClick={() => stop.onStop(stopId)}
++        >
++          <Square className="size-3" fill="currentColor" />
++        </button>
++      ) : null}
++    </div>
++  )
++}
+diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
+index 197a13cac894..7ef252723d50 100644
+--- a/src/renderer/src/i18n/locales/de.json
++++ b/src/renderer/src/i18n/locales/de.json
+@@ -31455,5 +31455,16 @@
+       "gitUnconfirmed": "Die Prüfung mit Git war nicht möglich, daher konnte die Bereinigung nicht abgeschlossen werden",
+       "replacementCheckoutKept": "Der Ordner blieb erhalten, da ihn jetzt ein neuer Checkout nutzt"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Subagenten",
++      "active": "Aktiv",
++      "done": "Fertig",
++      "stop": "Stoppen",
++      "unnamed": "Subagent",
++      "noChat": "Fokussiere einen Chat, um seine Subagenten zu sehen.",
++      "empty": "Dieser Chat hat noch keine Subagenten gestartet."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
+index 26fbf7188189..42eea5d7f534 100644
+--- a/src/renderer/src/i18n/locales/en.json
++++ b/src/renderer/src/i18n/locales/en.json
+@@ -33520,5 +33520,16 @@
+       "alwaysAllow": "Always allow {{host}}",
+       "cancel": "Cancel"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Subagents",
++      "active": "Active",
++      "done": "Done",
++      "stop": "Stop",
++      "unnamed": "Subagent",
++      "noChat": "Focus a chat to see its subagents.",
++      "empty": "This chat has not started any subagents."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
+index ce0d77926b3a..a2e630b92f3e 100644
+--- a/src/renderer/src/i18n/locales/es.json
++++ b/src/renderer/src/i18n/locales/es.json
+@@ -31970,5 +31970,16 @@
+       "gitUnconfirmed": "No se pudo verificar con Git, así que la limpieza quedó sin terminar",
+       "replacementCheckoutKept": "Se conservó esta carpeta porque ahora la usa un nuevo checkout"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Subagentes",
++      "active": "Activos",
++      "done": "Terminados",
++      "stop": "Detener",
++      "unnamed": "Subagente",
++      "noChat": "Enfoca un chat para ver sus subagentes.",
++      "empty": "Este chat no ha iniciado ningún subagente."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
+index 463c3376badf..d0652b9bd09a 100644
+--- a/src/renderer/src/i18n/locales/fr.json
++++ b/src/renderer/src/i18n/locales/fr.json
+@@ -31961,5 +31961,16 @@
+       "gitUnconfirmed": "Impossible de vérifier avec Git, le nettoyage n'a donc pas pu être terminé",
+       "replacementCheckoutKept": "Ce dossier a été conservé car un nouveau checkout l’utilise désormais"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Sous-agents",
++      "active": "Actifs",
++      "done": "Terminés",
++      "stop": "Arrêter",
++      "unnamed": "Sous-agent",
++      "noChat": "Sélectionnez un chat pour voir ses sous-agents.",
++      "empty": "Ce chat n'a lancé aucun sous-agent."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
+index c886212acd28..b68fa08709a3 100644
+--- a/src/renderer/src/i18n/locales/ja.json
++++ b/src/renderer/src/i18n/locales/ja.json
+@@ -31034,5 +31034,16 @@
+       "gitUnconfirmed": "Git で確認できなかったため、クリーンアップは完了しませんでした",
+       "replacementCheckoutKept": "新しいチェックアウトがこのフォルダーを使用しているため、フォルダーを残しました"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "サブエージェント",
++      "active": "実行中",
++      "done": "完了",
++      "stop": "停止",
++      "unnamed": "サブエージェント",
++      "noChat": "チャットにフォーカスするとサブエージェントが表示されます。",
++      "empty": "このチャットはまだサブエージェントを開始していません。"
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
+index 50509a523ef3..357367b602cc 100644
+--- a/src/renderer/src/i18n/locales/ko.json
++++ b/src/renderer/src/i18n/locales/ko.json
+@@ -31814,5 +31814,16 @@
+       "gitUnconfirmed": "Git에서 확인할 수 없어 정리를 완료하지 못했습니다",
+       "replacementCheckoutKept": "새 체크아웃이 이 폴더를 사용 중이므로 폴더를 그대로 두었습니다"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "하위 에이전트",
++      "active": "활성",
++      "done": "완료",
++      "stop": "중지",
++      "unnamed": "하위 에이전트",
++      "noChat": "채팅에 포커스하면 하위 에이전트가 표시됩니다.",
++      "empty": "이 채팅은 아직 하위 에이전트를 시작하지 않았습니다."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
+index 2edfdb03b473..3de491539f06 100644
+--- a/src/renderer/src/i18n/locales/pt.json
++++ b/src/renderer/src/i18n/locales/pt.json
+@@ -32392,5 +32392,16 @@
+       "gitUnconfirmed": "Não foi possível verificar com o Git, por isso a limpeza não foi concluída",
+       "replacementCheckoutKept": "Esta pasta foi mantida porque um novo checkout passou a usá-la"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Subagentes",
++      "active": "Ativos",
++      "done": "Concluídos",
++      "stop": "Parar",
++      "unnamed": "Subagente",
++      "noChat": "Foque um chat para ver seus subagentes.",
++      "empty": "Este chat ainda não iniciou nenhum subagente."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
+index 00060f8b196a..cbb0a67d298a 100644
+--- a/src/renderer/src/i18n/locales/ru.json
++++ b/src/renderer/src/i18n/locales/ru.json
+@@ -33356,5 +33356,16 @@
+       "earlierSuffix": "(предыдущая заметка)",
+       "fromSuffix": "(заметка от {{clock}})"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Субагенты",
++      "active": "Активные",
++      "done": "Завершённые",
++      "stop": "Остановить",
++      "unnamed": "Субагент",
++      "noChat": "Откройте чат, чтобы увидеть его субагентов.",
++      "empty": "Этот чат ещё не запускал субагентов."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
+index fee424e459c3..e4f54d005270 100644
+--- a/src/renderer/src/i18n/locales/tr.json
++++ b/src/renderer/src/i18n/locales/tr.json
+@@ -31888,5 +31888,16 @@
+       "gitUnconfirmed": "Git ile doğrulama yapılamadığı için temizleme tamamlanamadı",
+       "replacementCheckoutKept": "Yeni bir checkout artık bu klasörü kullandığı için klasör korundu"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "Alt ajanlar",
++      "active": "Etkin",
++      "done": "Bitti",
++      "stop": "Durdur",
++      "unnamed": "Alt ajan",
++      "noChat": "Alt ajanlarını görmek için bir sohbete odaklanın.",
++      "empty": "Bu sohbet henüz alt ajan başlatmadı."
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
+index 6d9b6ea6b2dc..02f4f312c946 100644
+--- a/src/renderer/src/i18n/locales/zh-Hant.json
++++ b/src/renderer/src/i18n/locales/zh-Hant.json
+@@ -31025,5 +31025,16 @@
+       "gitUnconfirmed": "無法透過 Git 確認，因此未能完成清理",
+       "replacementCheckoutKept": "新的檢出副本正在使用此資料夾，因此保留了該資料夾"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "子代理",
++      "active": "執行中",
++      "done": "已完成",
++      "stop": "停止",
++      "unnamed": "子代理",
++      "noChat": "聚焦一個聊天以查看其子代理。",
++      "empty": "此聊天尚未啟動任何子代理。"
++    }
+   }
+ }
+diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
+index 319e32ac75a8..1eed5429665f 100644
+--- a/src/renderer/src/i18n/locales/zh.json
++++ b/src/renderer/src/i18n/locales/zh.json
+@@ -31531,5 +31531,16 @@
+       "gitUnconfirmed": "无法通过 Git 确认，因此未能完成清理",
+       "replacementCheckoutKept": "新的仓库副本正在使用此文件夹，因此保留了该文件夹"
+     }
++  },
++  "rightSidebar": {
++    "subagents": {
++      "tab": "子代理",
++      "active": "运行中",
++      "done": "已完成",
++      "stop": "停止",
++      "unnamed": "子代理",
++      "noChat": "聚焦一个聊天以查看其子代理。",
++      "empty": "此聊天尚未启动任何子代理。"
++    }
+   }
+ }
+diff --git a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts b/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
+index ff92d297c557..954c2198de20 100644
+--- a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
++++ b/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
+@@ -44,6 +44,7 @@ export function normalizeRightSidebarRoute(
+   if (
+     tab === 'explorer' ||
+     tab === 'vault' ||
++    tab === 'subagents' ||
+     tab === 'workspaces' ||
+     tab === 'pr-checks' ||
+     tab === 'source-control' ||
+diff --git a/src/shared/ui-chrome/ui-chrome-types.ts b/src/shared/ui-chrome/ui-chrome-types.ts
+index 06ba5f3abaf3..4188c22bfa9a 100644
+--- a/src/shared/ui-chrome/ui-chrome-types.ts
++++ b/src/shared/ui-chrome/ui-chrome-types.ts
+@@ -98,6 +98,7 @@ export const STATIC_RIGHT_SIDEBAR_TABS = [
+   'explorer',
+   'search',
+   'vault',
++  'subagents',
+   'workspaces',
+   'pr-checks',
+   'source-control',
+-- 
+2.56.1.windows.1
+
