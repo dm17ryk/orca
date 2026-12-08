@@ -1,3 +1,4 @@
+import { daemonConnectionOrdinal } from './daemon-connection-ordinal'
 import { emitPtyListeners } from './daemon-pty-listener-emission'
 import { existsSync } from 'node:fs'
 import { getMacDaemonSystemResolverHealth } from '../../health/daemon-health'
@@ -13,6 +14,7 @@ import {
   countLiveDaemonSessions,
   type ListSessionsResult
 } from '../../protocol/daemon-rpc-contract'
+import { countRunningDaemonWork } from '../../protocol/daemon-running-work'
 import type { PtyBackgroundStreamEvent } from '../../../providers/pty/events'
 import type {
   TerminalLimitStatus,
@@ -116,9 +118,13 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
   protected notifyActiveSessionsWriteUnavailable(): void {
     // Snapshot IDs before callbacks mutate the set so no sibling misses recovery.
     const ids = [...this.activeSessionIds]
+    // A live connection that refused input lost no stream, so only a dropped one is named.
+    const lostConnection = this.client.isConnected()
+      ? undefined
+      : daemonConnectionOrdinal(this.client)
     for (const id of ids) {
       this.sessionsAwaitingDaemonRecovery.add(id)
-      this.emitWriteUnavailable(id)
+      this.emitWriteUnavailable(id, lostConnection)
     }
   }
 
@@ -195,6 +201,9 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
     await this.respawnPromise
   }
 
+  /** Re-checks a stale daemon kept for its sessions until it drains (DaemonPtyPreservedHostLoss). */
+  abstract watchStaleBundleDaemon(): void
+
   /** Replace a stale packaged daemon only after its live sessions drain. */
   protected async replaceStaleBundleDaemonBeforeNewPty(): Promise<void> {
     if (!this.respawnFn || !this.runtimeDir || !this.packagedAppVersion) {
@@ -226,7 +235,8 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
       return
     }
 
-    const daemonLiveSessionCount = await this.getDaemonLiveSessionCount()
+    // Ended agents don't hold it: old code may never settle them, so it would never drain (#57828).
+    const daemonLiveSessionCount = await this.getDaemonLiveSessionCount(true)
     const liveSessionCount = Math.max(this.activeSessionIds.size, daemonLiveSessionCount ?? 0)
     if (daemonLiveSessionCount === null || liveSessionCount > 0) {
       console.warn(
@@ -234,6 +244,7 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
           ? '[daemon] Packaged daemon is stale - preserving it because live session state could not be verified'
           : `[daemon] Packaged daemon is stale - preserving it because it owns ${liveSessionCount} live session${liveSessionCount === 1 ? '' : 's'}`
       )
+      this.watchStaleBundleDaemon()
       return
     }
 
@@ -289,11 +300,11 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
     await this.respawnPromise
   }
 
-  protected async getDaemonLiveSessionCount(): Promise<number | null> {
+  protected async getDaemonLiveSessionCount(runningOnly = false): Promise<number | null> {
     try {
       await this.client.ensureConnected()
       const result = await this.client.request<ListSessionsResult>('listSessions', undefined)
-      return countLiveDaemonSessions(result)
+      return (runningOnly ? countRunningDaemonWork : countLiveDaemonSessions)(result)
     } catch {
       return null
     }
