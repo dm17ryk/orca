@@ -36,11 +36,12 @@ function nodeKey(row: AgentChildRowModel): string {
   return subagentRosterId(row.providerId || row.id)
 }
 
-/** A finished tree without the nodes that run again; their live rows show them. */
+/** A finished tree without the nodes that run again; their live rows show them. A resumed node's finished work
+ *  stays, moved up to the node's owner, since the resumed row starts without it. */
 function withoutLive(row: AgentChildRowModel, liveIds: ReadonlyMap<string, unknown>): AgentChildRowModel {
-  const owned = row.owned
-    .filter((child) => !liveIds.has(nodeKey(child)))
-    .map((child) => withoutLive(child, liveIds))
+  const owned = row.owned.flatMap((child) =>
+    liveIds.has(nodeKey(child)) ? withoutLive(child, liveIds).owned : [withoutLive(child, liveIds)]
+  )
   return owned.length === row.owned.length && owned.every((child, i) => child === row.owned[i])
     ? row
     : { ...row, owned }

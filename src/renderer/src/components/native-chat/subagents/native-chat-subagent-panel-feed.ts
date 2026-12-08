@@ -23,7 +23,10 @@ export type NativeChatSubagentPanelFeed = {
 // One conversation can show in several views; each publishes, and the latest one still mounted wins.
 const feedsByPane = new Map<string, NativeChatSubagentPanelFeed[]>()
 // Insertion order is recency: a pane's history moves to the end on every fold, and the oldest go first past the cap.
-const historyByPane = new Map<string, { conversation: string | null; history: SubagentHistory }>()
+const historyByPane = new Map<
+  string,
+  { conversation: SubagentConversation | null; history: SubagentHistory }
+>()
 const MAX_PANES_WITH_HISTORY = 50
 const listeners = new Set<() => void>()
 
@@ -71,7 +74,29 @@ function currentFeed(paneKey: string | null): NativeChatSubagentPanelFeed | null
   return (paneKey ? feedsByPane.get(paneKey)?.at(-1) : undefined) ?? null
 }
 
-function storeHistory(paneKey: string, conversation: string | null, history: SubagentHistory): void {
+/** The chat's journal (a rewind or chat swap starts a new one) and the sequence of its latest /clear, 0 for none. */
+export type SubagentConversation = { epoch: string; floor: number }
+
+/** The conversation the stored history belongs to after `seen`, and whether `seen` starts a new one. A view may
+ *  not have loaded the latest /clear divider yet and report a lower floor; within one journal the floor only rises. */
+function nextConversation(
+  stored: SubagentConversation | null | undefined,
+  seen: SubagentConversation | null
+): { conversation: SubagentConversation | null; replaced: boolean } {
+  if (seen === null || !stored) {
+    return { conversation: seen ?? stored ?? null, replaced: false }
+  }
+  if (seen.epoch !== stored.epoch || seen.floor > stored.floor) {
+    return { conversation: seen, replaced: true }
+  }
+  return { conversation: stored, replaced: false }
+}
+
+function storeHistory(
+  paneKey: string,
+  conversation: SubagentConversation | null,
+  history: SubagentHistory
+): void {
   historyByPane.delete(paneKey)
   historyByPane.set(paneKey, { conversation, history })
   for (const oldest of historyByPane.keys()) {
@@ -89,7 +114,7 @@ function storeHistory(paneKey: string, conversation: string | null, history: Sub
  */
 export function noteNativeChatSubagentWork(
   paneKey: string,
-  conversation: string | null,
+  conversation: SubagentConversation | null,
   background: Pick<StructuredSessionBackgroundTasksView, 'tasks' | 'settledTasks' | 'children'>,
   now: number
 ): void {
@@ -101,19 +126,26 @@ export function noteNativeChatSubagentWork(
     undefined
   ).flatMap((group) => group.tasks.map((task) => task.row))
   const entry = historyByPane.get(paneKey)
-  const replaced =
-    entry !== undefined &&
-    conversation !== null &&
-    entry.conversation !== null &&
-    entry.conversation !== conversation
+  const { conversation: kept, replaced } = nextConversation(entry?.conversation, conversation)
   const held = entry === undefined || replaced ? NO_SUBAGENT_HISTORY : entry.history
-  const kept = conversation ?? entry?.conversation ?? null
   const next = foldSubagentHistory(held, live, now)
   // The new live trees are the baseline for the next fold even when nothing a reader shows changed.
   storeHistory(paneKey, kept, next)
-  if (next.finished !== (entry?.history ?? NO_SUBAGENT_HISTORY).finished) {
+  if (
+    next.finished !== (entry?.history ?? NO_SUBAGENT_HISTORY).finished ||
+    kept?.floor !== entry?.conversation?.floor
+  ) {
     notify()
   }
+}
+
+/** The highest /clear floor the pane's chat has shown, which a remounted view may not have loaded yet. */
+export function useNativeChatSubagentClearFloor(paneKey: string | null): number {
+  const read = useCallback(
+    () => (paneKey ? historyByPane.get(paneKey)?.conversation?.floor : undefined) ?? 0,
+    [paneKey]
+  )
+  return useSyncExternalStore(subscribe, read, read)
 }
 
 export function useNativeChatSubagentHistory(paneKey: string | null): SubagentHistory {

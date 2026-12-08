@@ -8,6 +8,7 @@ import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { ActivitySection } from '../../bots/ActivitySection'
 import {
+  useNativeChatSubagentClearFloor,
   useNativeChatSubagentHistory,
   useNativeChatSubagentPanelFeed
 } from '../../native-chat/subagents/native-chat-subagent-panel-feed'
@@ -33,6 +34,8 @@ export default function SubagentsPanel(): React.JSX.Element {
   const paneKey = sessionId ? chatPaneKey(sessionId) : null
   const feed = useNativeChatSubagentPanelFeed(paneKey)
   const history = useNativeChatSubagentHistory(paneKey)
+  // A remounted chat may not have paged back to its latest /clear; the panel remembers the floor it saw.
+  const clearFloor = Math.max(feed?.clearFloor ?? 0, useNativeChatSubagentClearFloor(paneKey))
   const context = useStructuredSessionChildRowContext(paneKey ?? '', paneKey !== null)
   const background = feed?.backgroundTasks
   const roster = feed?.roster
@@ -50,9 +53,9 @@ export default function SubagentsPanel(): React.JSX.Element {
       roster,
       background?.supportsStop ?? false,
       history.finished,
-      feed?.clearFloor ?? 0
+      clearFloor
     )
-  }, [background, context, roster, history.finished, feed?.clearFloor])
+  }, [background, context, roster, history.finished, clearFloor])
   const now = useNow(1000, model.active.length > 0)
 
   if (paneKey === null || feed === null) {

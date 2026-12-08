@@ -55,10 +55,11 @@ export function useStructuredNativeChatSubagents({
   const { tasks, settledTasks, children } = background
   // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work. The floor, unlike
   // the live clear count, names the same conversation after a remount.
-  const conversation = controller.epoch === null ? null : `${controller.epoch}:${clearFloor}`
+  const epoch = controller.epoch
   useEffect(() => {
+    const conversation = epoch === null ? null : { epoch, floor: clearFloor }
     noteNativeChatSubagentWork(paneKey, conversation, { tasks, settledTasks, children }, Date.now())
-  }, [paneKey, conversation, tasks, settledTasks, children])
+  }, [paneKey, epoch, clearFloor, tasks, settledTasks, children])
   useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
   const hasWork = Boolean(
     background.workerDock?.open ||

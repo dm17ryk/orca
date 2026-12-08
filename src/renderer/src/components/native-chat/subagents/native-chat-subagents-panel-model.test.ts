@@ -135,20 +135,24 @@ describe('foldSubagentHistory', () => {
     const done = foldSubagentHistory(
       foldSubagentHistory(
         NO_SUBAGENT_HISTORY,
-        [row('u1', { providerId: 't1' }), row('lead', { owned: [row('helper')] })],
+        [
+          row('u1', { providerId: 't1' }),
+          row('lead', { owned: [row('helper', { owned: [row('shell', { kind: 'command' })] })] })
+        ],
         1_000
       ),
       [],
       2_000
     )
-    // t1 resumes as a new child-work row; the helper resumes on its own, outside its finished owner.
+    // t1 resumes as a new child-work row; the helper resumes on its own, outside its finished owner, and its
+    // finished shell stays under the owner.
     const resumed = foldSubagentHistory(
       done,
       [row('u2', { providerId: 't1' }), row('helper')],
       3_000
     )
     expect(resumed.finished.map((t) => [t.id, t.owned.map((o) => o.id)])).toEqual([
-      ['lead', []]
+      ['lead', ['shell']]
     ])
   })
 
