@@ -1,4 +1,4 @@
-From 83238c3ebf2ee1cb2f2b76e7930399504c673243 Mon Sep 17 00:00:00 2001
+From a6e291c001b1a365e9ace03566a485537a808ad3 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
@@ -1053,7 +1053,7 @@ index 000000000000..c7e99115233b
 +  }
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
-index 9e482749309b..2117fe7cdcd1 100644
+index b5e1aaa82731..d1c1d6cf488b 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 @@ -9,7 +9,8 @@ const MARK_CLASS = {
@@ -1095,7 +1095,7 @@ index 9e482749309b..2117fe7cdcd1 100644
      }
    }
    const line = (number: number, className: string): void => {
-@@ -179,10 +191,9 @@ export function revealDecorations(
+@@ -184,10 +196,9 @@ export function revealDecorations(
    const onLine = (number: number | null): boolean =>
      number !== null && number >= fromLine && number <= toLine
    const reveal = (from: number, to: number): void => {
@@ -1814,11 +1814,11 @@ index 4cdc5748312f..4c259ffa25fc 100644
  
  function runLength(text: string, from: number): number {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
-index d6b9ddb40ea3..385e6890df78 100644
+index e75887496256..05d0b330b330 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
-@@ -25,6 +25,27 @@
-   font-size: var(--chat-inline-code-ratio, 0.8571428571em);
+@@ -46,6 +46,27 @@
+   letter-spacing: 0;
  }
  
 +.nc-md-link {
@@ -1842,9 +1842,9 @@ index d6b9ddb40ea3..385e6890df78 100644
 +  color: var(--chat-foreground-faint);
 +}
 +
- .nc-md-hidden {
-   display: none;
- }
+ /* A marker-only line keeps its height, so the caret can still reach it. */
+ .nc-md-blank {
+   color: transparent;
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
 index e8454a37594d..5d3b02f73f75 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
@@ -5058,10 +5058,10 @@ index 44980ebb5a7b..4e2a9e426a4d 100644
        )}
        onPointerMove={keepFocusWhileMenuCloses(onPointerMove)}
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 8a106e20bc13..1d27ed075f73 100644
+index fa54dc6682db..815c131b6d8d 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -24315,6 +24315,43 @@
+@@ -24289,6 +24289,43 @@
          "loadingProgress": "{{loaded}} of {{total}}",
          "loading": "Loading attachment…"
        },

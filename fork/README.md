@@ -35,6 +35,8 @@ not have yet, the plain squash conflicts with the tag. Then rebuild 0004 on the 
 changes folded in: apply 0001-0003 to the tag, cherry-pick the missing upstream commits, apply the
 plain squash, and export the result as one commit. Go back to the plain squash once a tag holds
 those changes: the v1.4.294 series folded in upstream stablyai/orca#59142, and v1.4.295 has it.
+For v1.4.296, 0004 is rebuilt on the tag: its composer CSS keeps upstream's zero-size hidden
+markers and code-pill edges, and adds the PR's link and table styles.
 
 ## Carried upstream PRs
 
