@@ -4,6 +4,8 @@ import type { AgentSessionCancelResult } from '../../../../../shared/agent-sessi
 import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 import type { StructuredSessionBackgroundTasksView } from '../../../../../shared/agent-session/view/structured-session-background-tasks-view'
 import type { StructuredPromptItem } from '../../../../../shared/agent-session/view/structured-agent-session-message-projection'
+import { agentSessionContextFloorSequence } from '../../../../../shared/agent-session/conversation-context/agent-session-context-clear'
+import type { AgentJournalCursor } from '../../../../../shared/agent-session/journal/agent-session-journal-identity'
 import { NativeChatStructuredSessionStatus } from '../tools/tasks/NativeChatStructuredSessionStatus'
 import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-session-task-stop'
 import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
@@ -37,6 +39,8 @@ export function useStructuredNativeChatSubagents({
     prompts: readonly StructuredPromptItem[]
     epoch: string | null
     contextClear: { clears: number; floor?: number }
+    /** The host's own /clear floor, which holds even when the loaded page lacks the divider. */
+    contextFloor?: AgentJournalCursor
   }
 }) {
   const openId = useNativeChatOpenSubagent(paneKey)?.agentId ?? null
@@ -45,7 +49,10 @@ export function useStructuredNativeChatSubagents({
   const background = controller.backgroundTasks
   const roster = controller.subagentRoster
   // The latest /clear's sequence: the roster still names agents from before it, which the panel leaves out.
-  const clearFloor = controller.contextClear.floor ?? 0
+  const clearFloor = Math.max(
+    controller.contextClear.floor ?? 0,
+    agentSessionContextFloorSequence(controller.contextFloor, controller.epoch)
+  )
   useEffect(() => {
     const feed = { roster, clearFloor, backgroundTasks: background, stop }
     publishNativeChatSubagentPanelFeed(paneKey, feed)
