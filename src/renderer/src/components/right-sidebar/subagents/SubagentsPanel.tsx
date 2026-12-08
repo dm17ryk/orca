@@ -41,7 +41,7 @@ export default function SubagentsPanel(): React.JSX.Element {
           context
         ).flatMap((group) => group.tasks.map((task) => task.row))
       : []
-    return buildSubagentPanelModel(trees, roster)
+    return buildSubagentPanelModel(trees, roster, background?.supportsStop ?? false)
   }, [background, context, roster])
   const now = useNow(1000, model.active.length > 0)
 
@@ -126,7 +126,9 @@ function rowElapsed(row: SubagentPanelRow, now: number): string | null {
   if (row.startedAt === undefined) {
     return null
   }
-  return formatSubagentElapsed((row.settledAt ?? now) - row.startedAt)
+  // A finished row with no end time has no honest duration; never let it count up.
+  const end = row.state === 'working' || row.state === 'monitoring' ? now : row.settledAt
+  return end === undefined ? null : formatSubagentElapsed(end - row.startedAt)
 }
 
 function SubagentRow({

@@ -4,6 +4,7 @@ import type { AgentDotState } from '@/components/agent/status/AgentStateDot'
 import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
 import type { AgentChildWorkKind } from '../../../../../shared/agent-status/child-work/agent-status-child-work'
 import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
+import { backgroundTaskRowStopId } from '../../../../../shared/agent-status/presentation/background-tasks/background-task-roster'
 import { SUBAGENT_DOT_STATE } from './NativeChatSubagentStatusIcon'
 
 export type SubagentPanelRow = {
@@ -31,7 +32,12 @@ function rowName(row: AgentChildRowModel): string {
   return row.idSuffix ? `${base} ${row.idSuffix}`.trim() : base
 }
 
-function flattenTree(row: AgentChildRowModel, depth: number, out: SubagentPanelRow[]): void {
+function flattenTree(
+  row: AgentChildRowModel,
+  depth: number,
+  supportsStop: boolean,
+  out: SubagentPanelRow[]
+): void {
   out.push({
     key: row.id,
     agentId: row.kind === 'agent' ? (row.providerId ?? null) : null,
@@ -39,12 +45,13 @@ function flattenTree(row: AgentChildRowModel, depth: number, out: SubagentPanelR
     kind: row.kind,
     state: row.displayState,
     depth,
-    startedAt: row.firstObservedAt,
+    // Legacy roster rows hold 0 when the host gave no start time.
+    startedAt: row.firstObservedAt > 0 ? row.firstObservedAt : undefined,
     settledAt: row.settledAt,
-    stopId: !row.settled && row.canStop ? (row.providerId ?? null) : null
+    stopId: backgroundTaskRowStopId(row, supportsStop)
   })
   for (const owned of row.owned) {
-    flattenTree(owned, depth + 1, out)
+    flattenTree(owned, depth + 1, supportsStop, out)
   }
 }
 
@@ -69,7 +76,8 @@ function latestSettledAt(row: AgentChildRowModel): number {
 /** A tree stays in Active while any node in it runs, so a finished owner keeps its running children in view. */
 export function buildSubagentPanelModel(
   trees: readonly AgentChildRowModel[],
-  roster: StructuredAgentSubagentRoster | undefined
+  roster: StructuredAgentSubagentRoster | undefined,
+  supportsStop: boolean
 ): SubagentPanelModel {
   const active: SubagentPanelRow[] = []
   const doneTrees: AgentChildRowModel[] = []
@@ -77,14 +85,14 @@ export function buildSubagentPanelModel(
   for (const tree of trees) {
     treeIds(tree, seen)
     if (treeRunning(tree)) {
-      flattenTree(tree, 0, active)
+      flattenTree(tree, 0, supportsStop, active)
     } else {
       doneTrees.push(tree)
     }
   }
   const done: SubagentPanelRow[] = []
   for (const tree of [...doneTrees].sort((a, b) => latestSettledAt(b) - latestSettledAt(a))) {
-    flattenTree(tree, 0, done)
+    flattenTree(tree, 0, supportsStop, done)
   }
   // The roster remembers agents the live trees have dropped; it names no owner, so they stay top-level.
   const rosterRows: SubagentPanelRow[] = []

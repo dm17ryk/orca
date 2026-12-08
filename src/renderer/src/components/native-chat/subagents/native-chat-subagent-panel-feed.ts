@@ -12,7 +12,8 @@ export type NativeChatSubagentPanelFeed = {
   stop: StructuredSessionTaskStop
 }
 
-const feedByPane = new Map<string, NativeChatSubagentPanelFeed>()
+// One conversation can show in several views; each publishes, and the latest one still mounted wins.
+const feedsByPane = new Map<string, NativeChatSubagentPanelFeed[]>()
 const listeners = new Set<() => void>()
 
 function subscribe(listener: () => void): () => void {
@@ -30,26 +31,38 @@ export function publishNativeChatSubagentPanelFeed(
   paneKey: string,
   feed: NativeChatSubagentPanelFeed
 ): void {
-  if (feedByPane.get(paneKey) !== feed) {
-    feedByPane.set(paneKey, feed)
+  const feeds = feedsByPane.get(paneKey) ?? []
+  if (feeds.at(-1) !== feed) {
+    feedsByPane.set(paneKey, [...feeds.filter((held) => held !== feed), feed])
     notify()
   }
 }
 
-/** Only the feed a view published leaves with it: a second view of the chat may have replaced it. */
+/** Only the feed a view published leaves with it; another view of the chat keeps its own. */
 export function retractNativeChatSubagentPanelFeed(
   paneKey: string,
   feed: NativeChatSubagentPanelFeed
 ): void {
-  if (feedByPane.get(paneKey) === feed) {
-    feedByPane.delete(paneKey)
-    notify()
+  const feeds = feedsByPane.get(paneKey)
+  if (!feeds?.includes(feed)) {
+    return
   }
+  const rest = feeds.filter((held) => held !== feed)
+  if (rest.length === 0) {
+    feedsByPane.delete(paneKey)
+  } else {
+    feedsByPane.set(paneKey, rest)
+  }
+  notify()
+}
+
+function currentFeed(paneKey: string | null): NativeChatSubagentPanelFeed | null {
+  return (paneKey ? feedsByPane.get(paneKey)?.at(-1) : undefined) ?? null
 }
 
 export function useNativeChatSubagentPanelFeed(
   paneKey: string | null
 ): NativeChatSubagentPanelFeed | null {
-  const read = useCallback(() => (paneKey ? (feedByPane.get(paneKey) ?? null) : null), [paneKey])
+  const read = useCallback(() => currentFeed(paneKey), [paneKey])
   return useSyncExternalStore(subscribe, read, read)
 }

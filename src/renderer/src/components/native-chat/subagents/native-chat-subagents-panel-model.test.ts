@@ -38,7 +38,8 @@ describe('buildSubagentPanelModel', () => {
       settledAt: 5_000,
       owned: [row('child', { owned: [row('grandchild')] })]
     })
-    const model = buildSubagentPanelModel([tree], undefined)
+    const model = buildSubagentPanelModel([tree], undefined, true)
+    expect(buildSubagentPanelModel([tree], undefined, false).active[1].stopId).toBeNull()
     expect(model.active.map((r) => [r.key, r.depth])).toEqual([
       ['lead', 0],
       ['child', 1],
@@ -56,9 +57,11 @@ describe('buildSubagentPanelModel', () => {
       settledAt: 1_000,
       owned: [row('cmd', { kind: 'command', settled: true, settledAt: 9_000 })]
     })
-    const model = buildSubagentPanelModel([older, newer], undefined)
+    const model = buildSubagentPanelModel([older, newer], undefined, true)
     expect(model.done.map((r) => r.key)).toEqual(['newer', 'cmd', 'older'])
     expect(model.done[1].agentId).toBeNull()
+    const unknownStart = buildSubagentPanelModel([row('x', { firstObservedAt: 0 })], undefined, true)
+    expect(unknownStart.active[0].startedAt).toBeUndefined()
   })
 
   it('adds roster agents the trees no longer hold, without duplicating live ones', () => {
@@ -68,7 +71,8 @@ describe('buildSubagentPanelModel', () => {
         { id: 'live', label: 'Live', state: 'working' },
         { id: 'gone', label: 'Gone', state: 'completed', settledAt: 3_000 },
         { id: 'still', label: 'Still', state: 'working' }
-      )
+      ),
+      true
     )
     expect(model.active.map((r) => r.key)).toEqual(['live', 'roster:still'])
     expect(model.done.map((r) => [r.key, r.state, r.agentId])).toEqual([
