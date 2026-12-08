@@ -2,18 +2,15 @@ import { boundedStoredJson, boundedStoredJsonSql } from './journal-stored-json-b
 import { readJournalStoredItem } from './journal-stored-output-rows'
 import type Database from '../../sqlite/sync-database'
 import {
-  readJournalHistoryItems,
+  readJournalHistoryItemsPage,
   readClaudeHistoryPrompts,
-  type JournalHistoryItem,
-  type JournalHistoryReadOptions,
+  type JournalHistoryItemsPage,
+  type JournalHistoryItemsPageRequest,
   type JournalHistoryPrompt
 } from './journal-history-items'
 import { journalDomainHistoryOpeners, journalDomainUserItemIds } from './journal-sql-history-items'
 import { readItemsByKind } from './journal-items-by-kind-page'
-import type {
-  AgentJournalItemBody,
-  AgentJournalRenderItem
-} from '../../../shared/agent-session/journal/agent-session-journal-types'
+import type { AgentJournalRenderItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentJournalCursor } from '../../../shared/agent-session/journal/agent-session-journal-identity'
 import type { AgentSessionContextUsage } from '../../../shared/agent-session/conversation-context/agent-session-context-usage'
 import { latestStructuredAgentContextFacts } from '../../../shared/agent-session/conversation-context/structured-agent-session-context-usage'
@@ -24,7 +21,11 @@ import {
   journalThreadGoalSource,
   type JournalThreadGoalSource
 } from './projection/journal-thread-goal-source'
-import type { JournalMessageOptions, JournalNamedTurn } from './journal-reads'
+import type {
+  JournalItemKindsSelection,
+  JournalMessageOptions,
+  JournalNamedTurn
+} from './journal-reads'
 import {
   journalDomainContextHead,
   readJournalDomainContinuation,
@@ -42,16 +43,14 @@ import type {
 
 /** Item reads by type and position; each names the rows it decodes, as projection reads do. */
 export type JournalSqlItemRead =
-  | {
+  | ({
       kind: 'items-by-kind'
-      kinds: readonly AgentJournalItemBody['kind'][]
       running?: boolean
       agentId?: string
       afterOrdinal: number
       limit: number
-      outputs?: 'preview'
-    }
-  | { kind: 'history-items'; itemIds: readonly string[]; options?: JournalHistoryReadOptions }
+    } & JournalItemKindsSelection)
+  | ({ kind: 'history-items' } & JournalHistoryItemsPageRequest)
   | { kind: 'claude-history-prompts'; sessionId: string; uuids: readonly string[] }
   | { kind: 'canonical-item-ids'; itemIds: readonly string[] }
   | { kind: 'context-floor' }
@@ -67,7 +66,7 @@ export type JournalSqlItemRead =
 
 export type JournalSqlItemReadResult =
   | { kind: 'items-by-kind'; items: AgentJournalRenderItem[]; nextOrdinal: number | null }
-  | { kind: 'history-items'; items: readonly JournalHistoryItem[] }
+  | ({ kind: 'history-items' } & JournalHistoryItemsPage)
   | { kind: 'claude-history-prompts'; prompts: readonly JournalHistoryPrompt[] }
   | { kind: 'canonical-item-ids'; items: { itemId: string; canonicalItemId: string }[] }
   | { kind: 'context-floor'; floor: AgentJournalCursor | null }
@@ -117,18 +116,14 @@ export function readJournalDomainItems(
         AS removed`)
       return {
         kind: 'history-items',
-        items: readJournalHistoryItems(
+        ...readJournalHistoryItemsPage(
           {
             canonicalItemId: canonical,
             item: (itemId) => journalVisibleItem(db, prefix, itemId),
             presentationRemoved: (key) => Boolean(removed.get(...prefix, canonical(key))!.removed),
-            ...(operation.options?.includeOpeners
-              ? {
-                  turnsOpenedBy: (itemId: string) => journalDomainHistoryOpeners(db, prefix, itemId)
-                }
-              : {})
+            turnsOpenedBy: (itemId: string) => journalDomainHistoryOpeners(db, prefix, itemId)
           },
-          operation.itemIds
+          operation
         )
       }
     }

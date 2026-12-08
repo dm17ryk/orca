@@ -43,6 +43,7 @@ export type WorkspaceCleanupKeepCause =
   | 'archive-script'
   | 'removing'
   | 'folder-workspace-sibling'
+  | 'unattended-deletion-off'
 
 export type WorkspaceCleanupWaiting = { elapsedDays: number; afterDays: number }
 
@@ -206,7 +207,7 @@ export function evaluateWorkspaceCleanup(
   if (reason !== 'inactive' || policy.rules.inactive.action === 'delete') {
     return { action: 'delete', reason }
   }
-  return policy.inactiveActionSupported
+  return policy.inactiveActionSupported && input.git.missingCheckout !== true
     ? { action: 'archive', reason }
     : { action: 'keep', cause: 'archive-unavailable', reason }
 }

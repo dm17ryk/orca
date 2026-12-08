@@ -9,6 +9,7 @@ import {
 } from '../../runtime/workspaces/lifecycle/workspace-lifecycle-commands'
 import { errorMessage } from '../../../shared/errors/error-message'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
+import { keptCheckoutCertainty } from '../../../shared/worktree/create-types'
 import type { WorkspaceCleanupEvaluation } from '../../../shared/workspace-cleanup/workspace-cleanup-evaluation'
 import type { WorkspaceCleanupRunRow } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 import {
@@ -51,8 +52,10 @@ export async function deleteCheckedWorkspace(args: {
   recheck: Extract<WorkspaceCleanupEvaluation, { action: 'delete' | 'archive' }>
   readAutomationIndex: () => BotAutomationIndex
   signal?: AbortSignal
+  /** Re-read right before Git removes the checkout; false holds it (the unattended safety switch). */
+  mayDelete?: () => boolean
 }): Promise<RemovalOutcome> {
-  const { runtime, store, workspace, recheck, readAutomationIndex, signal } = args
+  const { runtime, store, workspace, recheck, readAutomationIndex, signal, mayDelete } = args
   const { worktreeId, repoId, path, executionHostId } = workspace.ref
   const selector = `id:${worktreeId}`
   // Cleanup only collects checkouts owned by this execution host.
@@ -123,6 +126,11 @@ export async function deleteCheckedWorkspace(args: {
     if (readAutomationIndex().recurringTargetWorktreeIds.has(worktreeId)) {
       throw new WorkspaceCleanupHold('bot-workspace-shared')
     }
+    // The person may have turned scheduled deletion off while this batch awaited its checks.
+    // Archiving removes the checkout too, so the switch holds both.
+    if (mayDelete && !mayDelete()) {
+      throw new WorkspaceCleanupHold('unattended-deletion-off')
+    }
     if (recheck.action === 'archive') {
       const archived = await runtime.archiveManagedWorktree(selector, { hostId })
       return { outcome: 'archived', reason: recheck.reason, branchKept: archived.branch }
@@ -130,10 +138,14 @@ export async function deleteCheckedWorkspace(args: {
     // Never forced: Git's own dirty-checkout refusal stays the last guard.
     const result = await runtime.removeManagedWorktree(selector, {
       hostId,
-      waitForBackgroundRemoval: true
+      waitForBackgroundRemoval: true,
+      ...(workspace.input.git.missingCheckout ? { requireMissingCheckout: true } : {})
     })
     if (result.replacementCheckoutAtPath) {
-      const error = 'A replacement checkout appeared at this path, so the workspace was kept.'
+      const error =
+        keptCheckoutCertainty(result) === 'unconfirmed'
+          ? "Couldn't check with Git, so cleanup didn't finish."
+          : 'A replacement checkout appeared at this path, so the workspace was kept.'
       return { outcome: 'failed', reason: recheck.reason, error }
     }
     return {
@@ -153,13 +165,20 @@ export async function deleteCheckedWorkspace(args: {
         lostContact: deleteLostContact,
         observe: observeTerminals(runtime, selector),
         // A manual removal must not join a cleanup that can be vetoed.
-        delete: { key: `cleanup:${recheck.action}`, force: false, label: worktreeId }
+        delete: {
+          key: `cleanup:${recheck.action}${workspace.input.git.missingCheckout ? ':missing' : ''}`,
+          force: false,
+          label: worktreeId
+        }
       }
     )
   } catch (error) {
     // A veto must reject the queued command so it does not settle as a completed deletion.
     if (error instanceof WorkspaceCleanupHold) {
-      return { outcome: 'kept', keepCause: error.keepCause, keptOnRecheck: true }
+      // The safety switch is a setting, not evidence found on re-check: report it as the partition does.
+      return error.keepCause === 'unattended-deletion-off'
+        ? { outcome: 'kept', keepCause: error.keepCause }
+        : { outcome: 'kept', keepCause: error.keepCause, keptOnRecheck: true }
     }
     return { outcome: 'failed', error: describeRemovalError(error) }
   }

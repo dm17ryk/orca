@@ -169,6 +169,48 @@ export const getChatBehaviorEntriesByKey = createLocalizedCatalog(() => ({
       )
     ]
   },
+  composerSwapEnter: {
+    targetSectionId: 'chat-composer-swap-enter',
+    title: translate(
+      'components.settings.nativeChat.composerSwapEnterTitle',
+      'Enter for a new line, Shift+Enter to send'
+    ),
+    description: translate(
+      'components.settings.nativeChat.composerSwapEnterCopy',
+      'Swaps the two keys in the message box: Enter starts a new line, continuing lists and tables as Shift+Enter does, and Shift+Enter sends. Cmd/Ctrl+Enter is unchanged.'
+    ),
+    keywords: [
+      ...translateSearchKeyword(
+        'components.settings.nativeChat.composerSwapEnterSearchNewline',
+        'new line'
+      ),
+      ...translateSearchKeyword(
+        'components.settings.nativeChat.composerSwapEnterSearchSend',
+        'send'
+      )
+    ]
+  },
+  composerMarkdown: {
+    targetSectionId: 'chat-composer-markdown',
+    title: translate(
+      'components.settings.nativeChat.composerMarkdownTitle',
+      'Format Markdown as you type'
+    ),
+    description: translate(
+      'components.settings.nativeChat.composerMarkdownCopy',
+      'Shows bold, lists, headings and code blocks styled in the message box. The agent still gets exactly the Markdown you typed.'
+    ),
+    keywords: [
+      ...translateSearchKeyword(
+        'components.settings.nativeChat.composerMarkdownSearchMarkdown',
+        'markdown'
+      ),
+      ...translateSearchKeyword(
+        'components.settings.nativeChat.composerMarkdownSearchRichText',
+        'rich text'
+      )
+    ]
+  },
   composerDetails: {
     targetSectionId: 'chat-composer-details',
     title: translate(
