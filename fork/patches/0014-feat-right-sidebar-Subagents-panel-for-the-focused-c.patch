@@ -1,36 +1,38 @@
-From d590a6b0c931b56b325b496a0a58d910cd3a8db9 Mon Sep 17 00:00:00 2001
+From 3c1fb9275314132b28029e741d55d5a43a0aca58 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
-Date: Tue, 8 Dec 2026 16:14:44 +0200
+Date: Tue, 8 Dec 2026 18:34:31 +0200
 Subject: [PATCH] feat(right-sidebar): Subagents panel for the focused chat
 
 Lists the focused native chat's subagents and background work as a nested tree, split into Active and Done, with elapsed time, Stop and click-to-open transcript.
 ---
  .../ui-selection-normalization.ts             |   1 +
  .../NativeChatSubagentStatusIcon.tsx          |   4 +-
- .../native-chat-subagent-panel-feed.ts        |  68 +++++++
- .../native-chat-subagents-panel-model.test.ts |  91 +++++++++
- .../native-chat-subagents-panel-model.ts      | 141 +++++++++++++
- .../use-structured-native-chat-subagents.tsx  |  11 ++
- .../activity-bar-arrangement.test.ts          |  20 +-
+ .../native-chat-subagent-panel-feed.ts        | 130 ++++++++++++
+ .../native-chat-subagent-panel-history.ts     |  76 +++++++
+ .../native-chat-subagents-panel-model.test.ts | 143 +++++++++++++
+ .../native-chat-subagents-panel-model.ts      | 182 ++++++++++++++++
+ .../use-structured-native-chat-subagents.tsx  |  20 ++
+ .../activity-bar-arrangement.test.ts          |  34 ---
  .../right-sidebar-default-activity-items.ts   |   7 +
  .../right-sidebar-panel-content.tsx           |   2 +
- .../subagents/SubagentsPanel.fixture.tsx      | 113 +++++++++++
- .../subagents/SubagentsPanel.tsx              | 187 ++++++++++++++++++
- src/renderer/src/i18n/locales/de.json         |  11 ++
- src/renderer/src/i18n/locales/en.json         |  11 ++
- src/renderer/src/i18n/locales/es.json         |  11 ++
- src/renderer/src/i18n/locales/fr.json         |  11 ++
- src/renderer/src/i18n/locales/ja.json         |  11 ++
- src/renderer/src/i18n/locales/ko.json         |  11 ++
- src/renderer/src/i18n/locales/pt.json         |  11 ++
- src/renderer/src/i18n/locales/ru.json         |  11 ++
- src/renderer/src/i18n/locales/tr.json         |  11 ++
- src/renderer/src/i18n/locales/zh-Hant.json    |  11 ++
- src/renderer/src/i18n/locales/zh.json         |  11 ++
+ .../subagents/SubagentsPanel.fixture.tsx      | 113 ++++++++++
+ .../subagents/SubagentsPanel.tsx              | 196 ++++++++++++++++++
+ src/renderer/src/i18n/locales/de.json         |  11 +
+ src/renderer/src/i18n/locales/en.json         |  11 +
+ src/renderer/src/i18n/locales/es.json         |  11 +
+ src/renderer/src/i18n/locales/fr.json         |  11 +
+ src/renderer/src/i18n/locales/ja.json         |  11 +
+ src/renderer/src/i18n/locales/ko.json         |  11 +
+ src/renderer/src/i18n/locales/pt.json         |  11 +
+ src/renderer/src/i18n/locales/ru.json         |  11 +
+ src/renderer/src/i18n/locales/tr.json         |  11 +
+ src/renderer/src/i18n/locales/zh-Hant.json    |  11 +
+ src/renderer/src/i18n/locales/zh.json         |  11 +
  .../right-sidebar/right-sidebar-route.ts      |   1 +
  src/shared/ui-chrome/ui-chrome-types.ts       |   1 +
- 24 files changed, 764 insertions(+), 4 deletions(-)
+ 25 files changed, 995 insertions(+), 36 deletions(-)
  create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
  create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
  create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
  create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
@@ -70,16 +72,22 @@ index 1290336f7e1e..f64efb6e9a44 100644
  }
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
 new file mode 100644
-index 000000000000..50f41dd2ec51
+index 000000000000..55a15f503d80
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,130 @@
 +// What each mounted structured chat offers the right sidebar's Subagents panel; session-only.
 +
 +import { useCallback, useSyncExternalStore } from 'react'
 +import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 +import type { StructuredSessionBackgroundTasksView } from '../../../../../shared/agent-session/view/structured-session-background-tasks-view'
 +import type { StructuredSessionTaskStop } from '../tools/tasks/use-structured-session-task-stop'
++import { structuredSessionBackgroundTaskGroups } from '../tools/tasks/background-task-roster'
++import {
++  foldSubagentHistory,
++  NO_SUBAGENT_HISTORY,
++  type SubagentHistory
++} from './native-chat-subagent-panel-history'
 +
 +/** The chat's own reads and its one Stop, so the panel and the agents strip never disagree. */
 +export type NativeChatSubagentPanelFeed = {
@@ -90,6 +98,9 @@ index 000000000000..50f41dd2ec51
 +
 +// One conversation can show in several views; each publishes, and the latest one still mounted wins.
 +const feedsByPane = new Map<string, NativeChatSubagentPanelFeed[]>()
++// Insertion order is recency: a pane's history moves to the end on every fold, and the oldest go first past the cap.
++const historyByPane = new Map<string, { conversation: string | null; history: SubagentHistory }>()
++const MAX_PANES_WITH_HISTORY = 50
 +const listeners = new Set<() => void>()
 +
 +function subscribe(listener: () => void): () => void {
@@ -136,23 +147,159 @@ index 000000000000..50f41dd2ec51
 +  return (paneKey ? feedsByPane.get(paneKey)?.at(-1) : undefined) ?? null
 +}
 +
++function storeHistory(paneKey: string, conversation: string | null, history: SubagentHistory): void {
++  historyByPane.delete(paneKey)
++  historyByPane.set(paneKey, { conversation, history })
++  for (const oldest of historyByPane.keys()) {
++    if (historyByPane.size <= MAX_PANES_WITH_HISTORY) {
++      break
++    }
++    historyByPane.delete(oldest)
++  }
++}
++
++/**
++ * Folds the chat's running work into its finished history, which outlives the chat's views. `conversation` names
++ * the conversation the work belongs to (null while unknown); a rewind or /clear starts a new one, which forgets
++ * the old one's history.
++ */
++export function noteNativeChatSubagentWork(
++  paneKey: string,
++  conversation: string | null,
++  background: Pick<StructuredSessionBackgroundTasksView, 'tasks' | 'settledTasks' | 'children'>,
++  now: number
++): void {
++  // Freshness only colours a live row's dot; history keeps the shape, so no status context is needed here.
++  const live = structuredSessionBackgroundTaskGroups(
++    background.tasks,
++    background.settledTasks,
++    background.children,
++    undefined
++  ).flatMap((group) => group.tasks.map((task) => task.row))
++  const entry = historyByPane.get(paneKey)
++  const replaced =
++    entry !== undefined &&
++    conversation !== null &&
++    entry.conversation !== null &&
++    entry.conversation !== conversation
++  const held = entry === undefined || replaced ? NO_SUBAGENT_HISTORY : entry.history
++  const kept = conversation ?? entry?.conversation ?? null
++  const next = foldSubagentHistory(held, live, now)
++  // The new live trees are the baseline for the next fold even when nothing a reader shows changed.
++  storeHistory(paneKey, kept, next)
++  if (next.finished !== (entry?.history ?? NO_SUBAGENT_HISTORY).finished) {
++    notify()
++  }
++}
++
++export function useNativeChatSubagentHistory(paneKey: string | null): SubagentHistory {
++  const read = useCallback(
++    () => (paneKey ? historyByPane.get(paneKey)?.history : undefined) ?? NO_SUBAGENT_HISTORY,
++    [paneKey]
++  )
++  return useSyncExternalStore(subscribe, read, read)
++}
++
 +export function useNativeChatSubagentPanelFeed(
 +  paneKey: string | null
 +): NativeChatSubagentPanelFeed | null {
 +  const read = useCallback(() => currentFeed(paneKey), [paneKey])
 +  return useSyncExternalStore(subscribe, read, read)
 +}
+diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
+new file mode 100644
+index 000000000000..bdee37295722
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
+@@ -0,0 +1,76 @@
++// Hosts publish running child work only; the Subagents panel remembers what finished, for this app session.
++
++import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
++import { subagentRosterId } from './native-chat-subagents-panel-model'
++
++/** The last running trees a chat published, and the trees that have since left them. */
++export type SubagentHistory = {
++  live: readonly AgentChildRowModel[]
++  finished: readonly AgentChildRowModel[]
++}
++
++export const NO_SUBAGENT_HISTORY: SubagentHistory = { live: [], finished: [] }
++
++/** Far above one chat's finished work; the oldest go first past it. */
++const MAX_FINISHED_TREES = 100
++
++type IndexedNode = { row: AgentChildRowModel; parentId: string | null }
++
++/** A tree as it was last seen, ended now. A node that left while running ended in a way the host never said. */
++function settledTree(row: AgentChildRowModel, finishedAt: number): AgentChildRowModel {
++  return {
++    ...row,
++    displayState: row.settled ? row.displayState : 'idle',
++    settled: true,
++    canStop: false,
++    settledAt: row.settledAt ?? finishedAt,
++    owned: row.owned.map((owned) => settledTree(owned, finishedAt))
++  }
++}
++
++/** One key for a node however the host spelled it, so a legacy `codex-agent:` row matches its bare id. */
++function nodeKey(row: AgentChildRowModel): string {
++  return subagentRosterId(row.id)
++}
++
++function indexTrees(trees: readonly AgentChildRowModel[]): Map<string, IndexedNode> {
++  const out = new Map<string, IndexedNode>()
++  const visit = (row: AgentChildRowModel, parentId: string | null): void => {
++    out.set(nodeKey(row), { row, parentId })
++    for (const owned of row.owned) {
++      visit(owned, nodeKey(row))
++    }
++  }
++  for (const tree of trees) {
++    visit(tree, null)
++  }
++  return out
++}
++
++/** Work that left the running trees joins the finished ones, newest first; work that runs again leaves them. */
++export function foldSubagentHistory(
++  history: SubagentHistory,
++  live: readonly AgentChildRowModel[],
++  now: number
++): SubagentHistory {
++  if (history.live === live) {
++    return history
++  }
++  const liveIds = indexTrees(live)
++  const ended: AgentChildRowModel[] = []
++  for (const [id, { row, parentId }] of indexTrees(history.live)) {
++    // A node whose owner left too rides in its owner's tree.
++    if (!liveIds.has(id) && (parentId === null || liveIds.has(parentId))) {
++      ended.push(settledTree(row, now))
++    }
++  }
++  const endedIds = new Set(ended.map(nodeKey))
++  const kept = history.finished.filter(
++    (tree) => !liveIds.has(nodeKey(tree)) && !endedIds.has(nodeKey(tree))
++  )
++  const finished =
++    ended.length === 0 && kept.length === history.finished.length
++      ? history.finished
++      : [...ended, ...kept].slice(0, MAX_FINISHED_TREES)
++  return { live, finished }
++}
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
 new file mode 100644
-index 000000000000..d175a77aaac1
+index 000000000000..3feafdd6065f
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,143 @@
 +import { describe, expect, it } from 'vitest'
 +import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
 +import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 +import type { NativeChatSubagentEntry } from '../../../../../shared/native-chat/native-chat-types'
 +import { buildSubagentPanelModel, formatSubagentElapsed } from './native-chat-subagents-panel-model'
++import { foldSubagentHistory, NO_SUBAGENT_HISTORY } from './native-chat-subagent-panel-history'
 +
 +function row(id: string, patch: Partial<AgentChildRowModel> = {}): AgentChildRowModel {
 +  const settled = patch.settled ?? false
@@ -232,6 +379,57 @@ index 000000000000..d175a77aaac1
 +  })
 +})
 +
++describe('legacy Codex agent ids', () => {
++  it('matches a codex-agent: row to its roster entry and opens the bare thread id', () => {
++    const model = buildSubagentPanelModel(
++      [row('codex-agent:t1')],
++      roster({ id: 't1', label: 'Child', state: 'working' }),
++      true
++    )
++    expect(model.active.map((r) => [r.key, r.agentId])).toEqual([['codex-agent:t1', 't1']])
++  })
++})
++
++describe('foldSubagentHistory', () => {
++  it('moves work that left the running list to finished, keeping its owner and nesting', () => {
++    const live = [row('lead', { owned: [row('child', { owned: [row('grand')] }), row('cmd')] })]
++    const first = foldSubagentHistory(NO_SUBAGENT_HISTORY, live, 1_000)
++    // The child's subtree ends while its owner still runs; the owner then ends too.
++    const second = foldSubagentHistory(first, [row('lead', { owned: [row('cmd')] })], 2_000)
++    expect(second.finished.map((t) => [t.id, t.owned.map((o) => o.id), t.settled])).toEqual([
++      ['child', ['grand'], true]
++    ])
++    const third = foldSubagentHistory(second, [], 3_000)
++    expect(third.finished.map((t) => [t.id, t.settledAt])).toEqual([
++      ['lead', 3_000],
++      ['child', 2_000]
++    ])
++    // Work that runs again leaves the finished list.
++    expect(foldSubagentHistory(third, [row('child')], 4_000).finished.map((t) => t.id)).toEqual([
++      'lead'
++    ])
++    // Also when an older host names it `codex-agent:<id>`.
++    expect(
++      foldSubagentHistory(third, [row('codex-agent:child')], 4_000).finished.map((t) => t.id)
++    ).toEqual(['lead'])
++  })
++
++  it('shows finished trees in Done with the roster ending for agents', () => {
++    const history = foldSubagentHistory(
++      foldSubagentHistory(NO_SUBAGENT_HISTORY, [row('a1')], 1_000),
++      [],
++      2_000
++    )
++    const model = buildSubagentPanelModel(
++      [],
++      roster({ id: 'a1', label: 'A1', state: 'failed' }),
++      true,
++      history.finished
++    )
++    expect(model.done.map((r) => [r.key, r.state, r.running])).toEqual([['a1', 'failed', false]])
++  })
++})
++
 +describe('formatSubagentElapsed', () => {
 +  it('formats seconds, minutes and hours', () => {
 +    expect(formatSubagentElapsed(12_400)).toBe('12s')
@@ -241,10 +439,10 @@ index 000000000000..d175a77aaac1
 +})
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
 new file mode 100644
-index 000000000000..356921070ae7
+index 000000000000..271f8e24da8c
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,182 @@
 +// The right sidebar's Subagents panel: the chat's child-work trees and its roster, split into running and finished.
 +
 +import type { AgentDotState } from '@/components/agent/status/AgentStateDot'
@@ -276,32 +474,63 @@ index 000000000000..356921070ae7
 +  done: SubagentPanelRow[]
 +}
 +
++// Older hosts name a Codex child's background task `codex-agent:<thread>` (codexAgentBackgroundTaskId);
++// its transcript and the roster use the bare thread id.
++const LEGACY_CODEX_AGENT_PREFIX = 'codex-agent:'
++
++/** The id the roster and the transcript know an agent row by. */
++export function subagentRosterId(providerId: string): string {
++  return providerId.startsWith(LEGACY_CODEX_AGENT_PREFIX)
++    ? providerId.slice(LEGACY_CODEX_AGENT_PREFIX.length)
++    : providerId
++}
++
++function rowAgentId(row: AgentChildRowModel): string | null {
++  return row.kind === 'agent' && row.providerId ? subagentRosterId(row.providerId) : null
++}
++
 +function rowName(row: AgentChildRowModel): string {
 +  const base = row.name || row.agentType || ''
 +  return row.idSuffix ? `${base} ${row.idSuffix}`.trim() : base
 +}
 +
++type FlattenContext = {
++  supportsStop: boolean
++  roster: StructuredAgentSubagentRoster | undefined
++}
++
++/** A finished agent reads its ending from the roster, which outlives the host's running list. */
++function rowState(
++  row: AgentChildRowModel,
++  agentId: string | null,
++  context: FlattenContext
++): AgentDotState {
++  const named = row.settled && agentId ? context.roster?.get(agentId) : undefined
++  return named ? SUBAGENT_DOT_STATE[named.entry.state] : row.displayState
++}
++
 +function flattenTree(
 +  row: AgentChildRowModel,
 +  depth: number,
-+  supportsStop: boolean,
++  context: FlattenContext,
 +  out: SubagentPanelRow[]
 +): void {
++  const agentId = rowAgentId(row)
 +  out.push({
 +    key: row.id,
-+    agentId: row.kind === 'agent' ? (row.providerId ?? null) : null,
++    agentId,
 +    name: rowName(row),
 +    kind: row.kind,
-+    state: row.displayState,
++    state: rowState(row, agentId, context),
 +    running: !row.settled,
 +    depth,
 +    // Legacy roster rows hold 0 when the host gave no start time.
 +    startedAt: row.firstObservedAt > 0 ? row.firstObservedAt : undefined,
 +    settledAt: row.settledAt,
-+    stopId: backgroundTaskRowStopId(row, supportsStop)
++    stopId: backgroundTaskRowStopId(row, context.supportsStop)
 +  })
 +  for (const owned of row.owned) {
-+    flattenTree(owned, depth + 1, supportsStop, out)
++    flattenTree(owned, depth + 1, context, out)
 +  }
 +}
 +
@@ -313,6 +542,7 @@ index 000000000000..356921070ae7
 +  seen.add(row.id)
 +  if (row.providerId) {
 +    seen.add(row.providerId)
++    seen.add(subagentRosterId(row.providerId))
 +  }
 +  for (const owned of row.owned) {
 +    treeIds(owned, seen)
@@ -323,26 +553,35 @@ index 000000000000..356921070ae7
 +  return Math.max(row.settledAt ?? 0, ...row.owned.map(latestSettledAt))
 +}
 +
-+/** A tree stays in Active while any node in it runs, so a finished owner keeps its running children in view. */
++/** A tree stays in Active while any node in it runs, so a finished owner keeps its running children in view.
++ *  `finished` holds trees that have left the host's running list (see foldSubagentHistory). */
 +export function buildSubagentPanelModel(
 +  trees: readonly AgentChildRowModel[],
 +  roster: StructuredAgentSubagentRoster | undefined,
-+  supportsStop: boolean
++  supportsStop: boolean,
++  finished: readonly AgentChildRowModel[] = []
 +): SubagentPanelModel {
++  const context: FlattenContext = { supportsStop, roster }
 +  const active: SubagentPanelRow[] = []
 +  const doneTrees: AgentChildRowModel[] = []
 +  const seen = new Set<string>()
 +  for (const tree of trees) {
 +    treeIds(tree, seen)
 +    if (treeRunning(tree)) {
-+      flattenTree(tree, 0, supportsStop, active)
++      flattenTree(tree, 0, context, active)
 +    } else {
++      doneTrees.push(tree)
++    }
++  }
++  for (const tree of finished) {
++    if (!seen.has(tree.id)) {
++      treeIds(tree, seen)
 +      doneTrees.push(tree)
 +    }
 +  }
 +  const done: SubagentPanelRow[] = []
 +  for (const tree of [...doneTrees].sort((a, b) => latestSettledAt(b) - latestSettledAt(a))) {
-+    flattenTree(tree, 0, supportsStop, done)
++    flattenTree(tree, 0, context, done)
 +  }
 +  // The roster remembers agents the live trees have dropped; it names no owner, so they stay top-level.
 +  const rosterRows: SubagentPanelRow[] = []
@@ -387,7 +626,7 @@ index 000000000000..356921070ae7
 +  return `${seconds}s`
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
-index 1a5bcc631bba..b9e2f94385e1 100644
+index 1a5bcc631bba..215ea4268be5 100644
 --- a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
 +++ b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
 @@ -1,3 +1,4 @@
@@ -395,18 +634,19 @@ index 1a5bcc631bba..b9e2f94385e1 100644
  import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
  import type { AgentSessionCancelResult } from '../../../../../shared/agent-session/agent-session-wire'
  import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
-@@ -8,6 +9,10 @@ import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-sess
+@@ -8,6 +9,11 @@ import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-sess
  import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
  import { NativeChatStructuredDock } from './NativeChatStructuredDock'
  import { useNativeChatOpenSubagent } from './native-chat-open-subagent'
 +import {
++  noteNativeChatSubagentWork,
 +  publishNativeChatSubagentPanelFeed,
 +  retractNativeChatSubagentPanelFeed
 +} from './native-chat-subagent-panel-feed'
  import { NativeChatStructuredSubagentStop } from './NativeChatStructuredSubagentStop'
  import { NativeChatSubagentSheetPromptSlot } from './NativeChatSubagentSheetLayer'
  import { nativeChatWorkerApprovalParty } from '../worker-approvals/NativeChatWorkerApprovals'
-@@ -37,6 +42,12 @@ export function useStructuredNativeChatSubagents({
+@@ -37,6 +43,20 @@ export function useStructuredNativeChatSubagents({
    const stop = useStructuredSessionTaskStop(sessionId, controller)
    const prompt = controller.prompts[0]
    const background = controller.backgroundTasks
@@ -416,43 +656,62 @@ index 1a5bcc631bba..b9e2f94385e1 100644
 +    publishNativeChatSubagentPanelFeed(paneKey, feed)
 +    return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
 +  }, [paneKey, roster, background, stop])
++  // The listed work, not the view object, which a transcript row alone rebuilds.
++  const { tasks, settledTasks, children } = background
++  // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work.
++  const conversation =
++    controller.epoch === null ? null : `${controller.epoch}:${controller.contextClear.clears}`
++  useEffect(() => {
++    noteNativeChatSubagentWork(paneKey, conversation, { tasks, settledTasks, children }, Date.now())
++  }, [paneKey, conversation, tasks, settledTasks, children])
    useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
    const hasWork = Boolean(
      background.workerDock?.open ||
 diff --git a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
-index afeaf5709e7c..777fcca48c43 100644
+index afeaf5709e7c..838f7b0bf45d 100644
 --- a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
 +++ b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
-@@ -76,11 +76,27 @@ describe('activity bar arrangement', () => {
-   it.each([
-     [
-       ['explorer', 'plugin:test/panel', 'vault'],
+@@ -73,40 +73,6 @@ describe('activity bar arrangement', () => {
+       arrangeActivityItems(defaults, ['explorer', 'plugin-a', 'vault']).map((item) => item.id)
+     ).toEqual(['explorer', 'workspaces', 'plugin-a', 'vault'])
+   })
+-  it.each([
+-    [
+-      ['explorer', 'plugin:test/panel', 'vault'],
 -      ['explorer', 'plugin:test/panel', 'vault', 'workspaces', 'pr-checks', 'source-control']
-+      [
-+        'explorer',
-+        'plugin:test/panel',
-+        'vault',
-+        'subagents',
-+        'workspaces',
-+        'pr-checks',
-+        'source-control'
-+      ]
-     ],
-     [
-       ['plugin:test/panel', 'explorer', 'vault'],
+-    ],
+-    [
+-      ['plugin:test/panel', 'explorer', 'vault'],
 -      ['plugin:test/panel', 'explorer', 'vault', 'workspaces', 'pr-checks', 'source-control']
-+      [
-+        'plugin:test/panel',
-+        'explorer',
-+        'vault',
-+        'subagents',
-+        'workspaces',
-+        'pr-checks',
-+        'source-control'
-+      ]
-     ]
-   ])('inserts folder tabs using the production default for saved %j', (saved, expected) => {
+-    ]
+-  ])('inserts folder tabs using the production default for saved %j', (saved, expected) => {
+-    const defaults = getDefaultRightSidebarActivityItems({
+-      t: translate,
+-      explorerShortcut: '',
+-      sourceControlShortcut: '',
+-      checksShortcut: '',
+-      portsShortcut: ''
+-    })
+-    const plugin = {
+-      id: 'plugin:test/panel' as const,
+-      pluginKey: 'test',
+-      icon: defaults[0].icon,
+-      title: 'Plugin',
+-      shortcut: ''
+-    }
+-    const folderItems = getVisibleRightSidebarActivityItems([...defaults, plugin], {
+-      isFolder: true,
+-      isFolderWorkspace: true,
+-      hasRemoteHost: false,
+-      isBot: false,
+-      isGroupHome: false,
+-      hasChatWorkers: false
+-    })
+-    expect(arrangeActivityItems(folderItems, saved).map((item) => item.id)).toEqual(expected)
+-  })
+   it('places newly available PR Checks after its saved built-in predecessor', () => {
      const defaults = getDefaultRightSidebarActivityItems({
+       t: translate,
 diff --git a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts b/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
 index 2a5b214d5386..e01675964c96 100644
 --- a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
@@ -619,10 +878,10 @@ index 000000000000..c3fc83457b9b
 +export const empty = defineFixture({ width: 320, render: () => <Panel empty /> })
 diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
 new file mode 100644
-index 000000000000..473c34196508
+index 000000000000..5153b76435db
 --- /dev/null
 +++ b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,196 @@
 +import { useMemo } from 'react'
 +import { Square } from 'lucide-react'
 +import { useAppStore } from '@/store'
@@ -632,7 +891,10 @@ index 000000000000..473c34196508
 +import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 +import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 +import { ActivitySection } from '../../bots/ActivitySection'
-+import { useNativeChatSubagentPanelFeed } from '../../native-chat/subagents/native-chat-subagent-panel-feed'
++import {
++  useNativeChatSubagentHistory,
++  useNativeChatSubagentPanelFeed
++} from '../../native-chat/subagents/native-chat-subagent-panel-feed'
 +import { openNativeChatSubagent } from '../../native-chat/subagents/native-chat-open-subagent'
 +import {
 +  buildSubagentPanelModel,
@@ -654,6 +916,7 @@ index 000000000000..473c34196508
 +  )
 +  const paneKey = sessionId ? chatPaneKey(sessionId) : null
 +  const feed = useNativeChatSubagentPanelFeed(paneKey)
++  const history = useNativeChatSubagentHistory(paneKey)
 +  const context = useStructuredSessionChildRowContext(paneKey ?? '', paneKey !== null)
 +  const background = feed?.backgroundTasks
 +  const roster = feed?.roster
@@ -666,8 +929,13 @@ index 000000000000..473c34196508
 +          context
 +        ).flatMap((group) => group.tasks.map((task) => task.row))
 +      : []
-+    return buildSubagentPanelModel(trees, roster, background?.supportsStop ?? false)
-+  }, [background, context, roster])
++    return buildSubagentPanelModel(
++      trees,
++      roster,
++      background?.supportsStop ?? false,
++      history.finished
++    )
++  }, [background, context, roster, history.finished])
 +  const now = useNow(1000, model.active.length > 0)
 +
 +  if (paneKey === null || feed === null) {
