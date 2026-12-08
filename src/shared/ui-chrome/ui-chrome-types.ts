@@ -98,6 +98,7 @@ export const STATIC_RIGHT_SIDEBAR_TABS = [
   'explorer',
   'search',
   'vault',
+  'subagents',
   'workspaces',
   'pr-checks',
   'source-control',

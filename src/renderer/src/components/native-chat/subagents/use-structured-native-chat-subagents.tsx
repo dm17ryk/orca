@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { AgentSessionCancelResult } from '../../../../../shared/agent-session/agent-session-wire'
 import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
@@ -8,6 +9,10 @@ import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-sess
 import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
 import { NativeChatStructuredDock } from './NativeChatStructuredDock'
 import { useNativeChatOpenSubagent } from './native-chat-open-subagent'
+import {
+  publishNativeChatSubagentPanelFeed,
+  retractNativeChatSubagentPanelFeed
+} from './native-chat-subagent-panel-feed'
 import { NativeChatStructuredSubagentStop } from './NativeChatStructuredSubagentStop'
 import { NativeChatSubagentSheetPromptSlot } from './NativeChatSubagentSheetLayer'
 import { nativeChatWorkerApprovalParty } from '../worker-approvals/NativeChatWorkerApprovals'
@@ -37,6 +42,12 @@ export function useStructuredNativeChatSubagents({
   const stop = useStructuredSessionTaskStop(sessionId, controller)
   const prompt = controller.prompts[0]
   const background = controller.backgroundTasks
+  const roster = controller.subagentRoster
+  useEffect(() => {
+    const feed = { roster, backgroundTasks: background, stop }
+    publishNativeChatSubagentPanelFeed(paneKey, feed)
+    return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
+  }, [paneKey, roster, background, stop])
   useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
   const hasWork = Boolean(
     background.workerDock?.open ||

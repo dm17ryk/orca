@@ -31814,5 +31814,16 @@
       "gitUnconfirmed": "Git에서 확인할 수 없어 정리를 완료하지 못했습니다",
       "replacementCheckoutKept": "새 체크아웃이 이 폴더를 사용 중이므로 폴더를 그대로 두었습니다"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "하위 에이전트",
+      "active": "활성",
+      "done": "완료",
+      "stop": "중지",
+      "unnamed": "하위 에이전트",
+      "noChat": "채팅에 포커스하면 하위 에이전트가 표시됩니다.",
+      "empty": "이 채팅은 아직 하위 에이전트를 시작하지 않았습니다."
+    }
   }
 }

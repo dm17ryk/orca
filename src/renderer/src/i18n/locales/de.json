@@ -31455,5 +31455,16 @@
       "gitUnconfirmed": "Die Prüfung mit Git war nicht möglich, daher konnte die Bereinigung nicht abgeschlossen werden",
       "replacementCheckoutKept": "Der Ordner blieb erhalten, da ihn jetzt ein neuer Checkout nutzt"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "Subagenten",
+      "active": "Aktiv",
+      "done": "Fertig",
+      "stop": "Stoppen",
+      "unnamed": "Subagent",
+      "noChat": "Fokussiere einen Chat, um seine Subagenten zu sehen.",
+      "empty": "Dieser Chat hat noch keine Subagenten gestartet."
+    }
   }
 }

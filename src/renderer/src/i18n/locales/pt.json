@@ -32392,5 +32392,16 @@
       "gitUnconfirmed": "Não foi possível verificar com o Git, por isso a limpeza não foi concluída",
       "replacementCheckoutKept": "Esta pasta foi mantida porque um novo checkout passou a usá-la"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "Subagentes",
+      "active": "Ativos",
+      "done": "Concluídos",
+      "stop": "Parar",
+      "unnamed": "Subagente",
+      "noChat": "Foque um chat para ver seus subagentes.",
+      "empty": "Este chat ainda não iniciou nenhum subagente."
+    }
   }
 }

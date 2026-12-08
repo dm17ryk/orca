@@ -31888,5 +31888,16 @@
       "gitUnconfirmed": "Git ile doğrulama yapılamadığı için temizleme tamamlanamadı",
       "replacementCheckoutKept": "Yeni bir checkout artık bu klasörü kullandığı için klasör korundu"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "Alt ajanlar",
+      "active": "Etkin",
+      "done": "Bitti",
+      "stop": "Durdur",
+      "unnamed": "Alt ajan",
+      "noChat": "Alt ajanlarını görmek için bir sohbete odaklanın.",
+      "empty": "Bu sohbet henüz alt ajan başlatmadı."
+    }
   }
 }

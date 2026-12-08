@@ -31970,5 +31970,16 @@
       "gitUnconfirmed": "No se pudo verificar con Git, así que la limpieza quedó sin terminar",
       "replacementCheckoutKept": "Se conservó esta carpeta porque ahora la usa un nuevo checkout"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "Subagentes",
+      "active": "Activos",
+      "done": "Terminados",
+      "stop": "Detener",
+      "unnamed": "Subagente",
+      "noChat": "Enfoca un chat para ver sus subagentes.",
+      "empty": "Este chat no ha iniciado ningún subagente."
+    }
   }
 }

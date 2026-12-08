@@ -33520,5 +33520,16 @@
       "alwaysAllow": "Always allow {{host}}",
       "cancel": "Cancel"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "Subagents",
+      "active": "Active",
+      "done": "Done",
+      "stop": "Stop",
+      "unnamed": "Subagent",
+      "noChat": "Focus a chat to see its subagents.",
+      "empty": "This chat has not started any subagents."
+    }
   }
 }

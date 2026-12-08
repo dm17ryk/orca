@@ -31531,5 +31531,16 @@
       "gitUnconfirmed": "无法通过 Git 确认，因此未能完成清理",
       "replacementCheckoutKept": "新的仓库副本正在使用此文件夹，因此保留了该文件夹"
     }
+  },
+  "rightSidebar": {
+    "subagents": {
+      "tab": "子代理",
+      "active": "运行中",
+      "done": "已完成",
+      "stop": "停止",
+      "unnamed": "子代理",
+      "noChat": "聚焦一个聊天以查看其子代理。",
+      "empty": "此聊天尚未启动任何子代理。"
+    }
   }
 }
