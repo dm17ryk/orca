@@ -71,6 +71,10 @@ function flattenTree(
   out: SubagentPanelRow[]
 ): void {
   const agentId = rowAgentId(row)
+  // The roster knows when an agent really ended; the history only knows when it saw the agent gone, which for a chat
+  // that was closed meanwhile is when it reopened.
+  const rosterSettledAt =
+    row.settled && agentId ? context.roster?.get(agentId)?.entry.settledAt : undefined
   out.push({
     key: row.id,
     agentId,
@@ -81,7 +85,7 @@ function flattenTree(
     depth,
     // Legacy roster rows hold 0 when the host gave no start time.
     startedAt: row.firstObservedAt > 0 ? row.firstObservedAt : undefined,
-    settledAt: row.settledAt,
+    settledAt: rosterSettledAt ?? row.settledAt,
     stopId: backgroundTaskRowStopId(row, context.supportsStop)
   })
   for (const owned of row.owned) {

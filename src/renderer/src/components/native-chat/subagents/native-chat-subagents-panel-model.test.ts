@@ -173,11 +173,14 @@ describe('foldSubagentHistory', () => {
     )
     const model = buildSubagentPanelModel(
       [],
-      roster({ id: 'a1', label: 'A1', state: 'failed' }),
+      roster({ id: 'a1', label: 'A1', state: 'failed', settledAt: 1_500 }),
       true,
       history.finished
     )
-    expect(model.done.map((r) => [r.key, r.state, r.running])).toEqual([['a1', 'failed', false]])
+    // The roster's end time wins over when the history saw the agent gone (2_000).
+    expect(model.done.map((r) => [r.key, r.state, r.running, r.settledAt])).toEqual([
+      ['a1', 'failed', false, 1_500]
+    ])
   })
 })
 
