@@ -1,4 +1,4 @@
-From c033a0b777e1fc98b7352f0cb3469c6bf442f425 Mon Sep 17 00:00:00 2001
+From bd0c7083a009452949285739937f663b9c663fd3 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -211,12 +211,94 @@ index 154e5a31180e..9f98243b01fb 100644
  function republishCurrentDatabaseJson(
    profile: ProfileStateExportsResult,
    revision: number
+diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts
+new file mode 100644
+index 000000000000..c77afdeecce0
+--- /dev/null
++++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts
+@@ -0,0 +1,76 @@
++import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++const http1 = vi.hoisted(() => ({
++  invalidateHttp1CompatibilityMarker: vi.fn(),
++  writeHttp1CompatibilityMarker: vi.fn()
++}))
++
++vi.mock('../offline-access/profile-state-active-location', () => ({
++  getActiveProfileStateLocation: () => ({ profileId: 'active' })
++}))
++vi.mock('../../../startup/network-compatibility/http1-compatibility-marker', () => http1)
++
++import {
++  GPU_PREFERENCE_MARKER_FILE,
++  parseGpuPreferenceMarker,
++  writeGpuPreferenceMarker
++} from '../../../startup/gpu-preference/gpu-preference-marker'
++import {
++  invalidateActiveProfileMarker,
++  syncHttp1CompatibilityMarkerAfterRollback
++} from './profile-state-recovery-startup-markers'
++
++describe('profile state recovery startup markers', () => {
++  let userDataPath: string
++  const gpuFor = (profileId: string): string | null =>
++    parseGpuPreferenceMarker(
++      readFileSync(join(userDataPath, GPU_PREFERENCE_MARKER_FILE), 'utf-8'),
++      profileId
++    )
++
++  beforeEach(() => {
++    userDataPath = mkdtempSync(join(tmpdir(), 'orca-recovery-markers-'))
++    vi.clearAllMocks()
++  })
++
++  afterEach(() => {
++    rmSync(userDataPath, { recursive: true, force: true })
++  })
++
++  it('recovering an inactive profile replaces its own GPU entry and leaves the HTTP/1 marker alone', () => {
++    writeGpuPreferenceMarker(userDataPath, 'low-power', 'active')
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'inactive')
++
++    invalidateActiveProfileMarker(userDataPath, 'inactive')
++    expect(gpuFor('inactive')).toBeNull()
++    expect(gpuFor('active')).toBe('low-power')
++
++    const dataFile = join(userDataPath, 'restored.json')
++    writeFileSync(dataFile, JSON.stringify({ settings: { gpuPreference: 'auto' } }))
++    syncHttp1CompatibilityMarkerAfterRollback(userDataPath, dataFile, 'inactive')
++
++    expect(gpuFor('inactive')).toBe('auto')
++    expect(gpuFor('active')).toBe('low-power')
++    expect(http1.invalidateHttp1CompatibilityMarker).not.toHaveBeenCalled()
++    expect(http1.writeHttp1CompatibilityMarker).not.toHaveBeenCalled()
++  })
++
++  it('recovering the active profile refreshes both markers', () => {
++    const dataFile = join(userDataPath, 'restored.json')
++    writeFileSync(
++      dataFile,
++      JSON.stringify({
++        settings: { gpuPreference: 'high-performance', electronHttp1CompatibilityMode: true }
++      })
++    )
++    invalidateActiveProfileMarker(userDataPath, 'active')
++    syncHttp1CompatibilityMarkerAfterRollback(userDataPath, dataFile, 'active')
++
++    expect(http1.invalidateHttp1CompatibilityMarker).toHaveBeenCalledWith(userDataPath)
++    expect(http1.writeHttp1CompatibilityMarker).toHaveBeenCalledWith(userDataPath, true, 'active')
++    expect(gpuFor('active')).toBe('high-performance')
++  })
++})
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 new file mode 100644
-index 000000000000..35a29b444937
+index 000000000000..3a5398441adc
 --- /dev/null
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,74 @@
 +import { readFileSync } from 'node:fs'
 +import type { ProfileStateExportsResult } from '../../../../shared/orca-profiles/profile-state-recovery-command'
 +import { getActiveProfileStateLocation } from '../offline-access/profile-state-active-location'
@@ -232,13 +314,14 @@ index 000000000000..35a29b444937
 +} from '../../../startup/gpu-preference/gpu-preference-marker'
 +import { normalizeGpuPreference } from '../../../../shared/settings/gpu-preference'
 +
++function isActiveProfile(userDataPath: string, profileId: string): boolean {
++  return getActiveProfileStateLocation(userDataPath)?.profileId === profileId
++}
++
 +export function syncHttp1CompatibilityMarkerFromDatabase(
 +  userDataPath: string,
 +  result: ProfileStateExportsResult
 +): void {
-+  if (getActiveProfileStateLocation(userDataPath)?.profileId !== result.profileId) {
-+    return
-+  }
 +  const settings = readProfileStateDomain(result.databaseFile, result.profileId, 'settings')
 +  if (settings.kind !== 'unreadable') {
 +    const values = settings.kind === 'value' && isRecord(settings.value) ? settings.value : {}
@@ -246,17 +329,23 @@ index 000000000000..35a29b444937
 +  }
 +}
 +
-+/** Pre-ready markers cache these settings for the next launch; restored settings must replace them. */
++/**
++ * Pre-ready markers cache these settings for the next launch; restored settings must replace them.
++ * The HTTP/1 marker holds only the active profile. The GPU marker keeps an entry per profile, so a
++ * recovered inactive profile refreshes its own entry too.
++ */
 +function writeStartupMarkers(
 +  userDataPath: string,
 +  settings: Record<string, unknown>,
 +  profileId: string
 +): void {
-+  writeHttp1CompatibilityMarker(
-+    userDataPath,
-+    settings.electronHttp1CompatibilityMode === true,
-+    profileId
-+  )
++  if (isActiveProfile(userDataPath, profileId)) {
++    writeHttp1CompatibilityMarker(
++      userDataPath,
++      settings.electronHttp1CompatibilityMode === true,
++      profileId
++    )
++  }
 +  writeGpuPreferenceMarker(userDataPath, normalizeGpuPreference(settings.gpuPreference), profileId)
 +}
 +
@@ -265,9 +354,6 @@ index 000000000000..35a29b444937
 +  dataFile: string,
 +  profileId: string
 +): void {
-+  if (getActiveProfileStateLocation(userDataPath)?.profileId !== profileId) {
-+    return
-+  }
 +  let settings: Record<string, unknown> = {}
 +  try {
 +    const parsed: unknown = JSON.parse(readFileSync(dataFile, 'utf8'))
@@ -282,10 +368,10 @@ index 000000000000..35a29b444937
 +}
 +
 +export function invalidateActiveProfileMarker(userDataPath: string, profileId: string): void {
-+  if (getActiveProfileStateLocation(userDataPath)?.profileId === profileId) {
++  if (isActiveProfile(userDataPath, profileId)) {
 +    invalidateHttp1CompatibilityMarker(userDataPath)
-+    invalidateGpuPreferenceMarker(userDataPath, profileId)
 +  }
++  invalidateGpuPreferenceMarker(userDataPath, profileId)
 +}
 diff --git a/src/main/startup/configure-process.ts b/src/main/startup/configure-process.ts
 index b9e647b6518e..68aaa756a4af 100644
@@ -319,11 +405,11 @@ index b9e647b6518e..68aaa756a4af 100644
      env: process.env,
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
-index 000000000000..c044682df489
+index 000000000000..38f8820998aa
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
-@@ -0,0 +1,116 @@
-+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+@@ -0,0 +1,125 @@
++import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
 +import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -420,6 +506,15 @@ index 000000000000..c044682df489
 +    expect(existsSync(marker())).toBe(false)
 +  })
 +
++  it('invalidation fails on an unreadable marker instead of keeping a stale entry', () => {
++    mkdirSync(marker())
++    expect(() => invalidateGpuPreferenceMarker(userDataPath, 'work')).toThrow()
++  })
++
++  it('invalidation of a missing marker is a no-op', () => {
++    expect(() => invalidateGpuPreferenceMarker(userDataPath, 'work')).not.toThrow()
++  })
++
 +  it('invalidating a profile without an entry leaves the marker alone', () => {
 +    writeGpuPreferenceMarker(userDataPath, 'low-power', 'home')
 +    invalidateGpuPreferenceMarker(userDataPath, 'work')
@@ -441,10 +536,10 @@ index 000000000000..c044682df489
 +})
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.ts b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 new file mode 100644
-index 000000000000..cd64d78ff942
+index 000000000000..a9bd4612ab80
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.ts
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,184 @@
 +import { readFileSync, rmSync } from 'node:fs'
 +import { join } from 'node:path'
 +import { durableWriteTempPath, writeFileDurableSync } from '../../filesystem/durable-file-write'
@@ -572,7 +667,17 @@ index 000000000000..cd64d78ff942
 +
 +/** Recovery discards this profile's cached choice; without an entry it launches with the OS default. */
 +export function invalidateGpuPreferenceMarker(userDataPath: string, profileId: string): void {
-+  const entries = readGpuPreferenceMarkerEntries(userDataPath)
++  let text: string
++  try {
++    text = readFileSync(markerPath(userDataPath), 'utf-8')
++  } catch (error) {
++    // Only a missing marker means nothing to drop; an unreadable one must fail recovery, not keep a stale entry.
++    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
++      return
++    }
++    throw error
++  }
++  const entries = parseGpuPreferenceMarkerEntries(text)
 +  if (!entries.delete(profileId)) {
 +    return
 +  }
