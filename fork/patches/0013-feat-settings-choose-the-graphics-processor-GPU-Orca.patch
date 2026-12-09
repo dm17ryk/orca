@@ -1,4 +1,4 @@
-From bd0c7083a009452949285739937f663b9c663fd3 Mon Sep 17 00:00:00 2001
+From f7395478bd72aa958d4d16d852949bbc3fa5cedd Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -405,11 +405,11 @@ index b9e647b6518e..68aaa756a4af 100644
      env: process.env,
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
-index 000000000000..38f8820998aa
+index 000000000000..73442cb10d14
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
-@@ -0,0 +1,125 @@
-+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+@@ -0,0 +1,131 @@
++import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
 +import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -511,6 +511,12 @@ index 000000000000..38f8820998aa
 +    expect(() => invalidateGpuPreferenceMarker(userDataPath, 'work')).toThrow()
 +  })
 +
++  it('a write never replaces a marker it could not read, so other profiles keep their entries', () => {
++    mkdirSync(marker())
++    expect(() => writeGpuPreferenceMarker(userDataPath, 'low-power', 'home')).not.toThrow()
++    expect(statSync(marker()).isDirectory()).toBe(true)
++  })
++
 +  it('invalidation of a missing marker is a no-op', () => {
 +    expect(() => invalidateGpuPreferenceMarker(userDataPath, 'work')).not.toThrow()
 +  })
@@ -536,10 +542,10 @@ index 000000000000..38f8820998aa
 +})
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.ts b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 new file mode 100644
-index 000000000000..a9bd4612ab80
+index 000000000000..b4f25f54a4bd
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.ts
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,187 @@
 +import { readFileSync, rmSync } from 'node:fs'
 +import { join } from 'node:path'
 +import { durableWriteTempPath, writeFileDurableSync } from '../../filesystem/durable-file-write'
@@ -634,6 +640,18 @@ index 000000000000..a9bd4612ab80
 +  }
 +}
 +
++/** Empty only when the marker is missing; an existing but unreadable marker throws, so no caller overwrites other profiles' entries. */
++function readGpuPreferenceMarkerEntriesForUpdate(userDataPath: string): Map<string, GpuPreference> {
++  try {
++    return parseGpuPreferenceMarkerEntries(readFileSync(markerPath(userDataPath), 'utf-8'))
++  } catch (error) {
++    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
++      return new Map()
++    }
++    throw error
++  }
++}
++
 +function writeGpuPreferenceMarkerEntries(
 +  userDataPath: string,
 +  entries: GpuPreferenceMarkerEntries
@@ -652,12 +670,12 @@ index 000000000000..a9bd4612ab80
 +  preference: GpuPreference,
 +  profileId: string
 +): void {
-+  const entries = readGpuPreferenceMarkerEntries(userDataPath)
-+  if (entries.get(profileId) === preference) {
-+    return
-+  }
-+  entries.set(profileId, preference)
 +  try {
++    const entries = readGpuPreferenceMarkerEntriesForUpdate(userDataPath)
++    if (entries.get(profileId) === preference) {
++      return
++    }
++    entries.set(profileId, preference)
 +    writeGpuPreferenceMarkerEntries(userDataPath, entries)
 +  } catch (error) {
 +    // Best effort: a missing entry only means the next launch uses the OS default GPU.
@@ -667,17 +685,8 @@ index 000000000000..a9bd4612ab80
 +
 +/** Recovery discards this profile's cached choice; without an entry it launches with the OS default. */
 +export function invalidateGpuPreferenceMarker(userDataPath: string, profileId: string): void {
-+  let text: string
-+  try {
-+    text = readFileSync(markerPath(userDataPath), 'utf-8')
-+  } catch (error) {
-+    // Only a missing marker means nothing to drop; an unreadable one must fail recovery, not keep a stale entry.
-+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-+      return
-+    }
-+    throw error
-+  }
-+  const entries = parseGpuPreferenceMarkerEntries(text)
++  // An unreadable marker must fail recovery, not keep a stale entry.
++  const entries = readGpuPreferenceMarkerEntriesForUpdate(userDataPath)
 +  if (!entries.delete(profileId)) {
 +    return
 +  }
