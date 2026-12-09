@@ -1,4 +1,4 @@
-From 7e0df2cfd4611cde5c02a22a6ca94bde6a7ce283 Mon Sep 17 00:00:00 2001
+From c033a0b777e1fc98b7352f0cb3469c6bf442f425 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -31,7 +31,7 @@ index e96d1cd79004..af7818ff235d 100644
    const status = recordValue(featureStatus)
    if (!status) {
 diff --git a/src/main/ipc/app.ts b/src/main/ipc/app.ts
-index 905273bba52c..68fa48b9d5ef 100644
+index 905273bba52c..90a585a7a1ea 100644
 --- a/src/main/ipc/app.ts
 +++ b/src/main/ipc/app.ts
 @@ -6,6 +6,10 @@ import path from 'node:path'
@@ -41,21 +41,11 @@ index 905273bba52c..68fa48b9d5ef 100644
 +import type { GpuPreferenceStatus } from '../../shared/settings/gpu-preference'
 +// Static: the launch choice lives in this module's state, recorded during preflight.
 +import { getLaunchedGpuPreference } from '../startup/gpu-preference/gpu-preference-marker'
-+import { waitForGpuPreferenceRegistrySync } from '../startup/gpu-preference/windows-gpu-preference-sync-queue'
++import { drainGpuPreferenceRegistrySync } from '../startup/gpu-preference/windows-gpu-preference-sync-queue'
  import type { MarkdownDocument } from '../../shared/file-listing/file-document'
  import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
  import {
-@@ -40,6 +44,9 @@ import { registerMacKeyboardLayoutChangeNotifications } from './keyboard/macos-k
- import { isProfileStateSaveDelayed } from '../startup/profile-startup/profile-state-save-delay'
- import { readCommandStdout } from './keyboard/macos-keyboard-input-source'
- 
-+// A relaunch must not race the registry write that picks its GPU, nor hang on reg.exe.
-+const GPU_REGISTRY_SYNC_DRAIN_MS = 3_000
-+
- type RegisterAppHandlersOptions = {
-   rendererCheckpoint: RendererShutdownCheckpointService
-   onBeforeRelaunch?: () => void | Promise<void>
-@@ -183,6 +190,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -183,6 +187,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
        await import('../windows/windows-administrator-status')
      return getWindowsAdministratorStatus()
    })
@@ -76,30 +66,77 @@ index 905273bba52c..68fa48b9d5ef 100644
    ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
      const { getMacosUpgradeSupport } =
        await import('../macos-update-requirement/macos-upgrade-support')
-@@ -263,6 +284,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -263,6 +281,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
    })
  
    ipcMain.handle('app:relaunch', async () => {
-+    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
++    await drainGpuPreferenceRegistrySync()
      // Delay teardown so the renderer can paint Restarting after cleanup.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -286,6 +308,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -286,6 +305,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
      if (routeAppRestartRequest(event.sender) === 'handed-to-main-window') {
        return
      }
-+    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
++    await drainGpuPreferenceRegistrySync()
      // Normal quit flushes daemon checkpoints and telemetry.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -299,6 +322,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -299,6 +319,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
      const { prepareWindowsAdministratorRestart } =
        await import('../windows/windows-administrator-restart')
      const relaunchOptions = prepareWindowsAdministratorRestart()
-+    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
++    await drainGpuPreferenceRegistrySync()
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
      setTimeout(() => {
+diff --git a/src/main/ipc/profiles/orca-profile-action-handlers.ts b/src/main/ipc/profiles/orca-profile-action-handlers.ts
+index beef814d2a49..13ef82d49caa 100644
+--- a/src/main/ipc/profiles/orca-profile-action-handlers.ts
++++ b/src/main/ipc/profiles/orca-profile-action-handlers.ts
+@@ -2,6 +2,7 @@ import { ipcMain, type WebContents } from 'electron'
+ import type { Store } from '../../persistence/loading-store/store'
+ import { relaunchApp, type AppRelaunchReason } from '../../startup/quit/app-relaunch'
+ import { quitProcess } from '../../startup/quit/process-quit-request'
++import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
+ import type {
+   CreateLocalOrcaProfileArgs,
+   CreateLocalOrcaProfileResult,
+@@ -108,6 +109,8 @@ async function runBeforeProfileRelaunch(
+   onBeforeRelaunch?: () => void | Promise<void>
+ ): Promise<void> {
+   try {
++    // The relaunched profile must not race the registry write that picks its GPU.
++    await drainGpuPreferenceRegistrySync()
+     await onBeforeRelaunch?.()
+   } catch (error) {
+     console.warn(
+diff --git a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
+index 2c9a7dd8f7a2..7486dc3cc0b4 100644
+--- a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
++++ b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
+@@ -18,6 +18,7 @@ import type { Store } from '../../persistence/loading-store/store'
+ import { pauseWslMoveScope } from '../../persistence/moving-wsl-projects/execution/wsl-move-driver-pause'
+ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+ import { quitProcess } from '../../startup/quit/process-quit-request'
++import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
+ import { startWslDriveUncConversion } from '../../wsl/filesystem/wsl-drive-unc-conversion-run'
+ import {
+   lastWslDriveUncConversionOutcomes,
+@@ -81,8 +82,11 @@ export function registerWslDriveUncConversionHandlers(
+             }
+             // Quit, not exit: the window and the store flush the slept panes on the way out.
+             setTimeout(() => {
+-              relaunchApp('wsl-drive-conversion')
+-              quitProcess()
++              // The relaunch must not race the registry write that picks its GPU.
++              void drainGpuPreferenceRegistrySync().then(() => {
++                relaunchApp('wsl-drive-conversion')
++                quitProcess()
++              })
+             }, 150)
+           },
+           newMigrationId: () => randomUUID(),
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
 index 154e5a31180e..9f98243b01fb 100644
 --- a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
@@ -176,7 +213,7 @@ index 154e5a31180e..9f98243b01fb 100644
    revision: number
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 new file mode 100644
-index 000000000000..94cc3fc6a530
+index 000000000000..35a29b444937
 --- /dev/null
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 @@ -0,0 +1,70 @@
@@ -247,7 +284,7 @@ index 000000000000..94cc3fc6a530
 +export function invalidateActiveProfileMarker(userDataPath: string, profileId: string): void {
 +  if (getActiveProfileStateLocation(userDataPath)?.profileId === profileId) {
 +    invalidateHttp1CompatibilityMarker(userDataPath)
-+    invalidateGpuPreferenceMarker(userDataPath)
++    invalidateGpuPreferenceMarker(userDataPath, profileId)
 +  }
 +}
 diff --git a/src/main/startup/configure-process.ts b/src/main/startup/configure-process.ts
@@ -282,36 +319,111 @@ index b9e647b6518e..68aaa756a4af 100644
      env: process.env,
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
-index 000000000000..39a8ed996192
+index 000000000000..c044682df489
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
-@@ -0,0 +1,41 @@
-+import { describe, expect, it } from 'vitest'
+@@ -0,0 +1,116 @@
++import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 +import {
++  GPU_PREFERENCE_MARKER_FILE,
 +  gpuPreferenceChromiumSwitch,
++  invalidateGpuPreferenceMarker,
 +  parseGpuPreferenceMarker,
-+  serializeGpuPreferenceMarker
++  serializeGpuPreferenceMarker,
++  writeGpuPreferenceMarker
 +} from './gpu-preference-marker'
 +
 +describe('gpu preference marker', () => {
 +  it('round-trips each preference for its own profile only', () => {
 +    for (const preference of ['auto', 'low-power', 'high-performance'] as const) {
-+      const text = serializeGpuPreferenceMarker(preference, 'local-default')
++      const text = serializeGpuPreferenceMarker(new Map([['local-default', preference]]))
 +      expect(parseGpuPreferenceMarker(text, 'local-default')).toBe(preference)
 +      expect(parseGpuPreferenceMarker(text, 'other-profile')).toBeNull()
 +    }
 +  })
 +
-+  it('rejects malformed or unknown markers', () => {
++  it('keeps a separate entry per profile', () => {
++    const text = serializeGpuPreferenceMarker(
++      new Map([
++        ['work', 'high-performance'],
++        ['home', 'low-power']
++      ] as const)
++    )
++    expect(parseGpuPreferenceMarker(text, 'work')).toBe('high-performance')
++    expect(parseGpuPreferenceMarker(text, 'home')).toBe('low-power')
++  })
++
++  it('still reads a single-profile v1 marker', () => {
++    const text = '{"schemeVersion":1,"preference":"low-power","profileId":"p"}'
++    expect(parseGpuPreferenceMarker(text, 'p')).toBe('low-power')
++    expect(parseGpuPreferenceMarker(text, 'q')).toBeNull()
++  })
++
++  it('rejects malformed or unknown markers and entries', () => {
 +    expect(parseGpuPreferenceMarker('', 'p')).toBeNull()
 +    expect(parseGpuPreferenceMarker('{', 'p')).toBeNull()
++    expect(parseGpuPreferenceMarker('null', 'p')).toBeNull()
 +    expect(
 +      parseGpuPreferenceMarker('{"schemeVersion":1,"preference":"turbo","profileId":"p"}', 'p')
 +    ).toBeNull()
++    expect(parseGpuPreferenceMarker('{"schemeVersion":1,"preference":"low-power"}', 'p')).toBeNull()
 +    expect(
 +      parseGpuPreferenceMarker('{"schemeVersion":2,"preference":"low-power","profileId":"p"}', 'p')
 +    ).toBeNull()
-+    expect(parseGpuPreferenceMarker('{"schemeVersion":1,"preference":"low-power"}', 'p')).toBeNull()
++    expect(
++      parseGpuPreferenceMarker('{"schemeVersion":2,"preferences":{"p":"turbo"}}', 'p')
++    ).toBeNull()
++    expect(
++      parseGpuPreferenceMarker('{"schemeVersion":3,"preferences":{"p":"low-power"}}', 'p')
++    ).toBeNull()
++  })
++})
++
++describe('gpu preference marker file', () => {
++  let userDataPath: string
++  const marker = (): string => join(userDataPath, GPU_PREFERENCE_MARKER_FILE)
++  const read = (profileId: string): string | null =>
++    parseGpuPreferenceMarker(readFileSync(marker(), 'utf-8'), profileId)
++
++  beforeEach(() => {
++    userDataPath = mkdtempSync(join(tmpdir(), 'orca-gpu-marker-'))
++  })
++
++  afterEach(() => {
++    rmSync(userDataPath, { recursive: true, force: true })
++  })
++
++  it('writing one profile keeps the other profiles, so a profile switch finds its own choice', () => {
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'work')
++    writeGpuPreferenceMarker(userDataPath, 'low-power', 'home')
++    expect(read('work')).toBe('high-performance')
++    expect(read('home')).toBe('low-power')
++  })
++
++  it('upgrades a v1 marker without losing its profile', () => {
++    writeFileSync(marker(), '{"schemeVersion":1,"preference":"low-power","profileId":"old"}')
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'new')
++    expect(read('old')).toBe('low-power')
++    expect(read('new')).toBe('high-performance')
++  })
++
++  it('invalidation drops only that profile, and the file once it is empty', () => {
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'work')
++    writeGpuPreferenceMarker(userDataPath, 'low-power', 'home')
++    invalidateGpuPreferenceMarker(userDataPath, 'work')
++    expect(read('work')).toBeNull()
++    expect(read('home')).toBe('low-power')
++    invalidateGpuPreferenceMarker(userDataPath, 'home')
++    expect(existsSync(marker())).toBe(false)
++  })
++
++  it('invalidating a profile without an entry leaves the marker alone', () => {
++    writeGpuPreferenceMarker(userDataPath, 'low-power', 'home')
++    invalidateGpuPreferenceMarker(userDataPath, 'work')
++    expect(read('home')).toBe('low-power')
 +  })
 +})
 +
@@ -329,10 +441,10 @@ index 000000000000..39a8ed996192
 +})
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.ts b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 new file mode 100644
-index 000000000000..278a9c3623d0
+index 000000000000..cd64d78ff942
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.ts
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,174 @@
 +import { readFileSync, rmSync } from 'node:fs'
 +import { join } from 'node:path'
 +import { durableWriteTempPath, writeFileDurableSync } from '../../filesystem/durable-file-write'
@@ -348,84 +460,126 @@ index 000000000000..278a9c3623d0
 +  readActiveProfileId
 +} from '../network-compatibility/http1-compatibility-profile-state'
 +
-+/** Chromium picks its GPU before ready, when the settings Store is not loaded; this profile-scoped marker carries the choice there. */
++/**
++ * Chromium picks its GPU before ready, when the settings Store is not loaded; this marker carries
++ * each profile's choice there. It is install-wide, so it keeps one entry per profile: a profile
++ * switch relaunches into the destination profile, which must find its own choice.
++ */
 +
 +export const GPU_PREFERENCE_MARKER_FILE = 'gpu-preference.json'
-+const MARKER_SCHEME_VERSION = 1
++const MARKER_SCHEME_VERSION = 2
++/** v1 held a single profile's entry; still read so an upgrade keeps the choice. */
++const SINGLE_PROFILE_MARKER_SCHEME_VERSION = 1
 +
-+type GpuPreferenceMarker = {
-+  schemeVersion: number
-+  preference: GpuPreference
-+  profileId: string
-+}
++export type GpuPreferenceMarkerEntries = ReadonlyMap<string, GpuPreference>
 +
 +function markerPath(userDataPath: string): string {
 +  return join(userDataPath, GPU_PREFERENCE_MARKER_FILE)
 +}
 +
-+/** Null means absent, malformed or written for another profile. */
++function isRecord(value: unknown): value is Record<string, unknown> {
++  return typeof value === 'object' && value !== null && !Array.isArray(value)
++}
++
++function toGpuPreference(value: unknown): GpuPreference | undefined {
++  return GPU_PREFERENCES.find((preference) => preference === value)
++}
++
++/** Every valid profile entry; empty when the marker is absent or malformed. */
++export function parseGpuPreferenceMarkerEntries(text: string): Map<string, GpuPreference> {
++  const entries = new Map<string, GpuPreference>()
++  let parsed: unknown
++  try {
++    parsed = JSON.parse(text)
++  } catch {
++    return entries
++  }
++  if (!isRecord(parsed)) {
++    return entries
++  }
++  if (parsed.schemeVersion === SINGLE_PROFILE_MARKER_SCHEME_VERSION) {
++    const preference = toGpuPreference(parsed.preference)
++    if (preference !== undefined && typeof parsed.profileId === 'string' && parsed.profileId) {
++      entries.set(parsed.profileId, preference)
++    }
++    return entries
++  }
++  if (parsed.schemeVersion !== MARKER_SCHEME_VERSION || !isRecord(parsed.preferences)) {
++    return entries
++  }
++  for (const [profileId, value] of Object.entries(parsed.preferences)) {
++    const preference = toGpuPreference(value)
++    if (profileId && preference !== undefined) {
++      entries.set(profileId, preference)
++    }
++  }
++  return entries
++}
++
++/** Null means absent, malformed or holding no entry for this profile. */
 +export function parseGpuPreferenceMarker(
 +  text: string,
 +  expectedProfileId: string
 +): GpuPreference | null {
-+  try {
-+    const parsed = JSON.parse(text) as Partial<Record<keyof GpuPreferenceMarker, unknown>>
-+    const preference = GPU_PREFERENCES.find((value) => value === parsed.preference)
-+    if (
-+      parsed.schemeVersion !== MARKER_SCHEME_VERSION ||
-+      preference === undefined ||
-+      typeof parsed.profileId !== 'string' ||
-+      parsed.profileId.length === 0 ||
-+      parsed.profileId !== expectedProfileId
-+    ) {
-+      return null
-+    }
-+    return preference
-+  } catch {
-+    return null
-+  }
++  return parseGpuPreferenceMarkerEntries(text).get(expectedProfileId) ?? null
 +}
 +
-+export function serializeGpuPreferenceMarker(preference: GpuPreference, profileId: string): string {
-+  const marker: GpuPreferenceMarker = {
++export function serializeGpuPreferenceMarker(entries: GpuPreferenceMarkerEntries): string {
++  return JSON.stringify({
 +    schemeVersion: MARKER_SCHEME_VERSION,
-+    preference,
-+    profileId
-+  }
-+  return JSON.stringify(marker)
++    preferences: Object.fromEntries(entries)
++  })
 +}
 +
-+function readGpuPreferenceMarker(userDataPath: string, profileId: string): GpuPreference | null {
++function readGpuPreferenceMarkerEntries(userDataPath: string): Map<string, GpuPreference> {
 +  try {
-+    return parseGpuPreferenceMarker(readFileSync(markerPath(userDataPath), 'utf-8'), profileId)
++    return parseGpuPreferenceMarkerEntries(readFileSync(markerPath(userDataPath), 'utf-8'))
 +  } catch {
-+    return null
++    return new Map()
 +  }
 +}
 +
++function writeGpuPreferenceMarkerEntries(
++  userDataPath: string,
++  entries: GpuPreferenceMarkerEntries
++): void {
++  const targetPath = markerPath(userDataPath)
++  writeFileDurableSync(
++    durableWriteTempPath(targetPath),
++    targetPath,
++    serializeGpuPreferenceMarker(entries)
++  )
++}
++
++/** Sets this profile's entry and keeps every other profile's. */
 +export function writeGpuPreferenceMarker(
 +  userDataPath: string,
 +  preference: GpuPreference,
 +  profileId: string
 +): void {
-+  if (readGpuPreferenceMarker(userDataPath, profileId) === preference) {
++  const entries = readGpuPreferenceMarkerEntries(userDataPath)
++  if (entries.get(profileId) === preference) {
 +    return
 +  }
++  entries.set(profileId, preference)
 +  try {
-+    const targetPath = markerPath(userDataPath)
-+    writeFileDurableSync(
-+      durableWriteTempPath(targetPath),
-+      targetPath,
-+      serializeGpuPreferenceMarker(preference, profileId)
-+    )
++    writeGpuPreferenceMarkerEntries(userDataPath, entries)
 +  } catch (error) {
-+    // Best effort: a missing marker only means the next launch uses the OS default GPU.
++    // Best effort: a missing entry only means the next launch uses the OS default GPU.
 +    console.warn('[gpu-preference] Could not write the startup marker:', error)
 +  }
 +}
 +
-+/** Recovery discards the old authority's cached choice; a missing marker launches with the OS default. */
-+export function invalidateGpuPreferenceMarker(userDataPath: string): void {
++/** Recovery discards this profile's cached choice; without an entry it launches with the OS default. */
++export function invalidateGpuPreferenceMarker(userDataPath: string, profileId: string): void {
++  const entries = readGpuPreferenceMarkerEntries(userDataPath)
++  if (!entries.delete(profileId)) {
++    return
++  }
++  if (entries.size > 0) {
++    writeGpuPreferenceMarkerEntries(userDataPath, entries)
++    return
++  }
 +  rmSync(markerPath(userDataPath), { force: true })
 +  bestEffortFsyncDirectorySync(userDataPath)
 +}
@@ -440,7 +594,8 @@ index 000000000000..278a9c3623d0
 +    typeof activeProfileId !== 'string' ||
 +    hasMissingProfileStateDatabaseWithRetainedAuthority(userDataPath, activeProfileId)
 +      ? DEFAULT_GPU_PREFERENCE
-+      : (readGpuPreferenceMarker(userDataPath, activeProfileId) ?? DEFAULT_GPU_PREFERENCE)
++      : (readGpuPreferenceMarkerEntries(userDataPath).get(activeProfileId) ??
++        DEFAULT_GPU_PREFERENCE)
 +  return launchedGpuPreference
 +}
 +
@@ -983,12 +1138,13 @@ index 000000000000..c8b3e4e1ab28
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
 new file mode 100644
-index 000000000000..32888996c443
+index 000000000000..56a2d72c639d
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,64 @@
 +import { describe, expect, it } from 'vitest'
 +import {
++  drainGpuPreferenceRegistrySync,
 +  enqueueGpuPreferenceRegistrySync,
 +  waitForGpuPreferenceRegistrySync
 +} from './windows-gpu-preference-sync-queue'
@@ -1027,6 +1183,19 @@ index 000000000000..32888996c443
 +    expect(ran).toBe(true)
 +  })
 +
++  it('drain used by relaunch paths waits for a pending registry write', async () => {
++    const pending = deferred()
++    let written = false
++    void enqueueGpuPreferenceRegistrySync(async () => {
++      await pending.promise
++      written = true
++    })
++    const drained = drainGpuPreferenceRegistrySync()
++    pending.resolve()
++    await drained
++    expect(written).toBe(true)
++  })
++
 +  it('stops waiting for a hung sync after the timeout', async () => {
 +    const hung = deferred()
 +    void enqueueGpuPreferenceRegistrySync(() => hung.promise)
@@ -1039,10 +1208,10 @@ index 000000000000..32888996c443
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
 new file mode 100644
-index 000000000000..378038646038
+index 000000000000..6295a34b520a
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,38 @@
 +/** Serializes Windows GPU registry syncs; kept free of process-host so restart paths can drain it cheaply. */
 +
 +let tail: Promise<void> = Promise.resolve()
@@ -1072,6 +1241,14 @@ index 000000000000..378038646038
 +    }
 +    waitForIdle()
 +  })
++}
++
++// A relaunch must not race the registry write that picks its GPU, nor hang on reg.exe.
++export const GPU_REGISTRY_SYNC_DRAIN_MS = 3_000
++
++/** Every path that relaunches or replaces Orca waits here, so the next process starts on the chosen GPU. */
++export function drainGpuPreferenceRegistrySync(): Promise<void> {
++  return waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
 +}
 diff --git a/src/main/startup/native-setting-subscriptions.ts b/src/main/startup/native-setting-subscriptions.ts
 index bc0a84b815e7..0b3f18e6e860 100644
@@ -1140,6 +1317,27 @@ index bc0a84b815e7..0b3f18e6e860 100644
      if ('browserExtensionsEnabled' in updates) {
        const enabled = settings.browserExtensionsEnabled !== false
        void import('../browser/extensions/browser-extension-startup')
+diff --git a/src/main/updater/lifecycle/updater-install-support.ts b/src/main/updater/lifecycle/updater-install-support.ts
+index 627c132f0d71..04a808a3e0ef 100644
+--- a/src/main/updater/lifecycle/updater-install-support.ts
++++ b/src/main/updater/lifecycle/updater-install-support.ts
+@@ -31,6 +31,7 @@ import {
+   type TeamUpdatePolicy
+ } from '../releases/updater-release-policy'
+ import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
++import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
+ 
+ export abstract class UpdaterInstallSupport extends UpdaterCheckState {
+   protected configureTeamReleaseChannel(
+@@ -269,6 +270,8 @@ export abstract class UpdaterInstallSupport extends UpdaterCheckState {
+   }
+ 
+   protected async runBeforeUpdateQuitCleanup(): Promise<void> {
++    // The installer relaunches Orca; that launch must find the chosen GPU already in the registry.
++    await drainGpuPreferenceRegistrySync()
+     if (!this.onBeforeQuitCleanup) {
+       return
+     }
 diff --git a/src/preload/api/app-api.ts b/src/preload/api/app-api.ts
 index 3dda0e051fe2..0c1c8eafa0a7 100644
 --- a/src/preload/api/app-api.ts
