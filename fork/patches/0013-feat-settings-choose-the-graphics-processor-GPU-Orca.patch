@@ -1,4 +1,4 @@
-From 0aebb4f5c1219af82c588baf2c5075fcf28e71a4 Mon Sep 17 00:00:00 2001
+From 7e0df2cfd4611cde5c02a22a6ca94bde6a7ce283 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -31,7 +31,7 @@ index e96d1cd79004..af7818ff235d 100644
    const status = recordValue(featureStatus)
    if (!status) {
 diff --git a/src/main/ipc/app.ts b/src/main/ipc/app.ts
-index c76ccad5681c..636fa5868ef9 100644
+index 905273bba52c..68fa48b9d5ef 100644
 --- a/src/main/ipc/app.ts
 +++ b/src/main/ipc/app.ts
 @@ -6,6 +6,10 @@ import path from 'node:path'
@@ -45,7 +45,7 @@ index c76ccad5681c..636fa5868ef9 100644
  import type { MarkdownDocument } from '../../shared/file-listing/file-document'
  import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
  import {
-@@ -32,6 +36,9 @@ import { registerMacKeyboardLayoutChangeNotifications } from './keyboard/macos-k
+@@ -40,6 +44,9 @@ import { registerMacKeyboardLayoutChangeNotifications } from './keyboard/macos-k
  import { isProfileStateSaveDelayed } from '../startup/profile-startup/profile-state-save-delay'
  import { readCommandStdout } from './keyboard/macos-keyboard-input-source'
  
@@ -55,7 +55,7 @@ index c76ccad5681c..636fa5868ef9 100644
  type RegisterAppHandlersOptions = {
    rendererCheckpoint: RendererShutdownCheckpointService
    onBeforeRelaunch?: () => void | Promise<void>
-@@ -174,6 +181,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -183,6 +190,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
        await import('../windows/windows-administrator-status')
      return getWindowsAdministratorStatus()
    })
@@ -76,7 +76,7 @@ index c76ccad5681c..636fa5868ef9 100644
    ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
      const { getMacosUpgradeSupport } =
        await import('../macos-update-requirement/macos-upgrade-support')
-@@ -254,6 +275,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -263,6 +284,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
    })
  
    ipcMain.handle('app:relaunch', async () => {
@@ -84,15 +84,15 @@ index c76ccad5681c..636fa5868ef9 100644
      // Delay teardown so the renderer can paint Restarting after cleanup.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -269,6 +291,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-   ipcMain.handle('app:quit', (event) => handleAppQuitRequest(event, () => options.onQuit?.()))
- 
-   ipcMain.handle('app:restart', async () => {
+@@ -286,6 +308,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+     if (routeAppRestartRequest(event.sender) === 'handed-to-main-window') {
+       return
+     }
 +    await waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
      // Normal quit flushes daemon checkpoints and telemetry.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -282,6 +305,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -299,6 +322,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
      const { prepareWindowsAdministratorRestart } =
        await import('../windows/windows-administrator-restart')
      const relaunchOptions = prepareWindowsAdministratorRestart()
@@ -251,7 +251,7 @@ index 000000000000..94cc3fc6a530
 +  }
 +}
 diff --git a/src/main/startup/configure-process.ts b/src/main/startup/configure-process.ts
-index d496a3d2b189..dac9768a9a61 100644
+index b9e647b6518e..68aaa756a4af 100644
 --- a/src/main/startup/configure-process.ts
 +++ b/src/main/startup/configure-process.ts
 @@ -19,6 +19,10 @@ import {
@@ -265,7 +265,7 @@ index d496a3d2b189..dac9768a9a61 100644
  
  const DEV_PARENT_SHUTDOWN_GRACE_MS = 3000
  const HTTP1_COMPATIBILITY_ENV_VAR = 'ORCA_DISABLE_HTTP2'
-@@ -339,6 +343,14 @@ export function enableMainProcessGpuFeatures(): void {
+@@ -340,6 +344,14 @@ export function enableMainProcessGpuFeatures(): void {
    // Each terminal consumes WebGL context capacity; raise the default 16 limit while keeping leaks bounded.
    app.commandLine.appendSwitch('max-active-webgl-contexts', '128')
  
@@ -1141,7 +1141,7 @@ index bc0a84b815e7..0b3f18e6e860 100644
        const enabled = settings.browserExtensionsEnabled !== false
        void import('../browser/extensions/browser-extension-startup')
 diff --git a/src/preload/api/app-api.ts b/src/preload/api/app-api.ts
-index 77b8a2bc40db..e1172133fee1 100644
+index 3dda0e051fe2..0c1c8eafa0a7 100644
 --- a/src/preload/api/app-api.ts
 +++ b/src/preload/api/app-api.ts
 @@ -1,6 +1,7 @@
@@ -1162,7 +1162,7 @@ index 77b8a2bc40db..e1172133fee1 100644
    getMacosUpgradeSupport?: (minimumMacosVersion: string) => Promise<MacosUpgradeSupport>
    /** Restarts the installed Windows desktop with administrator approval and replaces its local terminal host. */
 diff --git a/src/preload/api/app-bridge.ts b/src/preload/api/app-bridge.ts
-index 9a88420131c0..f42312e4bc26 100644
+index fcd8e22fdf44..02b3f87a2e88 100644
 --- a/src/preload/api/app-bridge.ts
 +++ b/src/preload/api/app-bridge.ts
 @@ -1,5 +1,6 @@
@@ -1426,10 +1426,10 @@ index d61c27c3ef26..5444cd6f17ff 100644
      ...(options.includeDeleteAccount ? [getAdvancedSearchEntry().deleteAccount] : [])
    ]
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 27eca48279d2..7b0c9a06a60b 100644
+index d32b198473e2..d8738f8c80e9 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -2410,6 +2410,25 @@
+@@ -2413,6 +2413,25 @@
          "loadFailed": "Die gespeicherte Gitea-Server-URL für diesen Host konnte nicht geladen werden.",
          "retryLoad": "Erneut versuchen"
        }
@@ -1456,10 +1456,10 @@ index 27eca48279d2..7b0c9a06a60b 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index ac9cffbdc85d..2631ce8b8d73 100644
+index d891f7cb62af..487c763d155f 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -2897,6 +2897,25 @@
+@@ -2955,6 +2955,25 @@
        "upgradeBannerTitle": "Upgrade to Multi-Repo Project",
        "upgradeBannerDescription": "Convert this folder group into a single Multi-Repo Project with coordinated worktrees and unified Source Control. Your custom hooks and workspaces are preserved.",
        "upgradeButton": "Upgrade to Multi-Repo Project"
@@ -1486,10 +1486,10 @@ index ac9cffbdc85d..2631ce8b8d73 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 421c25c6f231..c3bb8e7c881d 100644
+index 4f743ca6e150..e4dcccdbc765 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -1677,6 +1677,25 @@
+@@ -1680,6 +1680,25 @@
          "loadFailed": "No se pudo cargar la URL del servidor Gitea guardada para este host.",
          "retryLoad": "Reintentar"
        }
@@ -1516,10 +1516,10 @@ index 421c25c6f231..c3bb8e7c881d 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 46458482511b..e8e901863e02 100644
+index 7b26324d5f01..af7d07c7fdc7 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -2089,6 +2089,25 @@
+@@ -2092,6 +2092,25 @@
          "loadFailed": "Impossible de charger l’URL du serveur Gitea enregistrée pour cet hôte.",
          "retryLoad": "Réessayer"
        }
@@ -1546,10 +1546,10 @@ index 46458482511b..e8e901863e02 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 818fdd3f5721..1c9d1fe51c66 100644
+index 6e1499646e52..000a9c2cd417 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -1629,6 +1629,25 @@
+@@ -1632,6 +1632,25 @@
          "loadFailed": "このホストに保存されている Gitea サーバー URL を読み込めませんでした。",
          "retryLoad": "再試行"
        }
@@ -1576,10 +1576,10 @@ index 818fdd3f5721..1c9d1fe51c66 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 7a2f75ec837b..70a20ad9deaf 100644
+index d40f7a624f5e..6382db0be413 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -1638,6 +1638,25 @@
+@@ -1641,6 +1641,25 @@
          "loadFailed": "이 호스트에 저장된 Gitea 서버 URL을 불러올 수 없습니다.",
          "retryLoad": "다시 시도"
        }
@@ -1606,10 +1606,10 @@ index 7a2f75ec837b..70a20ad9deaf 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 9b9e5cfc0910..c4b16700a336 100644
+index f85982a0a172..d038724c9004 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -3339,6 +3339,25 @@
+@@ -3343,6 +3343,25 @@
          "loadFailed": "Não foi possível carregar a URL do servidor Gitea salva para este host.",
          "retryLoad": "Tentar novamente"
        }
@@ -1636,10 +1636,10 @@ index 9b9e5cfc0910..c4b16700a336 100644
    },
    "auto": {
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 6980109005d1..a9d705acffbb 100644
+index 7774429569a9..97e18cdbacf0 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -2830,6 +2830,25 @@
+@@ -2829,6 +2829,25 @@
          "title": "Удаление вашего аккаунта Orca"
        },
        "tryAgain": "Повторить"
@@ -1666,10 +1666,10 @@ index 6980109005d1..a9d705acffbb 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 3297ba95b0d6..0bb92e974d1d 100644
+index f4913c179a14..7d141f644622 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -2412,6 +2412,25 @@
+@@ -2415,6 +2415,25 @@
          "loadFailed": "Bu ana bilgisayar için kayıtlı Gitea sunucu URL’si yüklenemedi.",
          "retryLoad": "Yeniden dene"
        }
@@ -1696,10 +1696,10 @@ index 3297ba95b0d6..0bb92e974d1d 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index c928edd3e271..1ed55005092f 100644
+index c3ad088b4f5d..4786c1a2abcd 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -2361,6 +2361,25 @@
+@@ -2360,6 +2360,25 @@
          "loadFailed": "無法載入此主機儲存的 Gitea 伺服器 URL。",
          "retryLoad": "重試"
        }
@@ -1726,7 +1726,7 @@ index c928edd3e271..1ed55005092f 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 79885c6f4387..4c28633e346d 100644
+index 16c259b13fe2..1df3147c22da 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
 @@ -1638,6 +1638,25 @@
@@ -1756,7 +1756,7 @@ index 79885c6f4387..4c28633e346d 100644
    },
    "menu": {
 diff --git a/src/renderer/src/web/preload-api/app/web-app-api.ts b/src/renderer/src/web/preload-api/app/web-app-api.ts
-index 11f20694a659..227a936773b2 100644
+index b70b2db5c6d4..c119468e881c 100644
 --- a/src/renderer/src/web/preload-api/app/web-app-api.ts
 +++ b/src/renderer/src/web/preload-api/app/web-app-api.ts
 @@ -11,6 +11,7 @@ export function createWebAppApi(): Partial<PreloadApi> {
@@ -1768,7 +1768,7 @@ index 11f20694a659..227a936773b2 100644
        restartAsAdministrator: () =>
          Promise.reject(new Error('Administrator restart requires the Windows desktop app.')),
 diff --git a/src/shared/settings/default-global-settings.ts b/src/shared/settings/default-global-settings.ts
-index b67505447560..e97f39ea56d3 100644
+index 0f42d3e72637..770552dd87d2 100644
 --- a/src/shared/settings/default-global-settings.ts
 +++ b/src/shared/settings/default-global-settings.ts
 @@ -149,6 +149,7 @@ export function buildDefaultSettings(args: {
