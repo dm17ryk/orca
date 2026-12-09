@@ -71,6 +71,12 @@ git format-patch -1 --no-stat --no-signature --start-number K -o fork/patches "$
 
 Drop a patch once an upstream release includes its PR, and renumber the ones after it.
 
+For v1.4.299, 0006 and 0010 are rebuilt on the tag instead: apply the series up to the patch, resolve
+the conflict, and export that commit with `git format-patch -1 --start-number K`. 0006 keeps the WSL
+desktop-selection check from stablyai/orca#60193. 0010 imports `restoreAutomaticAccountSwitchProviderMap`
+in `automatic-switch-reason.ts`, where v1.4.299 uses it. Go back to the plain squash once a tag
+holds the upstream changes the PR branches sit on.
+
 ## Regenerating the patches
 
 Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the
