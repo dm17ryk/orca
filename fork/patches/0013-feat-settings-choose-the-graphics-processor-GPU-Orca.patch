@@ -1,4 +1,4 @@
-From f7395478bd72aa958d4d16d852949bbc3fa5cedd Mon Sep 17 00:00:00 2001
+From 48e1ad74e82945e9d6c30454179375697bcd70ff Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -405,14 +405,32 @@ index b9e647b6518e..68aaa756a4af 100644
      env: process.env,
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
-index 000000000000..73442cb10d14
+index 000000000000..98436bc23856
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
-@@ -0,0 +1,131 @@
-+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+@@ -0,0 +1,153 @@
++import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
-+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++// Pass-through, so a test can fail one marker read while the durable replace still works.
++const fsReads = vi.hoisted(() => ({ failNextMarkerRead: false }))
++vi.mock('node:fs', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('node:fs')>()
++  const readFileSyncWithFault = ((...args: Parameters<typeof actual.readFileSync>) => {
++    if (fsReads.failNextMarkerRead && String(args[0]).endsWith('gpu-preference.json')) {
++      fsReads.failNextMarkerRead = false
++      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
++    }
++    return actual.readFileSync(...args)
++  }) as typeof actual.readFileSync
++  return {
++    ...actual,
++    default: { ...actual, readFileSync: readFileSyncWithFault },
++    readFileSync: readFileSyncWithFault
++  }
++})
 +import {
 +  GPU_PREFERENCE_MARKER_FILE,
 +  gpuPreferenceChromiumSwitch,
@@ -512,9 +530,13 @@ index 000000000000..73442cb10d14
 +  })
 +
 +  it('a write never replaces a marker it could not read, so other profiles keep their entries', () => {
-+    mkdirSync(marker())
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'work')
++    const before = readFileSync(marker(), 'utf-8')
++    fsReads.failNextMarkerRead = true
 +    expect(() => writeGpuPreferenceMarker(userDataPath, 'low-power', 'home')).not.toThrow()
-+    expect(statSync(marker()).isDirectory()).toBe(true)
++    expect(fsReads.failNextMarkerRead).toBe(false)
++    expect(readFileSync(marker(), 'utf-8')).toBe(before)
++    expect(read('work')).toBe('high-performance')
 +  })
 +
 +  it('invalidation of a missing marker is a no-op', () => {
