@@ -9,6 +9,10 @@ on:
       - reopened
       - ready_for_review
       - converted_to_draft
+    # Fork: a PR that changes only the fork's patches does not touch the code these checks run on
+    # (main keeps an old upstream tree). fork-patches.yml checks those PRs instead.
+    paths-ignore:
+      - 'fork/**'
 
 concurrency:
   group: pr-checks-${{ github.event.pull_request.number }}
