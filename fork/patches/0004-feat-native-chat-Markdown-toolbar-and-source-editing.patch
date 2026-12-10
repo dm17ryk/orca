@@ -1,4 +1,4 @@
-From 9b72fa17a87d8015747d4a021ef782647b588d39 Mon Sep 17 00:00:00 2001
+From cce0f7204788602085cfcbaebf0bffbc82b0b323 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
@@ -138,10 +138,10 @@ index 000000000000..e6eb1c7a44f1
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 new file mode 100644
-index 000000000000..eb89bea3e7a7
+index 000000000000..5e310f26cb1a
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,29 @@
 +import { EmojiPicker } from '@/components/ui/emoji-picker'
 +import { useTranslate } from '@/i18n/use-translate'
 +
@@ -155,6 +155,8 @@ index 000000000000..eb89bea3e7a7
 +  return (
 +    <div className="w-72">
 +      <EmojiPicker
++        // Opened from a button, so typing should search right away, also after the lazy load.
++        autoFocusSearch
 +        compact
 +        height={320}
 +        onSelect={onPick}
