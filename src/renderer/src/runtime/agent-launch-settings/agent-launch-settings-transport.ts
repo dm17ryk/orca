@@ -25,7 +25,10 @@ export type AgentLaunchSettingsOwner = {
   runtimeId?: string
 }
 
-type SettingsListener = (owner: AgentLaunchSettingsOwner) => void
+type SettingsListener = (
+  owner: AgentLaunchSettingsOwner,
+  mutation?: AgentLaunchSettingsMutation
+) => void
 const settingsListeners = new Set<SettingsListener>()
 
 export function subscribeHostAgentLaunchSettings(listener: SettingsListener): () => void {
@@ -48,6 +51,8 @@ export async function readHostAgentLaunchSettings(
   ) {
     return null
   }
+  // A caller that left while the capability was checked sends nothing.
+  signal?.throwIfAborted()
   const result = await callRuntimeRpc<{ settings: AgentLaunchSettings }>(
     { kind: 'environment', environmentId: owner.environmentId },
     'settings.getAgentLaunch',
@@ -70,7 +75,7 @@ export function hostAgentLaunchSettingsSource(
   const permission = snapshot.agentPermission
   const choices = snapshot.agentChoices
   return {
-    // An older host can still report a removed agent (Gemini CLI) as its default.
+    // Another build's host can report an agent this one doesn't know as its default.
     defaultTuiAgent: normalizeDefaultTuiAgent(snapshot.defaultTuiAgent),
     disabledTuiAgents: snapshot.disabledTuiAgents,
     agentCmdOverrides: snapshot.agentCmdOverrides,
@@ -190,7 +195,7 @@ export async function mutateHostAgentLaunchSettings(
     { expectedEnvironmentPairingRevision: owner.pairingRevision, signal, timeoutMs: 15_000 }
   )
   if (!signal?.aborted) {
-    settingsListeners.forEach((listener) => listener(owner))
+    settingsListeners.forEach((listener) => listener(owner, mutation))
   }
   return result.settings
 }
