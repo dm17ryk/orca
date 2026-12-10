@@ -8,9 +8,10 @@ name: Fork patches
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # Only the patches: a change to this file alone would check main's series, which may be the
+    # one a pending patch PR is fixing. Run it by hand to try a change here.
     paths:
       - 'fork/**'
-      - '.github/workflows/fork-patches.yml'
   workflow_dispatch:
     inputs:
       upstream_tag:
