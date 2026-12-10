@@ -28,12 +28,20 @@ export type WorkspaceCleanupRulesInput = Omit<WorkspaceCleanupRules, 'botWorkspa
 export type WorkspaceCleanupPolicySettings = {
   /** Host-owned automatic cleanup rules; read through resolveWorkspaceCleanupPolicy. */
   workspaceCleanupPolicy?: WorkspaceCleanupRules
+  /** Scheduled runs (launch, hourly, after a rule change) may delete; absent means off. Not agent-writable. */
+  workspaceCleanupUnattendedDeletion?: boolean
 }
 
 /** Absent inherits the global rules. Custom stores a full rule set; writers seed it from the inherited rules. */
 export type RepoWorkspaceCleanupPolicy =
   | { mode: 'off' }
   | { mode: 'custom'; rules: WorkspaceCleanupRules }
+
+/** Hypothetical per-project policy for read-only preview; `null` previews inheriting global rules. */
+export type WorkspaceCleanupRepoOverride = {
+  repoId: string
+  policy: RepoWorkspaceCleanupPolicy | null
+}
 
 export type ResolvedWorkspaceCleanupPolicy = {
   source: 'global' | 'project-off' | 'project-custom'

@@ -143,6 +143,10 @@
                 "name": "ssh2",
                 "allowTypeImports": true,
                 "message": "Value-importing ssh2 hoists it into the eager main-process require block and blocks startup (#35731). Use `import type` plus loadSsh2() from src/main/ssh/authentication/ssh2-module-load.ts."
+              },
+              {
+                "name": "@hugeicons/core-free-icons",
+                "message": "The package root pulls every icon (about 7 MB) into the bundle. Import from mobile/src/ui/icons/icon-set.ts, or deep-import one icon by path (@hugeicons/core-free-icons/Home01Icon)."
               }
             ],
             "patterns": [
@@ -153,6 +157,27 @@
               {
                 "regex": "\\.fixture(?:\\.tsx?)?(?:[?#].*)?$",
                 "message": "Component fixtures are dev-only and load through the fixture explorer's import.meta.glob; importing one would ship it in a production bundle."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/shared/native-chat/input/composer/**/*.ts"],
+      "excludeFiles": [
+        "**/*.{test,spec}.ts",
+        "src/shared/native-chat/input/composer/native-chat-markdown-tree.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(?:unified|remark|mdast|micromark)|native-chat-markdown-tree$",
+                "allowTypeImports": true,
+                "message": "The phone bundles the composer's line edits and ships no Markdown parser. Read the structure through MarkdownStructure; only native-chat-markdown-tree.ts parses."
               }
             ]
           }

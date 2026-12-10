@@ -8,11 +8,14 @@ import { getWorkspaceCleanupSettingsSearchParts } from './workspace-cleanup-sett
 export function WorkspaceCleanupProtectionSection({
   keepIgnoredFiles,
   disabled,
-  onToggleKeepIgnoredFiles
+  onToggleKeepIgnoredFiles,
+  children
 }: {
   keepIgnoredFiles: boolean
   disabled: boolean
   onToggleKeepIgnoredFiles: () => void
+  /** Host-setting rows that guard what cleanup may delete. */
+  children?: React.ReactNode
 }): React.JSX.Element {
   const t = useTranslate()
   const search = getWorkspaceCleanupSettingsSearchParts()
@@ -22,7 +25,7 @@ export function WorkspaceCleanupProtectionSection({
         label={t('components.settings.workspaceCleanup.protection.alwaysKeptLabel', 'Always kept')}
         description={t(
           'components.settings.workspaceCleanup.protection.alwaysKeptList',
-          'Pinned workspaces, running agents or terminals, unsaved editor changes, uncommitted changes, unpushed commits.'
+          'Pinned workspaces, running agents or terminals, unsaved editor changes, uncommitted changes, and unpushed commits (bot workspaces on a named branch keep their branch).'
         )}
         control={null}
       />
@@ -35,6 +38,7 @@ export function WorkspaceCleanupProtectionSection({
           onChange={onToggleKeepIgnoredFiles}
         />
       </SearchableSetting>
+      {children}
     </SettingsGroup>
   )
 }

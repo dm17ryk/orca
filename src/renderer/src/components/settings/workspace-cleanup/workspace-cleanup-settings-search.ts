@@ -64,7 +64,7 @@ export const getWorkspaceCleanupSettingsSearchParts = createLocalizedCatalog(
         ),
         description: translate(
           'components.settings.workspaceCleanup.rules.botWorkspacesDescription',
-          'Temporary workspaces a bot created, once its work is finished and nothing local would be lost.'
+          'Removed once a bot finishes and its work is landed, or after 7 idle days. Uncommitted changes keep the workspace, and unmerged branches are kept.'
         ),
         keywords: [
           ...cleanupKeywords(),
@@ -156,7 +156,7 @@ export const getWorkspaceCleanupSettingsSearchParts = createLocalizedCatalog(
         ),
         description: translate(
           'components.settings.workspaceCleanup.protection.keepIgnoredFilesDescription',
-          "Files like .env and local config can't be recovered. node_modules and build output don't count."
+          "Applies to your workspaces, not bot workspaces. Files like .env and local config can't be recovered. node_modules and build output don't count."
         ),
         keywords: [
           ...translateSearchKeyword(
@@ -166,6 +166,27 @@ export const getWorkspaceCleanupSettingsSearchParts = createLocalizedCatalog(
           ...translateSearchKeyword('components.settings.workspaceCleanup.search.envFile', '.env', {
             englishOnly: true
           })
+        ]
+      },
+      unattendedDeletion: {
+        title: translate(
+          'components.settings.workspaceCleanup.protection.unattendedDeletion',
+          'Let scheduled cleanup delete workspaces'
+        ),
+        description: translate(
+          'components.settings.workspaceCleanup.protection.unattendedDeletionDescription',
+          'Off: runs at launch, after updates, every hour and after a rule change only list what your rules match. Run rules now still deletes.'
+        ),
+        keywords: [
+          ...cleanupKeywords(),
+          ...translateSearchKeyword(
+            'components.settings.workspaceCleanup.search.protection',
+            'protection'
+          ),
+          ...translateSearchKeyword(
+            'components.settings.workspaceCleanup.search.automatic',
+            'automatic'
+          )
         ]
       },
       activity: {
