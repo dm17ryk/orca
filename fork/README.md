@@ -74,9 +74,10 @@ commit of the PR's head on its merge base with upstream `main`:
 | 0011  | stablyai/orca#59672 | Windows: Claude hooks start Orca's hook exe directly, without cmd.exe (#56781)                                                          |
 | 0012  | stablyai/orca#59676 | A stale terminal daemon holding only ended agents is replaced after an update (#57828)                                                  |
 | 0013  | stablyai/orca#59802 | Setting to choose the graphics processor (GPU): Chromium switch plus the Windows per-app GPU preference                                 |
+| 0014  | none (fork only)    | Subagents tab in the right sidebar: the focused chat's subagents and background work as a tree, with elapsed time and Stop              |
 
-0009-0013 come from this fork's branches (`feat/native-chat-swap-enter`, `feat/workspace-cleanup-guard`,
-`fix/agent-hooks-exec-form`, `fix/stale-daemon-after-update`, `feat/gpu-preference`), refreshed the same way with the branch in
+0009-0014 come from this fork's branches (`feat/native-chat-swap-enter`, `feat/workspace-cleanup-guard`,
+`fix/agent-hooks-exec-form`, `fix/stale-daemon-after-update`, `feat/gpu-preference`, `feat/subagents-panel`), refreshed the same way with the branch in
 place of `upstream-pr/N`.
 
 Refresh one from its PR (`N` is the PR number, `K` its patch number):
@@ -88,6 +89,14 @@ git format-patch -1 --no-stat --no-signature --start-number K -o fork/patches "$
 ```
 
 Drop a patch once an upstream release includes its PR, and renumber the ones after it.
+
+From v1.4.299 on, 0006, 0010 and 0013 are rebuilt on the tag instead: apply the series up to the
+patch, resolve the conflict, and export that commit with `git format-patch -1 --start-number K`.
+0006 keeps the WSL desktop-selection check from stablyai/orca#60193. 0010 imports
+`restoreAutomaticAccountSwitchProviderMap` in `automatic-switch-reason.ts`, and on v1.4.300 adds its
+switch row to the reworked cleanup settings pane. 0013 waits for the GPU registry write after
+v1.4.300's restart routing hands a non-main window's request to the main window. Go back to the
+plain squash once a tag holds the upstream changes the PR branches sit on.
 
 ## Regenerating the patches
 

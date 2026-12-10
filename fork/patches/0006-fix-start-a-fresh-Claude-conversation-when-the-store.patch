@@ -1,4 +1,4 @@
-From 8649c05872e17446acbfab54a712a3e50c54dd31 Mon Sep 17 00:00:00 2001
+From be263ef030064ac9e14de96b75225d889f17edb4 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:43 +0200
 Subject: [PATCH] fix: start a fresh Claude conversation when the stored
@@ -48,7 +48,7 @@ index 000000000000..0d3a6ce533a3
 +  await expect(resumes()).resolves.toBe(true)
 +})
 diff --git a/src/main/claude/structured/launch/claude-structured-launch-home.ts b/src/main/claude/structured/launch/claude-structured-launch-home.ts
-index 0c8a6cae151d..0492f1dcffd4 100644
+index 71bca50ee3b7..1b9209802186 100644
 --- a/src/main/claude/structured/launch/claude-structured-launch-home.ts
 +++ b/src/main/claude/structured/launch/claude-structured-launch-home.ts
 @@ -1,6 +1,7 @@
@@ -98,13 +98,14 @@ index 0c8a6cae151d..0492f1dcffd4 100644
  export async function claudeLaunchResumesTranscript(input: {
    router: ClaudeProfileRouter | undefined
    leafUuid: string | null
-@@ -34,16 +46,24 @@ export async function claudeLaunchResumesTranscript(input: {
+@@ -34,17 +46,25 @@ export async function claudeLaunchResumesTranscript(input: {
    recordHome: string
    /** The launch cwd; Claude keeps its transcript in this folder's project bucket. */
    cwd?: string
 -  /** Ephemeral runs write no transcript, so a missing file starts fresh even with a saved leaf. */
 +  /** Ephemeral runs write no transcript, so an unreadable folder still starts fresh. */
    ephemeral?: boolean
+   followDesktopSelection?: boolean
 -  hasTranscript?: typeof claudeTranscriptExists
 +  hasTranscript?: (lookup: {
 +    providerSessionId: string
@@ -113,7 +114,7 @@ index 0c8a6cae151d..0492f1dcffd4 100644
 +  }) => Promise<boolean>
  }): Promise<boolean> {
    const { router, providerSessionId, claudeConfigDir, cwd } = input
--  if (!input.ephemeral && !router && input.leafUuid !== null) {
+-  if (!input.ephemeral && !router && !input.followDesktopSelection && input.leafUuid !== null) {
 -    return true
 +  const presence = async (home: string): Promise<ClaudeTranscriptPresence> => {
 +    if (!input.hasTranscript) {
@@ -128,11 +129,11 @@ index 0c8a6cae151d..0492f1dcffd4 100644
 +  if (here === 'present') {
      return true
    }
-   if (input.leafUuid === null) {
-@@ -52,14 +72,23 @@ export async function claudeLaunchResumesTranscript(input: {
-   const otherHomes = router
-     ? [input.recordHome, ...router.accountHomes(), router.systemDefaultHome()]
-     : []
+   if (input.leafUuid === null && !input.followDesktopSelection) {
+@@ -55,14 +75,24 @@ export async function claudeLaunchResumesTranscript(input: {
+     : input.followDesktopSelection
+       ? [input.recordHome]
+       : []
 +  let otherUnreadable = false
    for (const home of otherHomes.filter((home) => home !== claudeConfigDir)) {
 -    if (await hasTranscript({ providerSessionId, claudeConfigDir: home, cwd })) {
@@ -148,11 +149,12 @@ index 0c8a6cae151d..0492f1dcffd4 100644
 +    }
 +  }
 +  // An unreadable folder may still hold the file; --session-id would collide with it.
-+  // Ephemeral runs never write one, so an unread folder still starts fresh.
-+  if ((here === 'unknown' || otherUnreadable) && !input.ephemeral) {
++  // Ephemeral runs never write one, so an unread folder still starts fresh. Without a saved
++  // leaf (a WSL desktop-selection check) there is nothing to resume.
++  if (input.leafUuid !== null && (here === 'unknown' || otherUnreadable) && !input.ephemeral) {
 +    return true
    }
 -  // Ephemeral runs write no transcript, so a saved leaf starts fresh when no home holds one.
--  return !input.ephemeral
+-  return input.leafUuid !== null && !input.ephemeral
 +  return false
  }
