@@ -1,0 +1,88 @@
+name: Fork patches
+
+# Checks a PR that changes the fork's patches: every patch in fork/patches/ must apply, in order,
+# to the upstream release the next fork release builds (the latest stable stablyai/orca tag).
+# PR Checks skip such PRs (they run on main's old upstream tree, which the patches never touch),
+# so this is their CI. A full build of the patched tree is fork-release.yml with `dry_run`.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Only the patches: a change to this file alone would check main's series, which may be the
+    # one a pending patch PR is fixing. Run it by hand to try a change here.
+    paths:
+      - 'fork/**'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Upstream tag to check (default - the latest stable release)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-patches-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apply:
+    name: patches apply to the upstream release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_REPO: stablyai/orca
+      UPSTREAM_TAG_INPUT: ${{ inputs.upstream_tag }}
+    steps:
+      - name: Check out the PR
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Apply the series to the upstream tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${UPSTREAM_TAG_INPUT:-$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)}"
+          echo "upstream tag: $tag"
+          cp -r fork/patches "$RUNNER_TEMP/patches"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
+          # Same fetch as the release job, so git am --3way finds the same blobs.
+          git fetch --no-tags upstream "refs/tags/$tag:refs/tags/$tag"
+          git checkout -q --detach "$tag"
+          depends="$RUNNER_TEMP/patches/depends"
+          failed=''
+          failed_numbers=' '
+          for patch in "$RUNNER_TEMP"/patches/*.patch; do
+            name="$(basename "$patch")"
+            number="${name%%-*}"
+            missing=''
+            if [ -f "$depends" ]; then
+              for need in $(awk -v n="$number" '$1 == n { for (i = 2; i <= NF; i++) print $i }' "$depends"); do
+                if [[ "$failed_numbers" == *" $need "* ]]; then
+                  missing="$need"
+                  break
+                fi
+              done
+            fi
+            if [ -n "$missing" ]; then
+              echo "::error::$name: it needs $missing, which did not apply"
+            elif git am --3way "$patch" > /dev/null; then
+              echo "applied $name"
+              continue
+            else
+              git am --abort || true
+              echo "::error::$name no longer applies to $tag"
+            fi
+            failed="${failed}${name} "
+            failed_numbers="${failed_numbers}${number} "
+          done
+          if [ -n "$failed" ]; then
+            echo "Patches that do not apply to $tag: $failed"
+            exit 1
+          fi
+          echo "All patches apply to $tag."
