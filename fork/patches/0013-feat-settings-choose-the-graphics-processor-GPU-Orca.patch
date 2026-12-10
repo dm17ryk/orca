@@ -1,4 +1,4 @@
-From 48e1ad74e82945e9d6c30454179375697bcd70ff Mon Sep 17 00:00:00 2001
+From 0dde4bc78038f25989829dfbee3a60c28dfeba5d Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -31,10 +31,10 @@ index e96d1cd79004..af7818ff235d 100644
    const status = recordValue(featureStatus)
    if (!status) {
 diff --git a/src/main/ipc/app.ts b/src/main/ipc/app.ts
-index 905273bba52c..90a585a7a1ea 100644
+index 16944e9a8a72..7b1170f1cf5b 100644
 --- a/src/main/ipc/app.ts
 +++ b/src/main/ipc/app.ts
-@@ -6,6 +6,10 @@ import path from 'node:path'
+@@ -7,6 +7,10 @@ import path from 'node:path'
  import { pathToFileURL } from 'node:url'
  import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
  import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
@@ -45,7 +45,7 @@ index 905273bba52c..90a585a7a1ea 100644
  import type { MarkdownDocument } from '../../shared/file-listing/file-document'
  import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
  import {
-@@ -183,6 +187,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -186,6 +190,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
        await import('../windows/windows-administrator-status')
      return getWindowsAdministratorStatus()
    })
@@ -66,7 +66,7 @@ index 905273bba52c..90a585a7a1ea 100644
    ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
      const { getMacosUpgradeSupport } =
        await import('../macos-update-requirement/macos-upgrade-support')
-@@ -263,6 +281,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -268,6 +286,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
    })
  
    ipcMain.handle('app:relaunch', async () => {
@@ -74,7 +74,7 @@ index 905273bba52c..90a585a7a1ea 100644
      // Delay teardown so the renderer can paint Restarting after cleanup.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -286,6 +305,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -290,6 +309,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
      if (routeAppRestartRequest(event.sender) === 'handed-to-main-window') {
        return
      }
@@ -82,7 +82,7 @@ index 905273bba52c..90a585a7a1ea 100644
      // Normal quit flushes daemon checkpoints and telemetry.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -299,6 +319,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
+@@ -303,6 +323,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
      const { prepareWindowsAdministratorRestart } =
        await import('../windows/windows-administrator-restart')
      const relaunchOptions = prepareWindowsAdministratorRestart()
@@ -91,7 +91,7 @@ index 905273bba52c..90a585a7a1ea 100644
      await announceRuntimeRelaunch()
      setTimeout(() => {
 diff --git a/src/main/ipc/profiles/orca-profile-action-handlers.ts b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-index beef814d2a49..13ef82d49caa 100644
+index 453821043acc..34d769a71ca8 100644
 --- a/src/main/ipc/profiles/orca-profile-action-handlers.ts
 +++ b/src/main/ipc/profiles/orca-profile-action-handlers.ts
 @@ -2,6 +2,7 @@ import { ipcMain, type WebContents } from 'electron'
@@ -102,13 +102,13 @@ index beef814d2a49..13ef82d49caa 100644
  import type {
    CreateLocalOrcaProfileArgs,
    CreateLocalOrcaProfileResult,
-@@ -108,6 +109,8 @@ async function runBeforeProfileRelaunch(
-   onBeforeRelaunch?: () => void | Promise<void>
- ): Promise<void> {
+@@ -111,6 +112,8 @@ async function runBeforeProfileRelaunch(
    try {
+     // The active profile or its writer already changed before this hook.
+     options.onRelaunchCommitted?.()
 +    // The relaunched profile must not race the registry write that picks its GPU.
 +    await drainGpuPreferenceRegistrySync()
-     await onBeforeRelaunch?.()
+     await options.onBeforeRelaunch?.()
    } catch (error) {
      console.warn(
 diff --git a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
@@ -374,7 +374,7 @@ index 000000000000..3a5398441adc
 +  invalidateGpuPreferenceMarker(userDataPath, profileId)
 +}
 diff --git a/src/main/startup/configure-process.ts b/src/main/startup/configure-process.ts
-index b9e647b6518e..68aaa756a4af 100644
+index 3ecd07f6dfbe..1d85dd4d9d06 100644
 --- a/src/main/startup/configure-process.ts
 +++ b/src/main/startup/configure-process.ts
 @@ -19,6 +19,10 @@ import {
@@ -400,9 +400,9 @@ index b9e647b6518e..68aaa756a4af 100644
 +    app.commandLine.appendSwitch(gpuSwitch)
 +  }
 +
-   const waylandSession = isLinuxWaylandSession({
-     platform: process.platform,
-     env: process.env,
+   const waylandSession = isCurrentLinuxWaylandSession()
+   if (waylandSession) {
+     // #5319: drop the Wayland GPU sandbox so Chromium opens the lost eager channel lazily.
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
 index 000000000000..98436bc23856
@@ -1475,7 +1475,7 @@ index 627c132f0d71..04a808a3e0ef 100644
        return
      }
 diff --git a/src/preload/api/app-api.ts b/src/preload/api/app-api.ts
-index 3dda0e051fe2..0c1c8eafa0a7 100644
+index 6244e9384ba3..f5d2d9c7ea2d 100644
 --- a/src/preload/api/app-api.ts
 +++ b/src/preload/api/app-api.ts
 @@ -1,6 +1,7 @@
@@ -1496,7 +1496,7 @@ index 3dda0e051fe2..0c1c8eafa0a7 100644
    getMacosUpgradeSupport?: (minimumMacosVersion: string) => Promise<MacosUpgradeSupport>
    /** Restarts the installed Windows desktop with administrator approval and replaces its local terminal host. */
 diff --git a/src/preload/api/app-bridge.ts b/src/preload/api/app-bridge.ts
-index fcd8e22fdf44..02b3f87a2e88 100644
+index 89419564cc0e..d05c29e542ed 100644
 --- a/src/preload/api/app-bridge.ts
 +++ b/src/preload/api/app-bridge.ts
 @@ -1,5 +1,6 @@
@@ -1760,10 +1760,10 @@ index d61c27c3ef26..5444cd6f17ff 100644
      ...(options.includeDeleteAccount ? [getAdvancedSearchEntry().deleteAccount] : [])
    ]
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index d32b198473e2..d8738f8c80e9 100644
+index 8d301498c5bc..85f0ac2fc52d 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -2413,6 +2413,25 @@
+@@ -2398,6 +2398,25 @@
          "loadFailed": "Die gespeicherte Gitea-Server-URL für diesen Host konnte nicht geladen werden.",
          "retryLoad": "Erneut versuchen"
        }
@@ -1790,10 +1790,10 @@ index d32b198473e2..d8738f8c80e9 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index d891f7cb62af..487c763d155f 100644
+index 7b98dc1b49dc..952454c6f153 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -2955,6 +2955,25 @@
+@@ -2964,6 +2964,25 @@
        "upgradeBannerTitle": "Upgrade to Multi-Repo Project",
        "upgradeBannerDescription": "Convert this folder group into a single Multi-Repo Project with coordinated worktrees and unified Source Control. Your custom hooks and workspaces are preserved.",
        "upgradeButton": "Upgrade to Multi-Repo Project"
@@ -1820,10 +1820,10 @@ index d891f7cb62af..487c763d155f 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 4f743ca6e150..e4dcccdbc765 100644
+index 794a004e148d..d5ff2b65e173 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -1680,6 +1680,25 @@
+@@ -1679,6 +1679,25 @@
          "loadFailed": "No se pudo cargar la URL del servidor Gitea guardada para este host.",
          "retryLoad": "Reintentar"
        }
@@ -1850,10 +1850,10 @@ index 4f743ca6e150..e4dcccdbc765 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 7b26324d5f01..af7d07c7fdc7 100644
+index 877a8f8e27cd..afd34db30fe8 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -2092,6 +2092,25 @@
+@@ -2095,6 +2095,25 @@
          "loadFailed": "Impossible de charger l’URL du serveur Gitea enregistrée pour cet hôte.",
          "retryLoad": "Réessayer"
        }
@@ -1880,10 +1880,10 @@ index 7b26324d5f01..af7d07c7fdc7 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 6e1499646e52..000a9c2cd417 100644
+index e2d13221d0cd..86afa714daf1 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -1632,6 +1632,25 @@
+@@ -1631,6 +1631,25 @@
          "loadFailed": "このホストに保存されている Gitea サーバー URL を読み込めませんでした。",
          "retryLoad": "再試行"
        }
@@ -1910,10 +1910,10 @@ index 6e1499646e52..000a9c2cd417 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index d40f7a624f5e..6382db0be413 100644
+index 952fa359770e..190c9dcd856f 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -1641,6 +1641,25 @@
+@@ -1640,6 +1640,25 @@
          "loadFailed": "이 호스트에 저장된 Gitea 서버 URL을 불러올 수 없습니다.",
          "retryLoad": "다시 시도"
        }
@@ -1940,10 +1940,10 @@ index d40f7a624f5e..6382db0be413 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index f85982a0a172..d038724c9004 100644
+index cba7b6350257..7f59ee6bbbe9 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -3343,6 +3343,25 @@
+@@ -3328,6 +3328,25 @@
          "loadFailed": "Não foi possível carregar a URL do servidor Gitea salva para este host.",
          "retryLoad": "Tentar novamente"
        }
@@ -1970,10 +1970,10 @@ index f85982a0a172..d038724c9004 100644
    },
    "auto": {
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 7774429569a9..97e18cdbacf0 100644
+index a510760480ef..e8357ec73d5e 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -2829,6 +2829,25 @@
+@@ -2814,6 +2814,25 @@
          "title": "Удаление вашего аккаунта Orca"
        },
        "tryAgain": "Повторить"
@@ -2000,10 +2000,10 @@ index 7774429569a9..97e18cdbacf0 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index f4913c179a14..7d141f644622 100644
+index b1d9954cccf1..6b54b4e7b611 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -2415,6 +2415,25 @@
+@@ -2400,6 +2400,25 @@
          "loadFailed": "Bu ana bilgisayar için kayıtlı Gitea sunucu URL’si yüklenemedi.",
          "retryLoad": "Yeniden dene"
        }
@@ -2030,10 +2030,10 @@ index f4913c179a14..7d141f644622 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index c3ad088b4f5d..4786c1a2abcd 100644
+index 0ea6bc56088a..23eb91e1756f 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -2360,6 +2360,25 @@
+@@ -2345,6 +2345,25 @@
          "loadFailed": "無法載入此主機儲存的 Gitea 伺服器 URL。",
          "retryLoad": "重試"
        }
@@ -2060,10 +2060,10 @@ index c3ad088b4f5d..4786c1a2abcd 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 16c259b13fe2..1df3147c22da 100644
+index de97852b4ae2..ba1b7b52d9f4 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -1638,6 +1638,25 @@
+@@ -1637,6 +1637,25 @@
          "loadFailed": "无法加载此主机保存的 Gitea 服务器 URL。",
          "retryLoad": "重试"
        }
@@ -2090,7 +2090,7 @@ index 16c259b13fe2..1df3147c22da 100644
    },
    "menu": {
 diff --git a/src/renderer/src/web/preload-api/app/web-app-api.ts b/src/renderer/src/web/preload-api/app/web-app-api.ts
-index b70b2db5c6d4..c119468e881c 100644
+index 2b34ce621be1..7de786c23ff1 100644
 --- a/src/renderer/src/web/preload-api/app/web-app-api.ts
 +++ b/src/renderer/src/web/preload-api/app/web-app-api.ts
 @@ -11,6 +11,7 @@ export function createWebAppApi(): Partial<PreloadApi> {
@@ -2102,7 +2102,7 @@ index b70b2db5c6d4..c119468e881c 100644
        restartAsAdministrator: () =>
          Promise.reject(new Error('Administrator restart requires the Windows desktop app.')),
 diff --git a/src/shared/settings/default-global-settings.ts b/src/shared/settings/default-global-settings.ts
-index 0f42d3e72637..770552dd87d2 100644
+index 66574b00dd59..81cb47c765de 100644
 --- a/src/shared/settings/default-global-settings.ts
 +++ b/src/shared/settings/default-global-settings.ts
 @@ -149,6 +149,7 @@ export function buildDefaultSettings(args: {
@@ -2114,18 +2114,18 @@ index 0f42d3e72637..770552dd87d2 100644
      localhostWorktreeLabelsEnabled: false,
      openLinksInAppPreferencePrompted: false,
 diff --git a/src/shared/settings/global-settings-base.ts b/src/shared/settings/global-settings-base.ts
-index 0bdb21e62b59..26cc710111c5 100644
+index 3d411af46aae..e3d0bfd293a3 100644
 --- a/src/shared/settings/global-settings-base.ts
 +++ b/src/shared/settings/global-settings-base.ts
-@@ -50,6 +50,7 @@ import type { AutomaticAccountSwitchSettings } from './host-owned-settings'
- import type { GeminiUsageSettings } from '../agent-usage/gemini-usage-settings'
- import type { UncHostGlobalSettings } from '../file-access/unc-host'
- import type { WslDriveLegacyGitSetting } from '../remote-runtime/wsl-hosts/wsl-hosts-setting'
+@@ -55,6 +55,7 @@ import type {
+ } from '../remote-runtime/wsl-hosts/wsl-hosts-setting'
+ import type { WslDriveRuntimeAskSetting } from '../wsl-move/wsl-drive-runtime-ask'
+ import type { DefaultWorktreeHostSettings } from '../execution-host/default-worktree-host'
 +import type { GpuPreferenceSettings } from './gpu-preference'
  
  type DesktopWindowSettings = {
    /** Windows-only: close (X) hides to tray instead of quitting; the tray icon is always present regardless. */
-@@ -93,6 +94,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
+@@ -99,6 +100,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
    TerminalColorOverrideGlobalSettings &
    WindowMaterialSettings &
    DesktopWindowSettings &

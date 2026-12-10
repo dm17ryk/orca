@@ -1,4 +1,4 @@
-From fe92b8e2707df3e919e0ae8a82348c41aec90b66 Mon Sep 17 00:00:00 2001
+From 1bd01961201d204f7f837e8a928064a575199396 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
 Subject: [PATCH] feat(right-sidebar): Subagents panel for the focused chat
@@ -1205,12 +1205,12 @@ index 000000000000..fadbaa4993bb
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index d8738f8c80e9..298f293dcdf5 100644
+index 85f0ac2fc52d..a0497acf453a 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -31457,5 +31457,16 @@
-       "gitUnconfirmed": "Die Prüfung mit Git war nicht möglich, daher konnte die Bereinigung nicht abgeschlossen werden",
-       "replacementCheckoutKept": "Der Ordner blieb erhalten, da ihn jetzt ein neuer Checkout nutzt"
+@@ -31540,5 +31540,16 @@
+     "plugins": {
+       "unavailableOnPage": "Auf dieser Seite nicht verfügbar"
      }
 +  },
 +  "rightSidebar": {
@@ -1226,10 +1226,10 @@ index d8738f8c80e9..298f293dcdf5 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 487c763d155f..a2546faac449 100644
+index 952454c6f153..6a4081257ad0 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -33647,5 +33647,16 @@
+@@ -33805,5 +33805,16 @@
        "alwaysAllow": "Always allow {{host}}",
        "cancel": "Cancel"
      }
@@ -1247,12 +1247,12 @@ index 487c763d155f..a2546faac449 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index e4dcccdbc765..75314f970de1 100644
+index d5ff2b65e173..a3e8cc22f361 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -31971,5 +31971,16 @@
-       "gitUnconfirmed": "No se pudo verificar con Git, así que la limpieza quedó sin terminar",
-       "replacementCheckoutKept": "Se conservó esta carpeta porque ahora la usa un nuevo checkout"
+@@ -32056,5 +32056,16 @@
+     "plugins": {
+       "unavailableOnPage": "No disponible en esta página"
      }
 +  },
 +  "rightSidebar": {
@@ -1268,12 +1268,12 @@ index e4dcccdbc765..75314f970de1 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index af7d07c7fdc7..bb52b458d810 100644
+index afd34db30fe8..7ebe98c883c4 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -31962,5 +31962,16 @@
-       "gitUnconfirmed": "Impossible de vérifier avec Git, le nettoyage n'a donc pas pu être terminé",
-       "replacementCheckoutKept": "Ce dossier a été conservé car un nouveau checkout l’utilise désormais"
+@@ -32047,5 +32047,16 @@
+     "plugins": {
+       "unavailableOnPage": "Non disponible sur cette page"
      }
 +  },
 +  "rightSidebar": {
@@ -1289,12 +1289,12 @@ index af7d07c7fdc7..bb52b458d810 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 000a9c2cd417..b6c51a3240ce 100644
+index 86afa714daf1..eebf0f4d6926 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -31037,5 +31037,16 @@
-       "gitUnconfirmed": "Git で確認できなかったため、クリーンアップは完了しませんでした",
-       "replacementCheckoutKept": "新しいチェックアウトがこのフォルダーを使用しているため、フォルダーを残しました"
+@@ -31118,5 +31118,16 @@
+     "plugins": {
+       "unavailableOnPage": "このページでは使用できません"
      }
 +  },
 +  "rightSidebar": {
@@ -1310,12 +1310,12 @@ index 000a9c2cd417..b6c51a3240ce 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 6382db0be413..3e3a6d18639c 100644
+index 190c9dcd856f..824982b41746 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -31816,5 +31816,16 @@
-       "gitUnconfirmed": "Git에서 확인할 수 없어 정리를 완료하지 못했습니다",
-       "replacementCheckoutKept": "새 체크아웃이 이 폴더를 사용 중이므로 폴더를 그대로 두었습니다"
+@@ -31897,5 +31897,16 @@
+     "plugins": {
+       "unavailableOnPage": "이 페이지에서는 사용할 수 없습니다"
      }
 +  },
 +  "rightSidebar": {
@@ -1331,12 +1331,12 @@ index 6382db0be413..3e3a6d18639c 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index d038724c9004..b012fc4a748c 100644
+index 7f59ee6bbbe9..0485e0a980a8 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -32393,5 +32393,16 @@
-       "gitUnconfirmed": "Não foi possível verificar com o Git, por isso a limpeza não foi concluída",
-       "replacementCheckoutKept": "Esta pasta foi mantida porque um novo checkout passou a usá-la"
+@@ -32478,5 +32478,16 @@
+     "plugins": {
+       "unavailableOnPage": "Não disponível nesta página"
      }
 +  },
 +  "rightSidebar": {
@@ -1352,10 +1352,10 @@ index d038724c9004..b012fc4a748c 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 97e18cdbacf0..7fb7fd35ffa9 100644
+index e8357ec73d5e..f0cd6c47a9ca 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -33356,5 +33356,16 @@
+@@ -33404,5 +33404,16 @@
        "earlierSuffix": "(предыдущая заметка)",
        "fromSuffix": "(заметка от {{clock}})"
      }
@@ -1373,12 +1373,12 @@ index 97e18cdbacf0..7fb7fd35ffa9 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 7d141f644622..4e578a10fb13 100644
+index 6b54b4e7b611..de02e1ba0d9e 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -31890,5 +31890,16 @@
-       "gitUnconfirmed": "Git ile doğrulama yapılamadığı için temizleme tamamlanamadı",
-       "replacementCheckoutKept": "Yeni bir checkout artık bu klasörü kullandığı için klasör korundu"
+@@ -31973,5 +31973,16 @@
+     "plugins": {
+       "unavailableOnPage": "Bu sayfada kullanılamaz"
      }
 +  },
 +  "rightSidebar": {
@@ -1394,12 +1394,12 @@ index 7d141f644622..4e578a10fb13 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 4786c1a2abcd..9fd2bb48c5c0 100644
+index 23eb91e1756f..3d35448271bb 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -31028,5 +31028,16 @@
-       "gitUnconfirmed": "無法透過 Git 確認，因此未能完成清理",
-       "replacementCheckoutKept": "新的檢出副本正在使用此資料夾，因此保留了該資料夾"
+@@ -31089,5 +31089,16 @@
+     "plugins": {
+       "unavailableOnPage": "在此頁面無法使用"
      }
 +  },
 +  "rightSidebar": {
@@ -1415,12 +1415,12 @@ index 4786c1a2abcd..9fd2bb48c5c0 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 1df3147c22da..223443a287b0 100644
+index ba1b7b52d9f4..1ac6e32f8da2 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -31534,5 +31534,16 @@
-       "gitUnconfirmed": "无法通过 Git 确认，因此未能完成清理",
-       "replacementCheckoutKept": "新的仓库副本正在使用此文件夹，因此保留了该文件夹"
+@@ -31597,5 +31597,16 @@
+     "plugins": {
+       "unavailableOnPage": "在此页面不可用"
      }
 +  },
 +  "rightSidebar": {
