@@ -6,6 +6,9 @@ on:
       - opened
       - synchronize
       - reopened
+    # Fork: patch-only PRs are checked by fork-patches.yml.
+    paths-ignore:
+      - 'fork/**'
 
 concurrency:
   group: pr-test-loc-${{ github.event.pull_request.number }}
