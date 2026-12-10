@@ -71,13 +71,17 @@ git format-patch -1 --no-stat --no-signature --start-number K -o fork/patches "$
 
 Drop a patch once an upstream release includes its PR, and renumber the ones after it.
 
-From v1.4.299 on, 0006, 0010 and 0013 are rebuilt on the tag instead: apply the series up to the
-patch, resolve the conflict, and export that commit with `git format-patch -1 --start-number K`.
+From v1.4.299 on, 0006, 0010 and 0013 are rebuilt on the tag instead, and from v1.4.304 on 0014
+too: apply the series up to the patch, resolve the conflict, and export that commit with
+`git format-patch -1 --start-number K`.
 0006 keeps the WSL desktop-selection check from stablyai/orca#60193. 0010 imports
 `restoreAutomaticAccountSwitchProviderMap` in `automatic-switch-reason.ts`, and on v1.4.300 adds its
-switch row to the reworked cleanup settings pane. 0013 waits for the GPU registry write after
-v1.4.300's restart routing hands a non-main window's request to the main window. Go back to the
-plain squash once a tag holds the upstream changes the PR branches sit on.
+switch row to the reworked cleanup settings pane. On v1.4.304 it keeps upstream's run recorder,
+which records a scheduled run the switch held once and then only when its holds change. 0013
+waits for the GPU registry write after v1.4.300's restart routing hands a non-main window's
+request to the main window, and on v1.4.304 after the profile relaunch's commit hook. 0014 adds
+its `rightSidebar` locale keys after v1.4.304's `statusBar`. Go back to the plain squash once a
+tag holds the upstream changes the PR branches sit on.
 
 ## Regenerating the patches
 
