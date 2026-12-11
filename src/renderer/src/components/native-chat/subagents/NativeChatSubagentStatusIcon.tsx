@@ -1,7 +1,7 @@
 import { AgentStateDot, type AgentDotState } from '@/components/agent/status/AgentStateDot'
 import type { NativeChatSubagentState } from '../../../../../shared/native-chat/native-chat-types'
 
-const DOT_STATE: Record<NativeChatSubagentState, AgentDotState> = {
+export const SUBAGENT_DOT_STATE: Record<NativeChatSubagentState, AgentDotState> = {
   working: 'working',
   idle: 'idle',
   completed: 'done',
@@ -17,5 +17,5 @@ export function NativeChatSubagentStatusIcon({
   state: NativeChatSubagentState
 }): React.JSX.Element {
   // The words beside it say the state; the glyph adds no tooltip of its own.
-  return <AgentStateDot state={DOT_STATE[state]} size="sm" title={null} />
+  return <AgentStateDot state={SUBAGENT_DOT_STATE[state]} size="sm" title={null} />
 }
