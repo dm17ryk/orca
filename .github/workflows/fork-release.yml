@@ -262,6 +262,9 @@ jobs:
           if (-not (Test-Path dist/win-unpacked/resources/orcad-template/orcad-template.json)) { throw "orcad template missing from the packaged app" }
           $latest = Get-Content dist/latest.yml -Raw
           if ($latest -notmatch "(?m)^version: $([regex]::Escape($env:VERSION))\r?$") { throw "dist/latest.yml is not version $env:VERSION" }
+          # From v1.4.305 on, Windows x64 builds check stable.yml (upstream's release job publishes it as a
+          # copy of latest.yml); older installs still check latest.yml, so the release carries both.
+          Copy-Item dist/latest.yml dist/stable.yml
 
       - name: Keep the installer as a workflow artifact
         if: steps.plan.outputs.build == 'true'
@@ -272,6 +275,7 @@ jobs:
             dist/orca-windows-setup.exe
             dist/orca-windows-setup.exe.blockmap
             dist/latest.yml
+            dist/stable.yml
           retention-days: 14
 
       - name: Publish the release the updater reads
@@ -302,7 +306,7 @@ jobs:
             --title "Orca ${RELEASE#v} (fork of ${TAG})" \
             --notes "$notes" \
             --latest \
-            dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
+            dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml dist/stable.yml
 
       - name: Open an issue for patches left out of the build
         if: steps.patches.outputs.skipped == 'true' && env.DRY_RUN != 'true'
