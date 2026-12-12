@@ -13,7 +13,7 @@ import { selectFocusedTab } from '@/lib/focused-chat-workers'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
 import type { Bot } from '../../../../../shared/bot-types'
-import type { BotItem, BotItemStatus } from '../../../../../shared/bots/bot-items'
+import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { useBotItemQuestionSteps } from './use-bot-item-question-steps'
 import type { BotItemHeldAnswer } from '../../../../../shared/bots/bot-item-held-answers'
 import { NativeChatJumpToLatest } from '../../native-chat/viewport/scroll/NativeChatJumpToLatest'
@@ -41,6 +41,7 @@ import { BotItemHeader } from './BotItemHeader'
 import { setBotItemsStatus } from './use-bot-items'
 import { useBotItemSnoozing } from './BotItemSnooze'
 import { useBotItemView, type BotItemViewRead } from './use-bot-item-view'
+import { useBotItemCommentAttachments } from './use-bot-item-comment-attachments'
 import { useBotItemPendingComments } from './use-bot-item-pending-comments'
 import { BotItemsReadFailed } from './BotItemsReadFailed'
 import { BotItemNavRow } from './BotItemStepper'
@@ -53,7 +54,6 @@ import {
   useFollowReassignedItem
 } from './BotItemAssigneeMenu'
 import { BotItemChatLink } from './BotItemChatLink'
-import { useBotItemLinkContext } from './bot-item-links-background'
 import { botItemChatTarget } from './bot-item-chat-target'
 import { BOT_ITEM_GUTTER as GUTTER } from './bot-item-gutter'
 
@@ -86,11 +86,7 @@ export function BotItemView({
   const view = useBotItemView(bot, uid, listed)
   const { deleted, item } = view
   useFollowReassignedItem(bot, item?.owner.botId, uid)
-  useEffect(() => {
-    if (deleted) {
-      onGone?.(uid)
-    }
-  }, [deleted, onGone, uid])
+  useEffect(() => void (deleted && onGone?.(uid)), [deleted, onGone, uid])
   // Once per mount (the view is keyed by item), and once under a replayed effect too.
   const told = useRef(false)
   useEffect(() => {
@@ -139,11 +135,10 @@ function BotItemUnread({
   children: React.ReactNode
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    if (takeFocus?.()) {
-      pane.current?.focus({ preventScroll: true })
-    }
-  }, [takeFocus, failed, deleted])
+  useEffect(
+    () => void (takeFocus?.() && pane.current?.focus({ preventScroll: true })),
+    [takeFocus, failed, deleted]
+  )
   return (
     <div
       ref={pane}
@@ -197,21 +192,44 @@ export function BotItemBody({
   const comment = commentRef ?? ownComment
   // Shown on open or a step: typing then reaches the comment box without a click. Deleted, its comment box
   // goes, and focus it held comes here.
-  useEffect(() => {
-    if (takeFocus?.()) {
-      pane.current?.focus({ preventScroll: true })
-    }
-  }, [takeFocus, deleted])
+  useEffect(
+    () => void (takeFocus?.() && pane.current?.focus({ preventScroll: true })),
+    [takeFocus, deleted]
+  )
   const chat = botItemChatTarget(bot, item)
   const chatTitle = chat.isHome
     ? t('bots.items.homeChat', 'Home Chat')
     : (item.chat.title ?? t('bots.items.chatFallback', 'Chat'))
-  const setStatus = (to: BotItemStatus, reason?: string): void =>
-    void setBotItemsStatus(bot, [item.uid], to, reason).catch((error: unknown) =>
-      toast.error(botErrorMessage(error))
-    )
-  const notes = useBotItemStatusNotes((_items, to, note) => setStatus(to, note))
-  const pending = useBotItemPendingComments(viewBot, item.uid, view.events)
+  const notes = useBotItemStatusNotes(
+    (_items, to, note) =>
+      void setBotItemsStatus(bot, [item.uid], to, note).catch((error: unknown) =>
+        toast.error(botErrorMessage(error))
+      )
+  )
+  // Comment and description links open as in chat, from the bot's folder; the panel has no tab of
+  // its own, so opens place beside the bot workspace's focused tab, as a click in that chat would.
+  const sourceTabId = useAppStore(
+    (state) => selectFocusedTab(state, folderWorkspaceKey(bot.folderWorkspaceId))?.id ?? ''
+  )
+  const fileContext = useBotGroupFileContexts(NO_FOLDERS, bot, sourceTabId).get(bot.id)
+  const runtimeContext = fileContext?.runtimeContext
+  const attachTo = useMemo(
+    () =>
+      runtimeContext?.worktreeId
+        ? {
+            worktreeId: runtimeContext.worktreeId,
+            runtimeEnvironmentId: runtimeTargetEnvironmentId(runtimeContext.target)
+          }
+        : null,
+    [runtimeContext]
+  )
+  const { session: attachSession } = useBotItemCommentAttachments(viewBot, item, attachTo)
+  const pending = useBotItemPendingComments(
+    viewBot,
+    item.uid,
+    view.events,
+    attachSession && { ...attachSession, worktreeId: attachTo?.worktreeId }
+  )
   const [activityMounted, setActivityMounted] = useState(false)
   // Queue one interruptible mount so store updates cannot keep Activity waiting in a new lane.
   useEffect(() => {
@@ -225,41 +243,17 @@ export function BotItemBody({
   })
   const { scrollRef, contentRef, scrollerProps, showJump, jumpToLatest, leaveEnd } = follow
   // From the comment box or a quick reply: shown at once, then sent to the host.
-  const sendComment: Parameters<typeof useBotItemQuestionSteps>[3] = (
-    text,
-    paths = [],
-    ...rest
-  ) => {
+  const sendLatest = useLatestHandler(((text, paths = [], ...rest) => {
     pending.send(text, paths, view.events.at(-1)?.id ?? item.lastEventId, ...rest)
     jumpToLatest()
-  }
-  const sendLatest = useLatestHandler(sendComment)
-  // Comment and description links open as in chat, from the bot's folder; the panel has no tab of
-  // its own, so opens place beside the bot workspace's focused tab, as a click in that chat would.
-  const sourceTabId = useAppStore(
-    (state) => selectFocusedTab(state, folderWorkspaceKey(bot.folderWorkspaceId))?.id ?? ''
-  )
-  const fileContext = useBotGroupFileContexts(NO_FOLDERS, bot, sourceTabId).get(bot.id)
-  const runtimeContext = fileContext?.runtimeContext
-  // Every link surface here (text, chips, image previews) reads this one context, so the flag reaches all of them.
-  const fileLinkContext = useBotItemLinkContext(fileContext?.fileLinkContext ?? null)
-  const attachTo = useMemo(
-    () =>
-      runtimeContext?.worktreeId
-        ? {
-            worktreeId: runtimeContext.worktreeId,
-            runtimeEnvironmentId: runtimeTargetEnvironmentId(runtimeContext.target)
-          }
-        : null,
-    [runtimeContext]
-  )
+  }) satisfies Parameters<typeof useBotItemQuestionSteps>[3])
   const imageOwner = useMemo(
     (): NativeChatMarkdownImageOwner => ({
-      fileLinkContext,
+      fileLinkContext: fileContext?.fileLinkContext ?? null,
       runtimeContext: runtimeContext ?? null,
       isVisible: true
     }),
-    [fileLinkContext, runtimeContext]
+    [fileContext?.fileLinkContext, runtimeContext]
   )
   // `waitingLine`: the question the comment box names, until a reply is on its way.
   const { steps, sent, quick, fromBox, answerNone, answerWaiting, waitingLine, replyMark } =
@@ -276,8 +270,7 @@ export function BotItemBody({
             },
             restore: (answer: BotItemHeldAnswer, plain?: boolean) => {
               // A comment of its own answers no line, whatever the box names next.
-              const bind = plain ? answerNone : answerWaiting
-              bind()
+              ;(plain ? answerNone : answerWaiting)()
               return comment.current?.restore(answer, plain) ?? false
             },
             type: (words?: string) => {
@@ -289,16 +282,15 @@ export function BotItemBody({
           },
     [deleted, comment, quick, answerNone, answerWaiting, steps, sent]
   )
-  const questionId = item.waitingAsk ?? item.question?.eventId
-  useScrollToInitialBotItemQuestion(
+  const headerRef = useScrollToInitialBotItemQuestion(
     scrollRef,
-    questionId,
+    item.waitingAsk ?? item.question?.eventId,
     view,
     activityMounted,
     follow.scrollMessageToTop
   )
   const waitingOn = waitingLine ? { ...waitingLine, asker: item.owner.name ?? bot.name } : null
-  const links = useNativeChatLinkActions(fileLinkContext, pane, {
+  const links = useNativeChatLinkActions(fileContext?.fileLinkContext ?? null, pane, {
     sessionId: null,
     isVisible: true
   })
@@ -318,7 +310,10 @@ export function BotItemBody({
           {/* A size container: the comment box caps its height to a share of this pane's (`cqh`). */}
           <NativeChatPaneFileDropSurface className="flex min-h-0 flex-1 flex-col [container-type:size]">
             {/* Links in the text and the header chips find their repo from the bot's folder on its own host. */}
-            <NativeChatLinkPeekProvider fileLinkContext={fileLinkContext} hostId={bot.hostId}>
+            <NativeChatLinkPeekProvider
+              fileLinkContext={fileContext?.fileLinkContext ?? null}
+              hostId={bot.hostId}
+            >
               <NativeChatFileLinkExistenceContext value={fileContext?.existence ?? null}>
                 <NativeChatLinkClickContext value={links.onLinkClick}>
                   <div className="relative flex min-h-0 flex-1 flex-col">
@@ -334,7 +329,7 @@ export function BotItemBody({
                         deleted={deleted}
                         onStatus={(to) => notes.move([item], to)}
                         snoozing={snoozing}
-                        scrollRef={scrollRef}
+                        headerRef={headerRef}
                       />
                       <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                         {item.description ? (

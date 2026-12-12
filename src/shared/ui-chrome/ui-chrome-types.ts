@@ -59,6 +59,7 @@ export type AgentActivityDisplayMode = 'compact' | 'full'
 export type StatusBarItem =
   | 'claude'
   | 'codex'
+  | 'gemini'
   | 'antigravity'
   | 'opencode-go'
   | 'kimi'
@@ -97,6 +98,7 @@ export const STATIC_RIGHT_SIDEBAR_TABS = [
   'explorer',
   'search',
   'vault',
+  'subagents',
   'workspaces',
   'pr-checks',
   'source-control',

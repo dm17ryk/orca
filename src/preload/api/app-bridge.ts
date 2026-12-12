@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron'
 import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
+import type { GpuPreferenceStatus } from '../../shared/settings/gpu-preference'
 import type { MacosUpgradeSupport } from '../../shared/updater/requirements/macos-upgrade-support'
 import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
 import type { MacCapturedDigitRowChord } from '../../shared/keybindings/macos-symbolic-hotkeys'
@@ -9,6 +10,10 @@ import {
   KEYBOARD_LAYOUT_CHANGED_CHANNEL,
   type KeyboardLayoutChangeEvent
 } from '../../shared/keybindings/keyboard-layout-events'
+import {
+  BUN_AOT_RUNTIME_PROGRESS_CHANNEL,
+  type BunAotRuntimeStatus
+} from '../../shared/runtime/bun-aot-runtime-contract'
 import { prepareAndInvokeAppRestart } from '../renderer/restart/renderer-restart-wiring'
 import {
   awaitBeforeUnloadCheckpoint,
@@ -31,6 +36,8 @@ export const appApi = {
   getIdentity: (): Promise<AppIdentity> => ipcRenderer.invoke('app:getIdentity'),
   getWindowsAdministratorStatus: (): Promise<boolean | null> =>
     ipcRenderer.invoke('app:getWindowsAdministratorStatus'),
+  getGpuPreferenceStatus: (): Promise<GpuPreferenceStatus> =>
+    ipcRenderer.invoke('app:getGpuPreferenceStatus'),
   getMacosUpgradeSupport: (minimumMacosVersion: string): Promise<MacosUpgradeSupport> =>
     ipcRenderer.invoke('app:getMacosUpgradeSupport', minimumMacosVersion),
   restartAsAdministrator: (): Promise<void> =>
@@ -41,6 +48,7 @@ export const appApi = {
     ),
   getFeatureWallAssetBaseUrl: (): Promise<string> =>
     ipcRenderer.invoke('app:getFeatureWallAssetBaseUrl'),
+  getLocalHostname: (): Promise<string> => ipcRenderer.invoke('app:getLocalHostname'),
   setWindowMaterialSuppressed: (suppressed: boolean): Promise<void> =>
     ipcRenderer.invoke('app:setWindowMaterialSuppressed', suppressed),
   relaunch: (): Promise<void> =>
@@ -55,6 +63,26 @@ export const appApi = {
       () => ipcRenderer.invoke('app:restart'),
       awaitBeforeUnloadCheckpoint
     ),
+  bunAotRuntime: {
+    getStatus: (): Promise<BunAotRuntimeStatus> =>
+      ipcRenderer.invoke('app:bunAotRuntime:getStatus'),
+    install: (): Promise<BunAotRuntimeStatus> => ipcRenderer.invoke('app:bunAotRuntime:install'),
+    cancel: (): Promise<BunAotRuntimeStatus> => ipcRenderer.invoke('app:bunAotRuntime:cancel'),
+    remove: (): Promise<BunAotRuntimeStatus> => ipcRenderer.invoke('app:bunAotRuntime:remove'),
+    onProgress: (callback: (status: BunAotRuntimeStatus) => void): (() => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, status: BunAotRuntimeStatus): void =>
+        callback(status)
+      ipcRenderer.on(BUN_AOT_RUNTIME_PROGRESS_CHANNEL, listener)
+      return () => ipcRenderer.removeListener(BUN_AOT_RUNTIME_PROGRESS_CHANNEL, listener)
+    }
+  },
+  isInstalledBundleReplaced: (): Promise<boolean> =>
+    ipcRenderer.invoke('app:isInstalledBundleReplaced'),
+  onRestartRequested: (callback: () => void): (() => void) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('app:restartRequested', listener)
+    return () => ipcRenderer.removeListener('app:restartRequested', listener)
+  },
   quit: (): Promise<void> => ipcRenderer.invoke('app:quit'),
   reload: (): Promise<void> => invokeRendererRequestedReload(),
   stageBeforeUnloadSync: (args: Parameters<PreloadApi['app']['stageBeforeUnloadSync']>[0]) => {

@@ -37,6 +37,8 @@ export function useNativeChatContextClearFloor(
   rows: readonly AgentJournalRenderItem[]
   clearing: boolean
   clears: number
+  /** The sequence the transcript starts from (its latest `/clear` divider, 0 for none); unlike `clears`, it survives a remount. */
+  floor: number
   /** Names the conversation shown: its journal and the live `/clear`s this tab has seen in it. */
   conversationKey: string
   /** Call as this view's /clear goes out; the returned restore shows the transcript again if refused. */
@@ -129,6 +131,7 @@ export function useNativeChatContextClearFloor(
     rows,
     clearing: fading !== null || awaitingDivider,
     clears: current.clears,
+    floor,
     conversationKey,
     onClearSent
   }

@@ -1,7 +1,6 @@
-import { ipcMain, type WebContents } from 'electron'
+import { ipcMain } from 'electron'
 import type { Store } from '../../persistence/loading-store/store'
-import { relaunchApp, type AppRelaunchReason } from '../../startup/quit/app-relaunch'
-import { quitProcess } from '../../startup/quit/process-quit-request'
+import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
 import type {
   CreateLocalOrcaProfileArgs,
   CreateLocalOrcaProfileResult,
@@ -9,6 +8,7 @@ import type {
   CreateCloudLinkedOrcaProfileResult,
   FindOrcaProfileProjectsByPathArgs,
   FindOrcaProfileProjectsByPathResult,
+  OrcaProfileAppExit,
   RefreshCurrentOrcaProfileAuthResult,
   SwitchOrcaProfileArgs,
   SwitchOrcaProfileResult,
@@ -42,11 +42,13 @@ import {
 import { cancelOrcaCloudSignIn } from '../../orca-profiles/cloud-auth/profile-cloud-sign-in-progress'
 import { isSignInRequiredByManagedPolicy } from '../../orca-profiles/managed-policy/managed-policy-state'
 import { profileIdFromArgs } from './orca-profile-id-arg'
+import { scheduleProfileRelaunch } from './orca-profile-relaunch'
 import { transferProjectArgsFromUnknown } from './orca-profile-project-transfer-args'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 
 export type RegisterOrcaProfileHandlersOptions = {
   onBeforeRelaunch?: () => void | Promise<void>
+  onRelaunchCommitted?: () => void
 }
 
 function findProjectsByPathArgsFromUnknown(args: unknown): FindOrcaProfileProjectsByPathArgs {
@@ -105,29 +107,20 @@ function createCloudLinkedProfileArgsFromUnknown(args: unknown): CreateCloudLink
 }
 
 async function runBeforeProfileRelaunch(
-  onBeforeRelaunch?: () => void | Promise<void>
+  options: RegisterOrcaProfileHandlersOptions
 ): Promise<void> {
   try {
-    await onBeforeRelaunch?.()
+    // The active profile or its writer already changed before this hook.
+    options.onRelaunchCommitted?.()
+    // The relaunched profile must not race the registry write that picks its GPU.
+    await drainGpuPreferenceRegistrySync()
+    await options.onBeforeRelaunch?.()
   } catch (error) {
     console.warn(
       '[orca-profiles] Pre-relaunch cleanup failed; continuing profile switch:',
       error instanceof Error ? error.name : typeof error
     )
   }
-}
-
-type ProfileRelaunchReason = Extract<AppRelaunchReason, `profile-${string}`>
-
-function scheduleProfileRelaunch(reason: ProfileRelaunchReason, sender: WebContents): void {
-  if (!sender.isDestroyed()) {
-    sender.send('app:restart-committed')
-  }
-  setTimeout(() => {
-    relaunchApp(reason)
-    // Normal quit preserves renderer scrollback, PTY teardown, stats flush and final daemon checkpoints.
-    quitProcess()
-  }, 150)
 }
 
 export function registerOrcaProfileActionHandlers(
@@ -143,7 +136,12 @@ export function registerOrcaProfileActionHandlers(
         throw new Error('local_profile_disabled_by_managed_policy')
       }
       const result = createLocalOrcaProfile(args)
-      initializeNewOrcaProfileState(result.profile.id, store.getSettings().telemetry)
+      initializeNewOrcaProfileState(
+        result.profile.id,
+        store.getSettings().telemetry,
+        undefined,
+        store.getSettings()
+      )
       return result
     }
   )
@@ -166,11 +164,11 @@ export function registerOrcaProfileActionHandlers(
       // Flush the source profile before switching the startup index; keep its writer alive through relaunch cleanup.
       await flushActiveProfileBeforeRelaunch(store)
       setActiveOrcaProfile(profileId)
-      await runBeforeProfileRelaunch(options.onBeforeRelaunch)
+      await runBeforeProfileRelaunch(options)
 
-      scheduleProfileRelaunch('profile-switch', event.sender)
-
-      return { status: 'relaunching' }
+      return {
+        status: scheduleProfileRelaunch('profile-switch', event.sender, 'profile-switched')
+      }
     }
   )
 
@@ -192,19 +190,20 @@ export function registerOrcaProfileActionHandlers(
           getProfileUserDataPath(),
           store,
           async () => {
-            await runBeforeProfileRelaunch(options.onBeforeRelaunch)
+            await runBeforeProfileRelaunch(options)
             scheduleProfileRelaunch('profile-transfer', event.sender)
           }
         )
         if (result.status === 'transferred') {
-          await runBeforeProfileRelaunch(options.onBeforeRelaunch)
+          await runBeforeProfileRelaunch(options)
+          let appExit: OrcaProfileAppExit
           try {
             setActiveOrcaProfile(args.targetProfileId)
           } finally {
             // The source has already changed and its writer cannot resume.
-            scheduleProfileRelaunch('profile-transfer', event.sender)
+            appExit = scheduleProfileRelaunch('profile-transfer', event.sender, 'project-moved')
           }
-          return { ...result, willRelaunch: true }
+          return { ...result, appExit }
         }
         return result
       }
@@ -243,7 +242,12 @@ export function registerOrcaProfileActionHandlers(
       rawArgs?: CreateCloudLinkedOrcaProfileArgs
     ): Promise<CreateCloudLinkedOrcaProfileResult> =>
       orcaAccount.createCloudLinked(createCloudLinkedProfileArgsFromUnknown(rawArgs), (profileId) =>
-        initializeNewOrcaProfileState(profileId, store.getSettings().telemetry)
+        initializeNewOrcaProfileState(
+          profileId,
+          store.getSettings().telemetry,
+          undefined,
+          store.getSettings()
+        )
       )
   )
 
