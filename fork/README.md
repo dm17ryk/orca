@@ -29,7 +29,9 @@ stable release gets rebuilt here with those changes on top.
 - `.github/workflows/fork-release.yml` takes the latest upstream stable tag `T`, checks
   it out on `release/v<version>-dm.1`, applies the patches with `git am --3way`, and
   builds an unsigned Windows installer. It publishes that as the `v<version>-dm.1` release,
-  which the in-app updater reads.
+  which the in-app updater reads. A build that left out a patch stays a draft release, which the
+  updater does not see. (A GitHub prerelease would not do: the updater picks releases from the
+  Atom feed by tag, and 0003 reads `-dm.N` tags as stable versions.)
 - The orcad template, the Windows agent-browser driver and the two Windows ripgrep binaries
   come from the official `T` installer, not from npm. The template pins their checksums,
   so the workflow copies the official bytes before packaging.
@@ -131,8 +133,9 @@ git -C ../orca-patch-test am --3way "$PWD"/fork/patches/*.patch
 When the next upstream stable tag comes out, the release job applies the series one patch at a
 time with `git am --3way`. 0001-0003 are required: if one of them no longer applies, the job
 fails before anything is built. A carried-PR patch (0004 and later) that no longer applies is
-skipped: the release is still built and published, its notes list the skipped patches, and the
-job opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
+skipped: the release is still built, but kept as a draft that the updater does not see, so no
+install loses a patch's feature. Its notes list the skipped patches, and the job
+opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
 names patches cut on top of another one (`0009 0004`): such a patch is skipped together with the
 patch it needs, so it never applies half a feature. Add a line there when a new patch is cut on top
 of another carried patch. A failed scheduled run
