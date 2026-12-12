@@ -1,7 +1,8 @@
-From fca5e32b7a2d6633a955207e98294afd28af0664 Mon Sep 17 00:00:00 2001
+From e09ab3c3bb59c67b90019503a61b530edc6eabc5 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sat, 5 Dec 2026 23:30:38 +0200
-Subject: [PATCH] fix(fork): read -dm.N release tags as their upstream version
+Subject: [PATCH 03/14] fix(fork): read -dm.N release tags as their upstream
+ version
 
 Fork releases are tagged v<upstream version>-dm.<n>, but the app inside
 carries the plain upstream version. The updater read the tag as a
@@ -12,15 +13,9 @@ Release-notes links keep a fork tag's suffix, and a plain stable version
 links its first fork build, v<version>-dm.1, so the link exists.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
----
- .../updater-daemon-protocol-guard.test.ts     | 30 +++++++++++++++++++
- .../releases/updater-prerelease-feed.ts       |  8 ++---
- src/shared/updater/release-channel.test.ts    | 17 +++++++++++
- src/shared/updater/release-channel.ts         | 15 ++++++++--
- 4 files changed, 64 insertions(+), 6 deletions(-)
 
 diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
-index f412da7440f..b4e3a157abb 100644
+index 7f0bcc84b99..17fc839dca3 100644
 --- a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 +++ b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 @@ -161,4 +161,34 @@ describe.each(LEGS)('daemon protocol guard on $platform $arch', ({ platform, arc
@@ -59,10 +54,10 @@ index f412da7440f..b4e3a157abb 100644
 +  })
  })
 diff --git a/src/main/updater/releases/updater-prerelease-feed.ts b/src/main/updater/releases/updater-prerelease-feed.ts
-index 91b51ed8e9c..e48e7f68d3b 100644
+index 9f1c24d1275..6e62cbba503 100644
 --- a/src/main/updater/releases/updater-prerelease-feed.ts
 +++ b/src/main/updater/releases/updater-prerelease-feed.ts
-@@ -13,11 +13,11 @@ import {
+@@ -14,11 +14,11 @@ import {
    type ReleaseDelayResult
  } from './updater-release-delay'
  
@@ -79,17 +74,19 @@ index 91b51ed8e9c..e48e7f68d3b 100644
  type ReleaseFeedTag = DatedReleaseTag
  
 diff --git a/src/shared/updater/release-channel.test.ts b/src/shared/updater/release-channel.test.ts
-index 86ffe0ecff5..eb24e4d8e0b 100644
+index 24bf261212b..9d24e588ba7 100644
 --- a/src/shared/updater/release-channel.test.ts
 +++ b/src/shared/updater/release-channel.test.ts
-@@ -1,13 +1,30 @@
- import { describe, expect, it } from 'vitest'
- import {
+@@ -3,15 +3,32 @@ import {
    MAIN_RELEASE_REPO,
+   WINDOWS_ARM64_UPDATE_CHANNEL,
+   WINDOWS_X64_UPDATE_CHANNEL,
 +  getReleaseNotesUrlForVersion,
    getReleaseRepoForChannel,
+   getUpdateManifestNamesForPlatform,
    getVersionChannel,
    hasDedicatedReleaseRepo,
+   hasInstallableArtifactForPlatform,
    isReleaseChannel,
 +  normalizeTagToVersion,
    parseDevBuildStamp
@@ -114,10 +111,10 @@ index 86ffe0ecff5..eb24e4d8e0b 100644
  describe('retired daily release channel', () => {
    const legacyDailyVersion = '1.4.178-daily.202611281200'
 diff --git a/src/shared/updater/release-channel.ts b/src/shared/updater/release-channel.ts
-index 719754d5435..0f4e78923a5 100644
+index 85ce0bb7dcc..1a29bc945ce 100644
 --- a/src/shared/updater/release-channel.ts
 +++ b/src/shared/updater/release-channel.ts
-@@ -89,8 +89,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
+@@ -92,8 +92,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
    return CHANNEL_RELEASE_REPOS[channel]
  }
  
@@ -131,7 +128,7 @@ index 719754d5435..0f4e78923a5 100644
  }
  
  /** Timestamp versions prevent electron-updater treating successive builds as identical (1.4.160-hourly.202607281400). */
-@@ -163,10 +167,17 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
+@@ -166,10 +170,17 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
    const channel = version ? getVersionChannel(version) : null
    const repo = channel ? getReleaseRepoForChannel(channel) : MAIN_RELEASE_REPO
    return version
@@ -150,6 +147,3 @@ index 719754d5435..0f4e78923a5 100644
  /** Require each platform’s updater manifest: missing/in-progress platform legs must not offer picker entries whose downloads 404. */
  const PLATFORM_UPDATE_MANIFESTS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
    darwin: ['latest-mac.yml'],
--- 
-2.56.1.windows.1
-

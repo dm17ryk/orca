@@ -1,7 +1,7 @@
-From 87752ca0cc6f28cafe022fdf542522ed5f81c907 Mon Sep 17 00:00:00 2001
+From ba86629a1039c41ab25aaba678c23bae41ff6268 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sat, 5 Dec 2026 04:45:49 +0200
-Subject: [PATCH] chore(fork): build unsigned releases from dm17ryk/orca
+Subject: [PATCH 01/14] chore(fork): build unsigned releases from dm17ryk/orca
 
 - Updater release feeds (GitHub latest, release feed, asset readiness, main release repo) point at dm17ryk/orca.
 - Windows build is unsigned: no publisherName, updater signature check off.
@@ -9,22 +9,22 @@ Subject: [PATCH] chore(fork): build unsigned releases from dm17ryk/orca
 - Version 1.4.214-dm.1 (prerelease suffix keeps fork builds on their own version line).
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
----
- config/electron-builder.config.cjs                  | 13 +++++++------
- src/main/updater/lifecycle/updater-setup.ts         |  2 +-
- .../releases/updater-daemon-protocol-guard.test.ts  |  2 +-
- .../releases/updater-latest-stable-release.ts       |  2 +-
- .../releases/updater-release-feed-fetch.test.ts     |  2 +-
- .../updater/releases/updater-release-feed-fetch.ts  |  2 +-
- .../updater/releases/updater-release-readiness.ts   |  2 +-
- src/shared/updater/release-channel.ts               |  6 +++---
- 8 files changed, 16 insertions(+), 15 deletions(-)
 
 diff --git a/config/electron-builder.config.cjs b/config/electron-builder.config.cjs
-index 11e774efc3..6dac0d8970 100644
+index 3c622c0b340..35afc1ef0ba 100644
 --- a/config/electron-builder.config.cjs
 +++ b/config/electron-builder.config.cjs
-@@ -798,11 +798,12 @@ module.exports = {
+@@ -148,9 +148,6 @@ const {
+ } = require('./scripts/desktop-distribution/macos/thin-macos-fat-binaries.cjs')
+ const { generateNodeCompileCache } = require('./scripts/generate-node-compile-cache.cjs')
+ 
+-// Accept both the current SignPath certificate and Azure Artifact Signing so every release is a valid bridge.
+-const WINDOWS_RELEASE_PUBLISHER_NAMES = ['SignPath Foundation', 'Lovecast Inc. d/b/a Stably AI']
+-
+ // Dev channels need release bundle ID/signature/notarization so Squirrel.Mac accepts updates and macOS retains app identity.
+ const isMacHourly = process.env.ORCA_MAC_HOURLY === '1'
+ const isMacAdhoc = process.env.ORCA_MAC_ADHOC === '1'
+@@ -867,11 +864,12 @@ module.exports = {
      // SignPath signs Windows installers after packaging, so set release publisherName explicitly.
      // Unsigned dev channels omit it or updater signature checks reject dev updates and return to stable.
      // Sign hook signs nothing: it relays transient NSIS uninstaller files to CI SignPath; unset relay env leaves local/dev builds inert.
@@ -32,7 +32,7 @@ index 11e774efc3..6dac0d8970 100644
 +    // signature check; the updater then trusts whatever dm17ryk/orca releases publish.
      signtoolOptions: {
 -      sign: signWindowsUninstallerViaSignPath,
--      ...(isWinDevChannel ? {} : { publisherName: 'SignPath Foundation' })
+-      ...(isWinDevChannel ? {} : { publisherName: WINDOWS_RELEASE_PUBLISHER_NAMES })
 +      sign: signWindowsUninstallerViaSignPath
      },
 -    ...(isWinDevChannel ? { verifyUpdateCodeSignature: false } : {}),
@@ -40,7 +40,7 @@ index 11e774efc3..6dac0d8970 100644
      extraResources: [
        ...commonExtraResources,
        ...createPlatformRustHelperResources('win32'),
-@@ -1054,10 +1055,10 @@ module.exports = {
+@@ -1130,10 +1128,10 @@ module.exports = {
    npmRebuild: true,
    publish: {
      provider: 'github',
@@ -54,11 +54,54 @@ index 11e774efc3..6dac0d8970 100644
      ...getWindowsUpdateChannelPublishOptions()
    }
  }
+diff --git a/config/scripts/windows-package-architecture.test.mjs b/config/scripts/windows-package-architecture.test.mjs
+index 714152a81dd..f63ef07b20d 100644
+--- a/config/scripts/windows-package-architecture.test.mjs
++++ b/config/scripts/windows-package-architecture.test.mjs
+@@ -2,7 +2,6 @@ import { createRequire } from 'node:module'
+ import { describe, expect, it } from 'vitest'
+ 
+ const require = createRequire(import.meta.url)
+-const { parseDn } = require('builder-util-runtime')
+ const {
+   applyWindowsInstallerArchiveFilter,
+   getWindowsInstallerArtifactName,
+@@ -69,25 +68,12 @@ describe('Windows package architecture', () => {
+     expect(customEnv.ELECTRON_BUILDER_7Z_FILTER).toBe('BCJ')
+   })
+ 
+-  it('configures dual bridge publisherName for release builds and omits it on unsigned dev channels', () => {
++  // Fork patch: dm17ryk/orca builds are unsigned on every channel, so no build names a publisher
++  // and the updater skips its signature check.
++  it('omits publisherName and the update signature check on every channel', () => {
+     const releaseConfig = loadBuilderConfigWithEnv({})
+-    expect(releaseConfig.win.signtoolOptions.publisherName).toEqual([
+-      'SignPath Foundation',
+-      'Lovecast Inc. d/b/a Stably AI'
+-    ])
+-    expect(releaseConfig.win.verifyUpdateCodeSignature).toBeUndefined()
+-
+-    // Prove electron-updater's CN-only comparison matches both SignPath and the Azure certificate subject.
+-    const signPathSubject = parseDn(
+-      'CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US'
+-    )
+-    const azureSubject = parseDn(
+-      'CN=Lovecast Inc. d/b/a Stably AI, O=Lovecast Inc. d/b/a Stably AI, L=San Francisco, S=California, C=US'
+-    )
+-    const publishers = releaseConfig.win.signtoolOptions.publisherName
+-    expect(publishers.every((name) => parseDn(name).size === 0)).toBe(true)
+-    expect(publishers.includes(signPathSubject.get('CN'))).toBe(true)
+-    expect(publishers.includes(azureSubject.get('CN'))).toBe(true)
++    expect(releaseConfig.win.signtoolOptions.publisherName).toBeUndefined()
++    expect(releaseConfig.win.verifyUpdateCodeSignature).toBe(false)
+ 
+     for (const devEnv of [
+       { ORCA_WIN_HOURLY: '1', ORCA_HOURLY_BUILD_VERSION: '1.4.306-hourly.202612110100' },
 diff --git a/src/main/updater/lifecycle/updater-setup.ts b/src/main/updater/lifecycle/updater-setup.ts
-index b93d981e13..d5cfaa296d 100644
+index 339963c749e..c393731c238 100644
 --- a/src/main/updater/lifecycle/updater-setup.ts
 +++ b/src/main/updater/lifecycle/updater-setup.ts
-@@ -226,7 +226,7 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
+@@ -227,7 +227,7 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
      // Security: never re-add a verifyUpdateCodeSignature override — a no-op disables electron-updater's built-in Authenticode check and accepts any installer.
      if (this.activeUpdateSource === 'release') {
        autoUpdater.setFeedURL(
@@ -68,7 +111,7 @@ index b93d981e13..d5cfaa296d 100644
      }
      if (this.autoUpdaterInitialized) {
 diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
-index 74ae898b01..f412da7440 100644
+index b81a96bbe7e..7f0bcc84b99 100644
 --- a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 +++ b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 @@ -10,7 +10,7 @@ vi.mock('electron', () => ({ net: { fetch: netFetchMock, request: netRequestMock
@@ -81,7 +124,7 @@ index 74ae898b01..f412da7440 100644
  
  const LEGS = [
 diff --git a/src/main/updater/releases/updater-latest-stable-release.ts b/src/main/updater/releases/updater-latest-stable-release.ts
-index 50c26d4b84..fd536ace8e 100644
+index 50c26d4b84d..fd536ace8e8 100644
 --- a/src/main/updater/releases/updater-latest-stable-release.ts
 +++ b/src/main/updater/releases/updater-latest-stable-release.ts
 @@ -9,7 +9,7 @@ import {
@@ -94,7 +137,7 @@ index 50c26d4b84..fd536ace8e 100644
  
  async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string | null> {
 diff --git a/src/main/updater/releases/updater-release-feed-fetch.test.ts b/src/main/updater/releases/updater-release-feed-fetch.test.ts
-index a122e5d8fe..c6be52f6f4 100644
+index a122e5d8fe8..c6be52f6f45 100644
 --- a/src/main/updater/releases/updater-release-feed-fetch.test.ts
 +++ b/src/main/updater/releases/updater-release-feed-fetch.test.ts
 @@ -6,7 +6,7 @@ vi.mock('electron', () => ({ net: { fetch: netFetchMock } }))
@@ -107,7 +150,7 @@ index a122e5d8fe..c6be52f6f4 100644
  
  const FEED = ['<feed>', ENTRY, '</feed>']
 diff --git a/src/main/updater/releases/updater-release-feed-fetch.ts b/src/main/updater/releases/updater-release-feed-fetch.ts
-index 322419270c..09e9f234a5 100644
+index 322419270c6..09e9f234a53 100644
 --- a/src/main/updater/releases/updater-release-feed-fetch.ts
 +++ b/src/main/updater/releases/updater-release-feed-fetch.ts
 @@ -4,7 +4,7 @@ import { compareVersions, isValidVersion } from './updater-fallback'
@@ -120,10 +163,10 @@ index 322419270c..09e9f234a5 100644
  const ENTRY_RE = /<entry>([\s\S]*?)<\/entry>/g
  const TAG_HREF_RE = /href="https:\/\/github\.com\/stablyai\/orca\/releases\/tag\/([^"]+)"/
 diff --git a/src/main/updater/releases/updater-release-readiness.ts b/src/main/updater/releases/updater-release-readiness.ts
-index 0827ed19c6..22a769aa7e 100644
+index 69f8eb28b27..01be6924ff8 100644
 --- a/src/main/updater/releases/updater-release-readiness.ts
 +++ b/src/main/updater/releases/updater-release-readiness.ts
-@@ -11,7 +11,7 @@ import { raceWithAbort } from './updater-release-delay'
+@@ -12,7 +12,7 @@ import { raceWithAbort } from './updater-release-delay'
  
  const inFlightAssetHeads = new Map<string, Promise<ReleaseReadiness>>()
  
@@ -133,7 +176,7 @@ index 0827ed19c6..22a769aa7e 100644
  
  export function getReleaseDownloadUrl(tag: string): string {
 diff --git a/src/shared/updater/release-channel.ts b/src/shared/updater/release-channel.ts
-index 3353c8fe2f..719754d543 100644
+index 18f5c3207f8..85ce0bb7dcc 100644
 --- a/src/shared/updater/release-channel.ts
 +++ b/src/shared/updater/release-channel.ts
 @@ -12,9 +12,9 @@ export const RELEASE_CHANNEL_LABELS: Readonly<Record<ReleaseChannel, string>> =
@@ -149,6 +192,3 @@ index 3353c8fe2f..719754d543 100644
  
  /** The dev channels, each published to its own repo rather than the main one. */
  const DEDICATED_REPO_CHANNELS = ['hourly', 'adhoc'] as const
--- 
-2.56.1.windows.1
-

@@ -1,13 +1,13 @@
-From f4d2dd535f683d5f6aeff30f2dce502bfd0d7a64 Mon Sep 17 00:00:00 2001
+From fc440026ce88949121246a02527f35c3613ca132 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH] fix(hooks): launch Claude's Windows hook exe directly in exec
- form (stablyai/orca#59672)
+Subject: [PATCH 11/14] fix(hooks): launch Claude's Windows hook exe directly
+ in exec form (stablyai/orca#59672)
 
 
 diff --git a/src/main/claude/hook-service-registration.test.ts b/src/main/claude/hook-service-registration.test.ts
 new file mode 100644
-index 000000000000..3cd655f92592
+index 00000000000..3cd655f9259
 --- /dev/null
 +++ b/src/main/claude/hook-service-registration.test.ts
 @@ -0,0 +1,34 @@
@@ -46,7 +46,7 @@ index 000000000000..3cd655f92592
 +  })
 +})
 diff --git a/src/main/claude/hook-service.ts b/src/main/claude/hook-service.ts
-index 18800767c584..5f74584e823a 100644
+index 18800767c58..5f74584e823 100644
 --- a/src/main/claude/hook-service.ts
 +++ b/src/main/claude/hook-service.ts
 @@ -28,6 +28,7 @@ import {
@@ -119,7 +119,7 @@ index 18800767c584..5f74584e823a 100644
        plan,
        process.platform !== 'win32'
 diff --git a/src/main/claude/hooks/claude-managed-event-hook.test.ts b/src/main/claude/hooks/claude-managed-event-hook.test.ts
-index 90df7940620f..b21a6f6dac8f 100644
+index 90df7940620..b21a6f6dac8 100644
 --- a/src/main/claude/hooks/claude-managed-event-hook.test.ts
 +++ b/src/main/claude/hooks/claude-managed-event-hook.test.ts
 @@ -1,6 +1,11 @@
@@ -168,7 +168,7 @@ index 90df7940620f..b21a6f6dac8f 100644
 +  })
 +})
 diff --git a/src/main/claude/hooks/claude-managed-event-hook.ts b/src/main/claude/hooks/claude-managed-event-hook.ts
-index 17add2556c39..8ca86322cafe 100644
+index 17add2556c3..8ca86322caf 100644
 --- a/src/main/claude/hooks/claude-managed-event-hook.ts
 +++ b/src/main/claude/hooks/claude-managed-event-hook.ts
 @@ -1,16 +1,26 @@
@@ -262,7 +262,7 @@ index 17add2556c39..8ca86322cafe 100644
  export function getPosixManagedEventHook(eventName: string, scriptPath: string): HookCommandConfig {
    return buildManagedCommandHook(
 diff --git a/src/main/claude/hooks/claude-profile-hook-target.ts b/src/main/claude/hooks/claude-profile-hook-target.ts
-index 99f49eacc095..97dfa523ee78 100644
+index 99f49eacc09..97dfa523ee7 100644
 --- a/src/main/claude/hooks/claude-profile-hook-target.ts
 +++ b/src/main/claude/hooks/claude-profile-hook-target.ts
 @@ -5,6 +5,9 @@ import type { AgentHookInstallStatus } from '../../../shared/agent-hook-listener
@@ -284,7 +284,7 @@ index 99f49eacc095..97dfa523ee78 100644
    }
  }
 diff --git a/src/main/claude/hooks/hook-settings.test.ts b/src/main/claude/hooks/hook-settings.test.ts
-index 3f7aaeea15b6..2b979b6325a5 100644
+index 3f7aaeea15b..2b979b6325a 100644
 --- a/src/main/claude/hooks/hook-settings.test.ts
 +++ b/src/main/claude/hooks/hook-settings.test.ts
 @@ -4,11 +4,17 @@ import type {
@@ -431,7 +431,7 @@ index 3f7aaeea15b6..2b979b6325a5 100644
  
  describe('POSIX Claude-compatible async PermissionRequest ownership', () => {
 diff --git a/src/main/claude/hooks/hook-settings.ts b/src/main/claude/hooks/hook-settings.ts
-index 1cf3846451f9..351f19ecccac 100644
+index 1cf3846451f..351f19eccca 100644
 --- a/src/main/claude/hooks/hook-settings.ts
 +++ b/src/main/claude/hooks/hook-settings.ts
 @@ -56,8 +56,8 @@ export const OPENCLAUDE_HOOK_SETTINGS: ClaudeCompatibleHookSettings = {
@@ -461,7 +461,7 @@ index 1cf3846451f9..351f19ecccac 100644
    // Without exec form, a bare exe path launches consistently across Git Bash, PowerShell and CreateProcess.
 diff --git a/src/main/claude/hooks/windows-hook-files.test.ts b/src/main/claude/hooks/windows-hook-files.test.ts
 new file mode 100644
-index 000000000000..8ba629ff3e22
+index 00000000000..8ba629ff3e2
 --- /dev/null
 +++ b/src/main/claude/hooks/windows-hook-files.test.ts
 @@ -0,0 +1,192 @@
@@ -658,7 +658,7 @@ index 000000000000..8ba629ff3e22
 +  })
 +})
 diff --git a/src/main/claude/hooks/windows-hook-files.ts b/src/main/claude/hooks/windows-hook-files.ts
-index 696db50fa847..4045755a1795 100644
+index 696db50fa84..4045755a179 100644
 --- a/src/main/claude/hooks/windows-hook-files.ts
 +++ b/src/main/claude/hooks/windows-hook-files.ts
 @@ -17,6 +17,7 @@ import {

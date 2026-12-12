@@ -1,15 +1,15 @@
-From 64724c2f477e7e4c774da0dd28fb5d35f782b804 Mon Sep 17 00:00:00 2001
+From 87bc48cc1a04e6623bbbe0865121578d7a8004dc Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:53 +0200
-Subject: [PATCH] feat(native-chat): option to swap Enter and Shift+Enter in
- the chat composer (fork only)
+Subject: [PATCH 09/14] feat(native-chat): option to swap Enter and Shift+Enter
+ in the chat composer (fork only)
 
 
 diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
-index e9e9c20a3ead..0d5be0442b4b 100644
+index cff10b146df..df5da0478ba 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
-@@ -13,6 +13,7 @@ import type { NativeChatComposerInput } from './native-chat-composer-input'
+@@ -14,6 +14,7 @@ import type { NativeChatComposerInput } from './native-chat-composer-input'
  import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
  import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
  import { isMacPlatform } from '../../pane/routing/native-chat-shortcut'
@@ -17,7 +17,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
  import type { NativeChatMentionFiles } from '../pickers/use-native-chat-mention-files'
  import type { NativeChatComposerSendIntent } from '../submit/native-chat-composer-send-intent'
  import {
-@@ -27,8 +28,13 @@ export type UseNativeChatComposerKeyDownArgs = {
+@@ -28,8 +29,13 @@ export type UseNativeChatComposerKeyDownArgs = {
    autocomplete: ComposerAutocomplete
    mentionFiles: NativeChatMentionFiles
    completeMention: (path: string) => void
@@ -33,7 +33,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
    activeSuggestion: number
    draft: string
    /** Image chips count as composer content, like typed text. */
-@@ -75,6 +81,7 @@ export function useNativeChatComposerKeyDown({
+@@ -76,6 +82,7 @@ export function useNativeChatComposerKeyDown({
    // Read through a ref: the transcript changes on every streamed frame.
    const recallRef = useRef(recall)
    recallRef.current = recall
@@ -41,7 +41,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
    return useCallback(
      (event) => {
        if (isComposing() || event.nativeEvent.isComposing || event.keyCode === 229) {
-@@ -89,7 +96,14 @@ export function useNativeChatComposerKeyDown({
+@@ -90,7 +97,14 @@ export function useNativeChatComposerKeyDown({
        if (event.key === 'Escape' && event.defaultPrevented && autocomplete.mode === 'none') {
          return
        }
@@ -57,7 +57,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
          return
        }
  
-@@ -106,7 +120,7 @@ export function useNativeChatComposerKeyDown({
+@@ -107,7 +121,7 @@ export function useNativeChatComposerKeyDown({
            return
          }
          // Shift keeps its own meaning: a newline for Enter, focus back for Tab.
@@ -66,7 +66,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
          if (picks && items.length > 0) {
            event.preventDefault()
            if (autocomplete.mode === 'mention') {
-@@ -143,6 +157,7 @@ export function useNativeChatComposerKeyDown({
+@@ -144,6 +158,7 @@ export function useNativeChatComposerKeyDown({
          }
          return
        }
@@ -74,7 +74,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
        // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
        const recallingDown =
          event.key === 'ArrowDown' &&
-@@ -150,7 +165,7 @@ export function useNativeChatComposerKeyDown({
+@@ -151,7 +166,7 @@ export function useNativeChatComposerKeyDown({
        if (
          autocomplete.mode === 'none' &&
          !recallingDown &&
@@ -83,7 +83,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
        ) {
          event.preventDefault()
          return
-@@ -165,7 +180,7 @@ export function useNativeChatComposerKeyDown({
+@@ -166,7 +181,7 @@ export function useNativeChatComposerKeyDown({
          }
          return
        }
@@ -92,7 +92,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
          event.preventDefault()
          if (!modified) {
            send()
-@@ -225,6 +240,7 @@ export function useNativeChatComposerKeyDown({
+@@ -226,6 +241,7 @@ export function useNativeChatComposerKeyDown({
        send,
        steerHead,
        chordSteersHead,
@@ -100,7 +100,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
        setActiveSuggestion,
        setCaret,
        setDraft
-@@ -232,11 +248,13 @@ export function useNativeChatComposerKeyDown({
+@@ -233,11 +249,13 @@ export function useNativeChatComposerKeyDown({
    )
  }
  
@@ -116,7 +116,7 @@ index e9e9c20a3ead..0d5be0442b4b 100644
      (key !== 'Enter' && key !== 'Tab' && key !== 'ArrowDown' && key !== 'ArrowRight') ||
      !input?.applyTextEdit ||
 diff --git a/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts b/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts
-index fdf4d7578d0b..725f8c97c285 100644
+index fdf4d7578d0..725f8c97c28 100644
 --- a/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts
 +++ b/src/renderer/src/components/native-chat/composer/pickers/use-native-chat-mention-chat-drill.ts
 @@ -32,8 +32,13 @@ export type NativeChatMentionChatDrill = {
@@ -169,7 +169,7 @@ index fdf4d7578d0b..725f8c97c285 100644
            }
            // Nothing to pick (still loading, or nothing matches) is no send either.
 diff --git a/src/renderer/src/components/native-chat/native-chat-composer-room.ts b/src/renderer/src/components/native-chat/native-chat-composer-room.ts
-index e0d9f64a1897..e322eaa82abb 100644
+index 4b0617ae780..c0bed6043a2 100644
 --- a/src/renderer/src/components/native-chat/native-chat-composer-room.ts
 +++ b/src/renderer/src/components/native-chat/native-chat-composer-room.ts
 @@ -178,7 +178,7 @@ export function useNativeChatComposerMentions(
@@ -191,10 +191,10 @@ index e0d9f64a1897..e322eaa82abb 100644
      [botIdOf, caret, chatPicker, chosen, drill, mentionFiles.files, query]
    )
 diff --git a/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx b/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
-index dae6a183aa67..07c4d3d3caf7 100644
+index c2b943d7e8c..4c206b1ec4f 100644
 --- a/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
 +++ b/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
-@@ -67,6 +67,7 @@ export function ChatBehaviorSetting({
+@@ -70,6 +70,7 @@ export function ChatBehaviorSetting({
      entries.markNewMessages,
      entries.linkPreviews,
      entries.composerSpellcheck,
@@ -202,7 +202,7 @@ index dae6a183aa67..07c4d3d3caf7 100644
      entries.composerMarkdown,
      entries.composerDetails,
      entries.promptSuggestions,
-@@ -81,6 +82,7 @@ export function ChatBehaviorSetting({
+@@ -84,6 +85,7 @@ export function ChatBehaviorSetting({
    const markNewMessages = nativeChatMarksNewMessages(settings)
    const linkPreviewsEnabled = settings.nativeChatLinkPreviews !== false
    const composerSpellcheckEnabled = settings.nativeChatComposerSpellcheck !== false
@@ -210,7 +210,7 @@ index dae6a183aa67..07c4d3d3caf7 100644
    const composerMarkdownEnabled = settings.nativeChatComposerMarkdown !== false
    const composerDetailsShown = settings.nativeChatComposerDetails === true
    const promptSuggestions = nativeChatShowsPromptSuggestions(settings)
-@@ -239,6 +241,20 @@ export function ChatBehaviorSetting({
+@@ -256,6 +258,20 @@ export function ChatBehaviorSetting({
            }
          />
        </SearchableSetting>
@@ -232,7 +232,7 @@ index dae6a183aa67..07c4d3d3caf7 100644
          {...entries.composerMarkdown}
          id={entries.composerMarkdown.targetSectionId}
 diff --git a/src/renderer/src/components/settings/chat/chat-behavior-search.ts b/src/renderer/src/components/settings/chat/chat-behavior-search.ts
-index bbf1b3cdd592..d22e86139f1f 100644
+index bbf1b3cdd59..d22e86139f1 100644
 --- a/src/renderer/src/components/settings/chat/chat-behavior-search.ts
 +++ b/src/renderer/src/components/settings/chat/chat-behavior-search.ts
 @@ -169,6 +169,27 @@ export const getChatBehaviorEntriesByKey = createLocalizedCatalog(() => ({
@@ -264,10 +264,10 @@ index bbf1b3cdd592..d22e86139f1f 100644
      targetSectionId: 'chat-composer-markdown',
      title: translate(
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index a75b364e8351..56b819215bab 100644
+index 1ce5a541ebe..f5252f6e71f 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -23902,6 +23902,10 @@
+@@ -25169,6 +25169,10 @@
          "composerSpellcheckCopy": "Unterstreicht falsch geschriebene Wörter und wendet Textersetzungen des Systems im Nachrichtenfeld an. Schalte es aus, um beides hier zu stoppen, ohne es systemweit zu ändern.",
          "composerSpellcheckSearchSpelling": "Rechtschreibprüfung",
          "composerSpellcheckSearchAutocorrect": "Autokorrektur",
@@ -279,10 +279,10 @@ index a75b364e8351..56b819215bab 100644
          "usageLimitContinueCopy": "Orca sendet „Continue where you left off. Retry with the same models you were using, including for subagents.“, wenn das Limit zurückgesetzt wird. Gilt für alle Chats mit bekannter Zurücksetzungszeit.",
          "usageLimitContinueSearchLimit": "Nutzungslimit",
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 9ef6c916888b..0742990d24e9 100644
+index 719f97ddcf5..0d0a5ad740b 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -24884,6 +24884,10 @@
+@@ -25593,6 +25593,10 @@
          "composerSpellcheckCopy": "Underlines misspelled words and applies system text replacements in the message box. Turn off to stop both here without changing them system-wide.",
          "composerSpellcheckSearchSpelling": "spellcheck",
          "composerSpellcheckSearchAutocorrect": "autocorrect",
@@ -294,10 +294,10 @@ index 9ef6c916888b..0742990d24e9 100644
          "usageLimitContinueCopy": "Orca sends \"Continue where you left off. Retry with the same models you were using, including for subagents.\" when the limit resets. Applies to all chats with a known reset time.",
          "usageLimitContinueSearchLimit": "usage limit",
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index bb1fd2dc28ad..3701c3f0d424 100644
+index fc940abc969..17b8895b283 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -23335,6 +23335,10 @@
+@@ -24474,6 +24474,10 @@
          "composerSpellcheckCopy": "Subraya las palabras mal escritas y aplica los reemplazos de texto del sistema en el cuadro de mensaje. Desactívalo para detener ambos aquí sin cambiarlos en todo el sistema.",
          "composerSpellcheckSearchSpelling": "corrector ortográfico",
          "composerSpellcheckSearchAutocorrect": "autocorrección",
@@ -309,10 +309,10 @@ index bb1fd2dc28ad..3701c3f0d424 100644
          "usageLimitContinueUpdateFailed": "No se pudo actualizar el ajuste en {{host}}.",
          "openedPullRequestsSearchPr": "PR",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 28c6dd3688ad..f398c14cf32e 100644
+index c3e488f9beb..2659bec7e9a 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -23892,6 +23892,10 @@
+@@ -25214,6 +25214,10 @@
          "composerSpellcheckCopy": "Souligne les mots mal orthographiés et applique les remplacements de texte du système dans la zone de message. Désactivez cette option pour arrêter les deux ici sans les modifier dans tout le système.",
          "composerSpellcheckSearchSpelling": "orthographe",
          "composerSpellcheckSearchAutocorrect": "correction automatique",
@@ -324,10 +324,10 @@ index 28c6dd3688ad..f398c14cf32e 100644
          "usageLimitContinueCopy": "Orca envoie « Continue where you left off. Retry with the same models you were using, including for subagents. » quand la limite est réinitialisée. S’applique à tous les chats dont l’heure de réinitialisation est connue.",
          "usageLimitContinueSearchLimit": "limite d’utilisation",
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 6391b2a1129b..788920a5b8e9 100644
+index 1d7317ef4ac..7c0563ffaf6 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -22846,6 +22846,10 @@
+@@ -24253,6 +24253,10 @@
          "composerSpellcheckCopy": "メッセージ欄で、スペルミスのある単語に下線を引き、システムのテキスト置換を適用します。オフにすると、システム全体の設定は変えずに、ここでの両方の機能を停止します。",
          "composerSpellcheckSearchSpelling": "スペルチェック",
          "composerSpellcheckSearchAutocorrect": "自動修正",
@@ -336,13 +336,13 @@ index 6391b2a1129b..788920a5b8e9 100644
 +        "composerSwapEnterSearchNewline": "改行",
 +        "composerSwapEnterSearchSend": "送信",
          "usageLimitContinueUnsupported": "この設定を変更するには、{{host}} の Orca を更新してください。",
-         "usageLimitContinueUpdateFailed": "{{host}} の設定を更新できませんでした。"
-       },
+         "usageLimitContinueUpdateFailed": "{{host}} の設定を更新できませんでした。",
+         "usageLimitContinueForcedBySwitching": "「アカウントを自動で切り替え」がオンの間は常にオンになります。",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index d24f03fec24d..cee6137865d5 100644
+index 005c20a0efb..72e6ccc23fb 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -23101,6 +23101,10 @@
+@@ -24225,6 +24225,10 @@
          "composerSpellcheckCopy": "메시지 입력란에서 틀린 단어에 밑줄을 긋고 시스템 텍스트 대치를 적용합니다. 끄면 시스템 전체 설정은 바꾸지 않고 이곳에서만 둘 다 중지합니다.",
          "composerSpellcheckSearchSpelling": "맞춤법 검사",
          "composerSpellcheckSearchAutocorrect": "자동 고침",
@@ -354,10 +354,10 @@ index d24f03fec24d..cee6137865d5 100644
          "usageLimitContinueCopy": "한도가 재설정되면 Orca가 \"Continue where you left off. Retry with the same models you were using, including for subagents.\"를 보냅니다. 재설정 시간을 알 수 있는 모든 채팅에 적용됩니다.",
          "usageLimitContinueSearchLimit": "사용 한도",
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 0f686f9260a1..92d6b3ac1ea5 100644
+index a12eeaf74ab..29a880780e7 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -25067,6 +25067,10 @@
+@@ -26439,6 +26439,10 @@
          "composerSpellcheckCopy": "Sublinha palavras com erros de ortografia e aplica as substituições de texto do sistema na caixa de mensagem. Desative para interromper ambas aqui sem alterá-las no sistema todo.",
          "composerSpellcheckSearchSpelling": "verificação ortográfica",
          "composerSpellcheckSearchAutocorrect": "correção automática",
@@ -366,13 +366,13 @@ index 0f686f9260a1..92d6b3ac1ea5 100644
 +        "composerSwapEnterSearchNewline": "nova linha",
 +        "composerSwapEnterSearchSend": "enviar",
          "usageLimitContinueUnsupported": "Atualize o Orca em {{host}} para alterar esta configuração lá.",
-         "usageLimitContinueUpdateFailed": "Não foi possível atualizar a configuração em {{host}}."
-       },
+         "usageLimitContinueUpdateFailed": "Não foi possível atualizar a configuração em {{host}}.",
+         "usageLimitContinueForcedBySwitching": "Sempre ativado enquanto Trocar de conta automaticamente estiver ativado.",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 5b6b785cbbbe..356024bdf7ed 100644
+index 00f47752eec..86aa538a335 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -25316,6 +25316,10 @@
+@@ -26062,6 +26062,10 @@
          "composerSpellcheckCopy": "Подчёркивает слова с ошибками и применяет системные замены текста в поле сообщения. Выключите, чтобы отключить и то и другое здесь, не меняя их во всей системе.",
          "composerSpellcheckSearchSpelling": "проверка орфографии",
          "composerSpellcheckSearchAutocorrect": "автозамена",
@@ -384,10 +384,10 @@ index 5b6b785cbbbe..356024bdf7ed 100644
          "usageLimitContinueCopy": "Orca отправляет \"Continue where you left off. Retry with the same models you were using, including for subagents.\", когда лимит сбрасывается. Применяется ко всем чатам с известным временем сброса.",
          "usageLimitContinueSearchLimit": "лимит использования",
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 8c9c34659aa7..e40b32bf886d 100644
+index 6bdea385bce..d32147078d7 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -23912,6 +23912,10 @@
+@@ -25177,6 +25177,10 @@
          "composerSpellcheckCopy": "Mesaj kutusunda yanlış yazılan sözcüklerin altını çizer ve sistemde tanımlı metin değiştirme kurallarını uygular. Kapatırsanız her iki özellik de yalnızca burada devre dışı kalır; sistem ayarları değişmez.",
          "composerSpellcheckSearchSpelling": "yazım denetimi",
          "composerSpellcheckSearchAutocorrect": "otomatik düzeltme",
@@ -399,10 +399,10 @@ index 8c9c34659aa7..e40b32bf886d 100644
          "usageLimitContinueCopy": "Sınır sıfırlandığında Orca, “Continue where you left off. Retry with the same models you were using, including for subagents.” mesajını gönderir. Bu ayar, sıfırlama zamanı bilinen tüm sohbetler için geçerlidir.",
          "usageLimitContinueSearchLimit": "kullanım sınırı",
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 78bdfea3e49d..64c54cbba70b 100644
+index 122dc7f767a..05fd359b843 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -23556,6 +23556,10 @@
+@@ -25509,6 +25509,10 @@
          "composerSpellcheckCopy": "在訊息輸入框中為拼錯的字加上底線，並套用系統的文字替換。關閉後只會在這裡停用這兩項功能，不會變更系統層級的設定。",
          "composerSpellcheckSearchSpelling": "拼字檢查",
          "composerSpellcheckSearchAutocorrect": "自動修正",
@@ -414,10 +414,10 @@ index 78bdfea3e49d..64c54cbba70b 100644
          "usageLimitContinueCopy": "上限重設時，Orca 會傳送「Continue where you left off. Retry with the same models you were using, including for subagents.」。適用於所有已知重設時間的聊天。",
          "usageLimitContinueSearchLimit": "用量上限",
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index bc022d551477..6862a7b3c486 100644
+index 3755596e8c6..7637169176b 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -22914,6 +22914,10 @@
+@@ -24262,6 +24262,10 @@
          "composerSpellcheckCopy": "在消息框中为拼写错误的单词添加下划线，并应用系统文本替换。关闭后只会在这里停用这两项功能，不会更改系统范围的设置",
          "composerSpellcheckSearchSpelling": "拼写检查",
          "composerSpellcheckSearchAutocorrect": "自动更正",
@@ -429,7 +429,7 @@ index bc022d551477..6862a7b3c486 100644
          "ciResultLinesTitle": "CI 结果提示",
          "ciResultLinesCopy": "当智能体创建或推送过的拉取请求上的 CI 运行完成时，在聊天中显示一行提示",
 diff --git a/src/shared/native-chat/settings/native-chat-appearance-settings.ts b/src/shared/native-chat/settings/native-chat-appearance-settings.ts
-index e107bad828bc..30abd0576493 100644
+index e107bad828b..30abd057649 100644
 --- a/src/shared/native-chat/settings/native-chat-appearance-settings.ts
 +++ b/src/shared/native-chat/settings/native-chat-appearance-settings.ts
 @@ -41,6 +41,8 @@ export type NativeChatGlobalSettings = {
