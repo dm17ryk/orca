@@ -9,7 +9,10 @@ name: Fork release
 #   3. Take the orcad template, the mobile web page, the Windows agent-browser driver and the two
 #      Windows ripgrep binaries from the official T installer. The template pins their checksums,
 #      so the phone page is upstream's even where the patches change the phone composer.
-#   4. Build, package and publish the installer. The updater reads the release marked latest.
+#   4. Build, package and publish the installer. The updater reads the release marked latest. A
+#      build that left out a patch stays a draft release, so the updater never replaces a complete
+#      fork build with it. The `rebuild` run after the patches are refreshed publishes the
+#      complete build.
 #
 # A tag that already has its v<version>-dm.1 release here is skipped, unless `rebuild` is set:
 # then the build is published as the next free v<version>-dm.<n>. The app inside carries the
@@ -293,15 +296,21 @@ jobs:
             -m "build: ${RELEASE} sources (stablyai/orca ${TAG} at ${source} plus fork/patches)")"
           git push --force origin "${commit}:refs/heads/release/${RELEASE}"
           notes="Fork build of stablyai/orca ${TAG} with the fork patches on top. Unsigned Windows installer; the updater skips the publisher check. Includes the official orcad template."
+          # A build without some patches would take their features away from every install it
+          # updates. It stays a draft: a GitHub prerelease would not help, because the updater picks
+          # releases from the Atom feed by tag, and patch 0003 reads -dm.N tags as stable versions.
+          publish=(--latest)
           if [ -s "$RUNNER_TEMP/skipped-patches.txt" ]; then
             notes="${notes}"$'\n\n'"Fork patches left out of this build:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"
+            notes="${notes}"$'\n\n'"Kept as a draft, which the updater does not see. Download it from the draft to try it, or publish it by hand."
+            publish=(--draft)
           fi
           gh release create "$RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
             --target "release/${RELEASE}" \
             --title "Orca ${RELEASE#v} (fork of ${TAG})" \
             --notes "$notes" \
-            --latest \
+            "${publish[@]}" \
             dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
 
       - name: Open an issue for patches left out of the build
@@ -313,7 +322,7 @@ jobs:
         run: |
           set -euo pipefail
           title="Fork patches no longer apply to ${TAG}"
-          body="${RELEASE} was built without these patches. Refresh them on ${TAG} (see fork/README.md) and rebuild:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"$'\n\n'"Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          body="${RELEASE} was built without these patches, so it was kept as a draft the updater does not see. Refresh them on ${TAG} (see fork/README.md) and rebuild:"$'\n'"$(sed 's/^/- /' "$RUNNER_TEMP/skipped-patches.txt")"$'\n\n'"Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number,title --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
