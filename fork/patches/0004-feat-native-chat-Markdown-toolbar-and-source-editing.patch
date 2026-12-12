@@ -1,15 +1,15 @@
-From cce0f7204788602085cfcbaebf0bffbc82b0b323 Mon Sep 17 00:00:00 2001
+From a036d21e19fc35fe7855dae45772bc748a52207f Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
-Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
- chat composer (stablyai/orca#57368)
+Subject: [PATCH 04/14] feat(native-chat): Markdown toolbar and source editing
+ in the chat composer (stablyai/orca#57368)
 
 
 diff --git a/.oxlintrc.json b/.oxlintrc.json
-index 1517342ad19a..6c823b58f21f 100644
+index dccf4ad508f..82350dc62fa 100644
 --- a/.oxlintrc.json
 +++ b/.oxlintrc.json
-@@ -163,6 +163,27 @@
+@@ -289,6 +289,27 @@
          ]
        }
      },
@@ -38,7 +38,7 @@ index 1517342ad19a..6c823b58f21f 100644
        "files": ["src/main/backend/**/*.ts"],
        "excludeFiles": ["**/*.{test,spec}.{js,cjs,mjs,jsx,ts,tsx,mts,cts}", "**/__tests__/**"],
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
-index 22c31e8482ea..21af4c61ba0c 100644
+index fe896c4f181..e4e684bc0d5 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 @@ -1,4 +1,5 @@
@@ -47,7 +47,7 @@ index 22c31e8482ea..21af4c61ba0c 100644
  import { notifyNativeChatComposerState } from '../focus/native-chat-composer-mount'
  import type { NativeChatComposerInput } from './native-chat-composer-input'
  import { useCallback, useId, useLayoutEffect, useMemo, useRef } from 'react'
-@@ -358,6 +359,9 @@ export function NativeChatComposerField({
+@@ -368,6 +369,9 @@ export function NativeChatComposerField({
                  />
                ) : null}
              </div>
@@ -59,7 +59,7 @@ index 22c31e8482ea..21af4c61ba0c 100644
                  'flex flex-wrap items-center gap-2 pt-0.5',
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
 new file mode 100644
-index 000000000000..e6eb1c7a44f1
+index 00000000000..e6eb1c7a44f
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
 @@ -0,0 +1,73 @@
@@ -138,7 +138,7 @@ index 000000000000..e6eb1c7a44f1
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 new file mode 100644
-index 000000000000..5e310f26cb1a
+index 00000000000..5e310f26cb1
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 @@ -0,0 +1,29 @@
@@ -173,7 +173,7 @@ index 000000000000..5e310f26cb1a
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
 new file mode 100644
-index 000000000000..075106fd1ced
+index 00000000000..075106fd1ce
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
 @@ -0,0 +1,270 @@
@@ -449,7 +449,7 @@ index 000000000000..075106fd1ced
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx
 new file mode 100644
-index 000000000000..5d07c26ecba7
+index 00000000000..5d07c26ecba
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx
 @@ -0,0 +1,62 @@
@@ -517,7 +517,7 @@ index 000000000000..5d07c26ecba7
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownTableGrid.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownTableGrid.tsx
 new file mode 100644
-index 000000000000..f2b277cd24b3
+index 00000000000..f2b277cd24b
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownTableGrid.tsx
 @@ -0,0 +1,69 @@
@@ -592,7 +592,7 @@ index 000000000000..f2b277cd24b3
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx
 new file mode 100644
-index 000000000000..5f2f0c34640e
+index 00000000000..5f2f0c34640
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx
 @@ -0,0 +1,103 @@
@@ -701,7 +701,7 @@ index 000000000000..5f2f0c34640e
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbarButton.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbarButton.tsx
 new file mode 100644
-index 000000000000..84c4cf5bb229
+index 00000000000..84c4cf5bb22
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbarButton.tsx
 @@ -0,0 +1,32 @@
@@ -737,38 +737,9 @@ index 000000000000..84c4cf5bb229
 +    </Tooltip>
 +  )
 +}
-diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx
-index a9d9e5200a04..f00a93a93bc4 100644
---- a/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx
-+++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatPromptEditor.tsx
-@@ -5,6 +5,7 @@ import {
-   hasUnsavedNativeChatComposerDraftChange
- } from '../../drafts/native-chat-composer-draft-memory'
- import { useNativeChatPromptOpeningState } from './use-native-chat-prompt-opening-state'
-+import { nativeChatEditorTextCommands } from './native-chat-editor-text-commands'
- import { resolveNativeChatPastedText } from '../../paste/native-chat-composer-pasted-text-references'
- import { NativeChatPastedTextScopeProvider } from './native-chat-pasted-text-state'
- import {
-@@ -25,7 +26,6 @@ import {
- } from './native-chat-composer-editor-owner'
- import Placeholder from '@tiptap/extension-placeholder'
- import {
--  applyPromptTextChanges,
-   fileReferenceContent,
-   insertPromptMention,
-   NativeChatFileReference,
-@@ -341,7 +341,7 @@ function NativePromptEditor({
-                 to: promptTextPosition(doc, to ?? 0)
-               })
-             },
--            applyTextEdit: (edit) => applyPromptTextChanges(editor, edit),
-+            ...nativeChatEditorTextCommands(editor),
-             insertSkill: (from, to, token, path) => {
-               const { doc } = editor.state
-               const range = { from: promptTextPosition(doc, from), to: promptTextPosition(doc, to) }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-chunks.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-chunks.ts
 new file mode 100644
-index 000000000000..c7e99115233b
+index 00000000000..c7e99115233
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-chunks.ts
 @@ -0,0 +1,277 @@
@@ -1050,7 +1021,7 @@ index 000000000000..c7e99115233b
 +  }
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
-index 5c835fa08162..e518e9d268e8 100644
+index 5c835fa0816..e518e9d268e 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-decorations.ts
 @@ -9,7 +9,8 @@ const MARK_CLASS = {
@@ -1107,7 +1078,7 @@ index 5c835fa08162..e518e9d268e8 100644
    }
    const revealLine = (number: number): void => {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
-index b68526388663..9b460fb085fc 100644
+index b6852638866..9b460fb085f 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.test.ts
 @@ -1,6 +1,6 @@
@@ -1202,7 +1173,7 @@ index b68526388663..9b460fb085fc 100644
 +  })
  })
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts
-index 141330812b68..c8c1ccd05c45 100644
+index 141330812b6..c8c1ccd05c4 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-state.ts
 @@ -17,6 +17,8 @@ export type Styling = {
@@ -1275,7 +1246,7 @@ index 141330812b68..c8c1ccd05c45 100644
          chunk.to === newTail[index].to
      )
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
-index 58b87ec03755..b257a1485a41 100644
+index be27af00900..b9615a22208 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.test.ts
 @@ -32,12 +32,182 @@ describe('composer Markdown syntax', () => {
@@ -1461,13 +1432,13 @@ index 58b87ec03755..b257a1485a41 100644
 +    ).toEqual(['link:[__init__.py](x)', 'emphasis:_src/app.ts_'])
    })
  
-   it('finds headings inside quotes and lists, and survives a bare carriage return', () => {
+   it('preserves single tildes and only styles double tildes as strikethrough', () => {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
-index 4cdc5748312f..4c259ffa25fc 100644
+index 822081fafc8..0d8bfe137e4 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown-syntax.ts
-@@ -4,19 +4,36 @@ import remarkParse from 'remark-parse'
- import remarkGfm from 'remark-gfm'
+@@ -3,20 +3,36 @@ import { unified } from 'unified'
+ import remarkParse from 'remark-parse'
  import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
  import {
 -  fencedLines,
@@ -1482,6 +1453,7 @@ index 4cdc5748312f..4c259ffa25fc 100644
 +  type CodeBlock,
 +  type MarkdownChunk
 +} from './native-chat-composer-markdown-chunks'
+ import { doubleTildeStrikethrough } from '../../../../../../../shared/markdown/comment-markdown-remark-plugins'
  
 -export type MarkdownMark = 'strong' | 'emphasis' | 'strike' | 'code'
 +export type { CodeBlock, MarkdownChunk } from './native-chat-composer-markdown-chunks'
@@ -1494,7 +1466,6 @@ index 4cdc5748312f..4c259ffa25fc 100644
 +  | 'h3'
 +  | 'quote'
 +  | 'rule'
-+  | 'muted'
 +  | 'table'
 +  | 'table-header'
 +  | 'table-separator'
@@ -1504,12 +1475,12 @@ index 4cdc5748312f..4c259ffa25fc 100644
    /** A styled run; its `open`/`close` markers show only while the selection touches it. */
    marks: { mark: MarkdownMark; from: number; to: number; open: number; close: number }[]
    /** A line style; `marker` shows only while the caret is on the line. */
--  lines: { line: number; style: 'h1' | 'h2' | 'h3' | 'quote' | 'rule' | 'muted'; marker?: Range }[]
+-  lines: { line: number; style: 'h1' | 'h2' | 'h3' | 'quote' | 'rule'; marker?: Range }[]
 +  lines: { line: number; style: MarkdownLineStyle; marker?: Range }[]
    /** `-`, `*` or `+` drawn as a dot, and `[ ]`/`[x]` drawn as a checkbox, until the caret touches. */
    bullets: Range[]
    tasks: (Range & { checked: boolean })[]
-@@ -25,20 +42,29 @@ export type MarkdownSyntax = {
+@@ -25,25 +41,34 @@ export type MarkdownSyntax = {
  
  type Range = { from: number; to: number }
  
@@ -1521,7 +1492,17 @@ index 4cdc5748312f..4c259ffa25fc 100644
 -  info: Range
 -  language: string
 -  body: Range
-+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly)
+-}
+-
+-/** A blank-line separated block of the text, or one fenced code block. */
+-export type MarkdownChunk = { kind: 'markdown' | 'code'; line: number; from: number; to: number }
+-
+ // Disable setext underlines so typing `-` under text to start a bullet list does not flash it into a heading.
+ const parser = unified()
+   .data('micromarkExtensions', [{ disable: { null: ['setextUnderline'] } }])
+   .use(remarkParse)
+   .use([doubleTildeStrikethrough])
+   .use(remarkCjkFriendly)
 +
 +/** Every node of the text that has a place in it, as the preview reads it, parents first. */
 +export function markdownNodes(text: string): Nodes[] {
@@ -1535,22 +1516,19 @@ index 4cdc5748312f..4c259ffa25fc 100644
 +  }
 +  // GFM's bare-address pass can add nodes with no position, which no edit can use.
 +  return nodes.filter((node) => node.position)
- }
- 
--/** A blank-line separated block of the text, or one fenced code block. */
--export type MarkdownChunk = { kind: 'markdown' | 'code'; line: number; from: number; to: number }
++}
++
 +/** The characters a reader is shown, spaces aside. */
 +export function shownText(text: string): string {
 +  const read = (node: Nodes): string =>
 +    'children' in node ? node.children.map(read).join('') : 'value' in node ? node.value : ''
 +  return read(parser.parse(text.replaceAll('\r', ' '))).replace(/\s+/g, '')
 +}
- 
--const parser = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly)
++
  // Bigger blocks stay plain: parsing one costs about 3 ms per keystroke at this size.
  const MAX_PARSED_BLOCK = 5_000
  // Emphasis matching grows faster than the text with many delimiters, as does redrawing their runs.
-@@ -53,113 +79,106 @@ function delimiterCount(text: string): number {
+@@ -58,113 +83,106 @@ function delimiterCount(text: string): number {
    return count
  }
  
@@ -1668,8 +1646,9 @@ index 4cdc5748312f..4c259ffa25fc 100644
      )
    }
 -  return { syntax, blocks, chunks }
--}
--
++  return { syntax, blocks, chunks, definitions }
+ }
+ 
 -/** Blank-line separated blocks, with every closed fenced code block as its own chunk. Unclosed
 - *  fences and their bodies stay plain: not framed as code and not parsed as Markdown. */
 -function* markdownChunks(text: string): Generator<MarkdownChunk> {
@@ -1710,9 +1689,8 @@ index 4cdc5748312f..4c259ffa25fc 100644
 -  if (!code && open) {
 -    yield open
 -  }
-+  return { syntax, blocks, chunks, definitions }
- }
- 
+-}
+-
 -function codeBlock(text: string, chunk: MarkdownChunk): CodeBlock {
 -  const lines = text.slice(chunk.from, chunk.to).split('\n')
 -  const first = lines[0]
@@ -1741,7 +1719,7 @@ index 4cdc5748312f..4c259ffa25fc 100644
    const lineStarts = [0]
    for (let index = source.indexOf('\n'); index !== -1; index = source.indexOf('\n', index + 1)) {
      lineStarts.push(index + 1)
-@@ -177,11 +196,39 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
+@@ -182,11 +200,39 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
      if (node.type === 'code' || node.type === 'html') {
        return
      }
@@ -1781,7 +1759,7 @@ index 4cdc5748312f..4c259ffa25fc 100644
      if (node.type === 'thematicBreak') {
        block.lines.push({ line: firstLine, style: 'rule', marker: { from, to } })
        return
-@@ -234,7 +281,27 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
+@@ -234,7 +280,27 @@ function parseBlock(source: string): Omit<MarkdownSyntax, 'code'> {
    }
    const tree: Root = parser.parse(source)
    visit(tree)
@@ -1811,7 +1789,7 @@ index 4cdc5748312f..4c259ffa25fc 100644
  
  function runLength(text: string, from: number): number {
 diff --git a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
-index e75887496256..05d0b330b330 100644
+index c2955be1d11..ae82b288c83 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
 +++ b/src/renderer/src/components/native-chat/composer/editor/markdown/native-chat-composer-markdown.css
 @@ -46,6 +46,27 @@
@@ -1843,7 +1821,7 @@ index e75887496256..05d0b330b330 100644
  .nc-md-blank {
    color: transparent;
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
-index e8454a37594d..5d3b02f73f75 100644
+index e8454a37594..5d3b02f73f7 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-composer-input.ts
 @@ -9,6 +9,9 @@ import { toLfPastedText } from '@/lib/clipboard/clipboard-line-endings'
@@ -1870,11 +1848,12 @@ index e8454a37594d..5d3b02f73f75 100644
  }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-editor-text-commands.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-editor-text-commands.ts
 new file mode 100644
-index 000000000000..1b5c37d48480
+index 00000000000..85ac2b1c4d7
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-editor-text-commands.ts
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,44 @@
 +import type { Editor } from '@tiptap/core'
++import { isNativeChatComposerEditorDisposed } from './native-chat-composer-editor-owner'
 +import type { NativeChatComposerInput, TextRange } from './native-chat-composer-input'
 +import { applyPromptTextChanges } from './native-chat-prompt-document'
 +import { promptLeafString } from './native-chat-prompt-document-text'
@@ -1896,24 +1875,30 @@ index 000000000000..1b5c37d48480
 +  return ranges
 +}
 +
-+/** The edits the formatting toolbar and the composer's keys make through the editor. */
++/** The edits the formatting toolbar and the composer's keys make through the editor. A disposed
++ *  editor (the composer unmounted) takes none of them. */
 +export function nativeChatEditorTextCommands(
 +  editor: Editor
 +): Pick<NativeChatComposerInput, 'applyTextEdit' | 'pillRanges' | 'undo' | 'redo'> {
++  const live = (): boolean => !isNativeChatComposerEditorDisposed(editor)
 +  return {
-+    applyTextEdit: (edit) => applyPromptTextChanges(editor, edit),
-+    pillRanges: () => pillRanges(editor),
++    applyTextEdit: (edit) => (live() ? applyPromptTextChanges(editor, edit) : false),
++    pillRanges: () => (live() ? pillRanges(editor) : []),
 +    undo: () => {
-+      editor.commands.undo()
++      if (live()) {
++        editor.commands.undo()
++      }
 +    },
 +    redo: () => {
-+      editor.commands.redo()
++      if (live()) {
++        editor.commands.redo()
++      }
 +    }
 +  }
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-clear.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-clear.ts
 new file mode 100644
-index 000000000000..8220430cb371
+index 00000000000..8220430cb37
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-clear.ts
 @@ -0,0 +1,204 @@
@@ -2123,7 +2108,7 @@ index 000000000000..8220430cb371
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-edit-changes.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-edit-changes.ts
 new file mode 100644
-index 000000000000..a9537dbd1431
+index 00000000000..a9537dbd143
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-edit-changes.ts
 @@ -0,0 +1,41 @@
@@ -2170,7 +2155,7 @@ index 000000000000..a9537dbd1431
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.test.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.test.ts
 new file mode 100644
-index 000000000000..e751536f6b52
+index 00000000000..e751536f6b5
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.test.ts
 @@ -0,0 +1,754 @@
@@ -2930,7 +2915,7 @@ index 000000000000..e751536f6b52
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.ts
 new file mode 100644
-index 000000000000..1fcedaee0755
+index 00000000000..1fcedaee075
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-format.ts
 @@ -0,0 +1,310 @@
@@ -3246,7 +3231,7 @@ index 000000000000..1fcedaee0755
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-inline.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-inline.ts
 new file mode 100644
-index 000000000000..655286170b3b
+index 00000000000..655286170b3
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-inline.ts
 @@ -0,0 +1,345 @@
@@ -3597,7 +3582,7 @@ index 000000000000..655286170b3b
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-line-prefix.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-line-prefix.ts
 new file mode 100644
-index 000000000000..e96711eb5fb2
+index 00000000000..e96711eb5fb
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-line-prefix.ts
 @@ -0,0 +1,346 @@
@@ -3949,7 +3934,7 @@ index 000000000000..e96711eb5fb2
 +  )
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-link.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-link.ts
 new file mode 100644
-index 000000000000..4ea2fd3c6532
+index 00000000000..4ea2fd3c653
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-link.ts
 @@ -0,0 +1,68 @@
@@ -4023,7 +4008,7 @@ index 000000000000..4ea2fd3c6532
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-list-nesting.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-list-nesting.ts
 new file mode 100644
-index 000000000000..1d2e3ea9b5aa
+index 00000000000..1d2e3ea9b5a
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-list-nesting.ts
 @@ -0,0 +1,97 @@
@@ -4126,7 +4111,7 @@ index 000000000000..1d2e3ea9b5aa
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-literal-lines.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-literal-lines.ts
 new file mode 100644
-index 000000000000..4e233e4e8137
+index 00000000000..4e233e4e813
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-literal-lines.ts
 @@ -0,0 +1,161 @@
@@ -4293,7 +4278,7 @@ index 000000000000..4e233e4e8137
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-places.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-places.ts
 new file mode 100644
-index 000000000000..330910d15979
+index 00000000000..330910d1597
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-places.ts
 @@ -0,0 +1,129 @@
@@ -4428,7 +4413,7 @@ index 000000000000..330910d15979
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-table-edits.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-table-edits.ts
 new file mode 100644
-index 000000000000..6ee6b05afc4c
+index 00000000000..6ee6b05afc4
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-table-edits.ts
 @@ -0,0 +1,275 @@
@@ -4709,7 +4694,7 @@ index 000000000000..6ee6b05afc4c
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.test.tsx b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.test.tsx
 new file mode 100644
-index 000000000000..51b0113b6586
+index 00000000000..51b0113b658
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.test.tsx
 @@ -0,0 +1,109 @@
@@ -4824,7 +4809,7 @@ index 000000000000..51b0113b6586
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.ts
 new file mode 100644
-index 000000000000..a7bed68af58e
+index 00000000000..a7bed68af58
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-toolbar-actions.ts
 @@ -0,0 +1,84 @@
@@ -4914,7 +4899,7 @@ index 000000000000..a7bed68af58e
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-unwrap.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-unwrap.ts
 new file mode 100644
-index 000000000000..42a4dda5b8b5
+index 00000000000..42a4dda5b8b
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-unwrap.ts
 @@ -0,0 +1,85 @@
@@ -5003,8 +4988,32 @@ index 000000000000..42a4dda5b8b5
 +  insert += text.slice(copied, last)
 +  return edit(first, last, insert, first, first + insert.length)
 +}
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts
+index 1dd5068fe84..30c1d583d19 100644
+--- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts
+@@ -9,8 +9,8 @@ import { isNativeChatComposerEditorDisposed } from './native-chat-composer-edito
+ import type { NativeChatComposerInput } from './native-chat-composer-input'
+ import { focusMountedNativeChatEditor, mountedEditorView } from './native-chat-mounted-editor-view'
+ import { nativeChatCaretOnVisualEdge } from './native-chat-prompt-caret-edge'
++import { nativeChatEditorTextCommands } from './native-chat-editor-text-commands'
+ import {
+-  applyPromptTextChanges,
+   fileReferenceContent,
+   insertPromptMention,
+   NativeChatFileReference,
+@@ -140,8 +140,7 @@ export function createNativeChatPromptInput({
+         to: promptTextPosition(doc, to ?? 0)
+       })
+     }),
+-    applyTextEdit: (edit) =>
+-      isNativeChatComposerEditorDisposed(editor) ? false : applyPromptTextChanges(editor, edit),
++    ...nativeChatEditorTextCommands(editor),
+     insertSkill: whenLive((from, to, token, path) => {
+       const { doc } = editor.state
+       const range = { from: promptTextPosition(doc, from), to: promptTextPosition(doc, to) }
 diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
-index e9e9c20a3ead..cff10b146df3 100644
+index e9e9c20a3ea..cff10b146df 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 @@ -9,6 +9,7 @@ import {
@@ -5025,7 +5034,7 @@ index e9e9c20a3ead..cff10b146df3 100644
    return edit !== null && input.applyTextEdit(edit)
  }
 diff --git a/src/renderer/src/components/ui/dropdown-menu.tsx b/src/renderer/src/components/ui/dropdown-menu.tsx
-index 44980ebb5a7b..4e2a9e426a4d 100644
+index 44980ebb5a7..4e2a9e426a4 100644
 --- a/src/renderer/src/components/ui/dropdown-menu.tsx
 +++ b/src/renderer/src/components/ui/dropdown-menu.tsx
 @@ -139,7 +139,8 @@ function DropdownMenuItem({
@@ -5055,10 +5064,10 @@ index 44980ebb5a7b..4e2a9e426a4d 100644
        )}
        onPointerMove={keepFocusWhileMenuCloses(onPointerMove)}
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index ea4b2b847464..8b452af65472 100644
+index bbdb6dd7041..719f97ddcf5 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -24389,6 +24389,43 @@
+@@ -24888,6 +24888,43 @@
          "loadingProgress": "{{loaded}} of {{total}}",
          "loading": "Loading attachment…"
        },
@@ -5104,7 +5113,7 @@ index ea4b2b847464..8b452af65472 100644
          "addNote": "Add note",
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-containers.ts b/src/shared/native-chat/input/composer/native-chat-markdown-containers.ts
 new file mode 100644
-index 000000000000..fcf0f86cd557
+index 00000000000..fcf0f86cd55
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-containers.ts
 @@ -0,0 +1,279 @@
@@ -5389,7 +5398,7 @@ index 000000000000..fcf0f86cd557
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-html.ts b/src/shared/native-chat/input/composer/native-chat-markdown-html.ts
 new file mode 100644
-index 000000000000..0efd2bec7775
+index 00000000000..0efd2bec777
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-html.ts
 @@ -0,0 +1,22 @@
@@ -5417,7 +5426,7 @@ index 000000000000..0efd2bec7775
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-item-moves.ts b/src/shared/native-chat/input/composer/native-chat-markdown-item-moves.ts
 new file mode 100644
-index 000000000000..4c62e88ee1fa
+index 00000000000..4c62e88ee1f
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-item-moves.ts
 @@ -0,0 +1,79 @@
@@ -5501,7 +5510,7 @@ index 000000000000..4c62e88ee1fa
 +  )
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
-index 213323d409f4..70f6ff865826 100644
+index 213323d409f..70f6ff86582 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.test.ts
 @@ -5,6 +5,7 @@ import {
@@ -5782,7 +5791,7 @@ index 213323d409f4..70f6ff865826 100644
  
    it('indents the code lines a selection covers', () => {
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
-index 57b77d1e9ce2..d7d5f7abfe28 100644
+index 57b77d1e9ce..d7d5f7abfe2 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-line-edits.ts
 @@ -1,15 +1,31 @@
@@ -6179,7 +6188,7 @@ index 57b77d1e9ce2..d7d5f7abfe28 100644
      return null
    }
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts b/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts
-index 6c0798c9b21e..640bcc0dc904 100644
+index 6c0798c9b21..640bcc0dc90 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-lines.ts
 @@ -1,3 +1,8 @@
@@ -6467,7 +6476,7 @@ index 6c0798c9b21e..640bcc0dc904 100644
        starts.add(line.start)
      }
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
-index 392329186d2a..e3c1e1cb9c2c 100644
+index 392329186d2..e3c1e1cb9c2 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 @@ -1,3 +1,4 @@
@@ -6575,7 +6584,7 @@ index 392329186d2a..e3c1e1cb9c2c 100644
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-quote-lines.ts b/src/shared/native-chat/input/composer/native-chat-markdown-quote-lines.ts
 new file mode 100644
-index 000000000000..3a958867e19b
+index 00000000000..3a958867e19
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-quote-lines.ts
 @@ -0,0 +1,75 @@
@@ -6656,7 +6665,7 @@ index 000000000000..3a958867e19b
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-structure.ts b/src/shared/native-chat/input/composer/native-chat-markdown-structure.ts
 new file mode 100644
-index 000000000000..3e918571d8fc
+index 00000000000..3e918571d8f
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-structure.ts
 @@ -0,0 +1,50 @@
@@ -6712,7 +6721,7 @@ index 000000000000..3e918571d8fc
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-tables.test.ts b/src/shared/native-chat/input/composer/native-chat-markdown-tables.test.ts
 new file mode 100644
-index 000000000000..cb92bcd456ba
+index 00000000000..cb92bcd456b
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-tables.test.ts
 @@ -0,0 +1,179 @@
@@ -6897,7 +6906,7 @@ index 000000000000..cb92bcd456ba
 +})
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-tables.ts b/src/shared/native-chat/input/composer/native-chat-markdown-tables.ts
 new file mode 100644
-index 000000000000..13f25a7092da
+index 00000000000..13f25a7092d
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-tables.ts
 @@ -0,0 +1,161 @@
@@ -7064,7 +7073,7 @@ index 000000000000..13f25a7092da
 +}
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-tree.ts b/src/shared/native-chat/input/composer/native-chat-markdown-tree.ts
 new file mode 100644
-index 000000000000..5a6f17b851be
+index 00000000000..5a6f17b851b
 --- /dev/null
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-tree.ts
 @@ -0,0 +1,109 @@

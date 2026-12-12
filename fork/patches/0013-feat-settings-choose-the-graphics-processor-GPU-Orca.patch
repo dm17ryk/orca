@@ -1,12 +1,12 @@
-From 0dde4bc78038f25989829dfbee3a60c28dfeba5d Mon Sep 17 00:00:00 2001
+From a9c8633d16db55b2d265441c40f75b0625c4087f Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
-Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
- on (stablyai/orca#59802)
+Subject: [PATCH 13/14] feat(settings): choose the graphics processor (GPU)
+ Orca runs on (stablyai/orca#59802)
 
 
 diff --git a/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts b/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
-index e96d1cd79004..af7818ff235d 100644
+index e96d1cd7900..af7818ff235 100644
 --- a/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
 +++ b/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
 @@ -84,6 +84,20 @@ function activeGpuDevice(info: Record<string, unknown>): {
@@ -31,7 +31,7 @@ index e96d1cd79004..af7818ff235d 100644
    const status = recordValue(featureStatus)
    if (!status) {
 diff --git a/src/main/ipc/app.ts b/src/main/ipc/app.ts
-index 16944e9a8a72..7b1170f1cf5b 100644
+index 47fe5628968..9f182218851 100644
 --- a/src/main/ipc/app.ts
 +++ b/src/main/ipc/app.ts
 @@ -7,6 +7,10 @@ import path from 'node:path'
@@ -66,38 +66,37 @@ index 16944e9a8a72..7b1170f1cf5b 100644
    ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
      const { getMacosUpgradeSupport } =
        await import('../macos-update-requirement/macos-upgrade-support')
-@@ -268,6 +286,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-   })
- 
+@@ -270,6 +288,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
    ipcMain.handle('app:relaunch', async () => {
+     // Register first: a failure rejects the renderer before cleanup closes anything.
+     relaunchApp('renderer-request')
 +    await drainGpuPreferenceRegistrySync()
      // Delay teardown so the renderer can paint Restarting after cleanup.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-@@ -290,6 +309,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-     if (routeAppRestartRequest(event.sender) === 'handed-to-main-window') {
+@@ -293,6 +312,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
        return
      }
+     relaunchApp('admin-restart')
 +    await drainGpuPreferenceRegistrySync()
-     // Normal quit flushes daemon checkpoints and telemetry.
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
+     // Normal quit flushes daemon checkpoints and telemetry.
 @@ -303,6 +323,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
      const { prepareWindowsAdministratorRestart } =
        await import('../windows/windows-administrator-restart')
-     const relaunchOptions = prepareWindowsAdministratorRestart()
+     relaunchApp('windows-administrator', undefined, prepareWindowsAdministratorRestart())
 +    await drainGpuPreferenceRegistrySync()
      await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
      await announceRuntimeRelaunch()
-     setTimeout(() => {
+     setTimeout(quitProcess, 150)
 diff --git a/src/main/ipc/profiles/orca-profile-action-handlers.ts b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-index 453821043acc..34d769a71ca8 100644
+index 005309cc983..dc05e813d5e 100644
 --- a/src/main/ipc/profiles/orca-profile-action-handlers.ts
 +++ b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-@@ -2,6 +2,7 @@ import { ipcMain, type WebContents } from 'electron'
+@@ -1,5 +1,6 @@
+ import { ipcMain } from 'electron'
  import type { Store } from '../../persistence/loading-store/store'
- import { relaunchApp, type AppRelaunchReason } from '../../startup/quit/app-relaunch'
- import { quitProcess } from '../../startup/quit/process-quit-request'
 +import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
  import type {
    CreateLocalOrcaProfileArgs,
@@ -112,7 +111,7 @@ index 453821043acc..34d769a71ca8 100644
    } catch (error) {
      console.warn(
 diff --git a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
-index 2c9a7dd8f7a2..7486dc3cc0b4 100644
+index 13de8af2195..f532f877440 100644
 --- a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
 +++ b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
 @@ -18,6 +18,7 @@ import type { Store } from '../../persistence/loading-store/store'
@@ -121,24 +120,24 @@ index 2c9a7dd8f7a2..7486dc3cc0b4 100644
  import { quitProcess } from '../../startup/quit/process-quit-request'
 +import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
  import { startWslDriveUncConversion } from '../../wsl/filesystem/wsl-drive-unc-conversion-run'
- import {
-   lastWslDriveUncConversionOutcomes,
-@@ -81,8 +82,11 @@ export function registerWslDriveUncConversionHandlers(
+ import { wslHostsGateOpen, wslHostsOptedIn } from '../../wsl/host-lifecycle/wsl-host-gate'
+ import { createWslMoveDriverDeps } from './wsl-move-driver-wiring'
+@@ -76,8 +77,11 @@ export function registerWslDriveUncConversionHandlers(
              }
              // Quit, not exit: the window and the store flush the slept panes on the way out.
              setTimeout(() => {
--              relaunchApp('wsl-drive-conversion')
+-              relaunchAppIfPossible('wsl-drive-conversion')
 -              quitProcess()
 +              // The relaunch must not race the registry write that picks its GPU.
 +              void drainGpuPreferenceRegistrySync().then(() => {
-+                relaunchApp('wsl-drive-conversion')
++                relaunchAppIfPossible('wsl-drive-conversion')
 +                quitProcess()
 +              })
              }, 150)
            },
            newMigrationId: () => randomUUID(),
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
-index 154e5a31180e..9f98243b01fb 100644
+index 154e5a31180..9f98243b01f 100644
 --- a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
 @@ -29,14 +29,13 @@ import {
@@ -213,7 +212,7 @@ index 154e5a31180e..9f98243b01fb 100644
    revision: number
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts
 new file mode 100644
-index 000000000000..c77afdeecce0
+index 00000000000..c77afdeecce
 --- /dev/null
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts
 @@ -0,0 +1,76 @@
@@ -295,7 +294,7 @@ index 000000000000..c77afdeecce0
 +})
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 new file mode 100644
-index 000000000000..3a5398441adc
+index 00000000000..3a5398441ad
 --- /dev/null
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 @@ -0,0 +1,74 @@
@@ -374,7 +373,7 @@ index 000000000000..3a5398441adc
 +  invalidateGpuPreferenceMarker(userDataPath, profileId)
 +}
 diff --git a/src/main/startup/configure-process.ts b/src/main/startup/configure-process.ts
-index 3ecd07f6dfbe..1d85dd4d9d06 100644
+index e6c017fe44a..20ce8af40c9 100644
 --- a/src/main/startup/configure-process.ts
 +++ b/src/main/startup/configure-process.ts
 @@ -19,6 +19,10 @@ import {
@@ -388,7 +387,7 @@ index 3ecd07f6dfbe..1d85dd4d9d06 100644
  
  const DEV_PARENT_SHUTDOWN_GRACE_MS = 3000
  const HTTP1_COMPATIBILITY_ENV_VAR = 'ORCA_DISABLE_HTTP2'
-@@ -340,6 +344,14 @@ export function enableMainProcessGpuFeatures(): void {
+@@ -344,6 +348,14 @@ export function enableMainProcessGpuFeatures(): void {
    // Each terminal consumes WebGL context capacity; raise the default 16 limit while keeping leaks bounded.
    app.commandLine.appendSwitch('max-active-webgl-contexts', '128')
  
@@ -405,7 +404,7 @@ index 3ecd07f6dfbe..1d85dd4d9d06 100644
      // #5319: drop the Wayland GPU sandbox so Chromium opens the lost eager channel lazily.
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
-index 000000000000..98436bc23856
+index 00000000000..98436bc2385
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 @@ -0,0 +1,153 @@
@@ -564,7 +563,7 @@ index 000000000000..98436bc23856
 +})
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.ts b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 new file mode 100644
-index 000000000000..b4f25f54a4bd
+index 00000000000..b4f25f54a4b
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 @@ -0,0 +1,187 @@
@@ -757,7 +756,7 @@ index 000000000000..b4f25f54a4bd
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
 new file mode 100644
-index 000000000000..f6185d044e8c
+index 00000000000..f6185d044e8
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
 @@ -0,0 +1,173 @@
@@ -936,7 +935,7 @@ index 000000000000..f6185d044e8c
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts b/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
 new file mode 100644
-index 000000000000..d881ea141a90
+index 00000000000..d881ea141a9
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
 @@ -0,0 +1,187 @@
@@ -1129,7 +1128,7 @@ index 000000000000..d881ea141a90
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
 new file mode 100644
-index 000000000000..c8b3e4e1ab28
+index 00000000000..c8b3e4e1ab2
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
 @@ -0,0 +1,139 @@
@@ -1274,7 +1273,7 @@ index 000000000000..c8b3e4e1ab28
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
 new file mode 100644
-index 000000000000..56a2d72c639d
+index 00000000000..56a2d72c639
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
 @@ -0,0 +1,64 @@
@@ -1344,7 +1343,7 @@ index 000000000000..56a2d72c639d
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
 new file mode 100644
-index 000000000000..6295a34b520a
+index 00000000000..6295a34b520
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
 @@ -0,0 +1,38 @@
@@ -1387,7 +1386,7 @@ index 000000000000..6295a34b520a
 +  return waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
 +}
 diff --git a/src/main/startup/native-setting-subscriptions.ts b/src/main/startup/native-setting-subscriptions.ts
-index bc0a84b815e7..0b3f18e6e860 100644
+index bc0a84b815e..0b3f18e6e86 100644
 --- a/src/main/startup/native-setting-subscriptions.ts
 +++ b/src/main/startup/native-setting-subscriptions.ts
 @@ -1,9 +1,42 @@
@@ -1454,7 +1453,7 @@ index bc0a84b815e7..0b3f18e6e860 100644
        const enabled = settings.browserExtensionsEnabled !== false
        void import('../browser/extensions/browser-extension-startup')
 diff --git a/src/main/updater/lifecycle/updater-install-support.ts b/src/main/updater/lifecycle/updater-install-support.ts
-index 627c132f0d71..04a808a3e0ef 100644
+index 627c132f0d7..04a808a3e0e 100644
 --- a/src/main/updater/lifecycle/updater-install-support.ts
 +++ b/src/main/updater/lifecycle/updater-install-support.ts
 @@ -31,6 +31,7 @@ import {
@@ -1475,7 +1474,7 @@ index 627c132f0d71..04a808a3e0ef 100644
        return
      }
 diff --git a/src/preload/api/app-api.ts b/src/preload/api/app-api.ts
-index 6244e9384ba3..f5d2d9c7ea2d 100644
+index 3fc20b93d74..e07a042bb3d 100644
 --- a/src/preload/api/app-api.ts
 +++ b/src/preload/api/app-api.ts
 @@ -1,6 +1,7 @@
@@ -1486,7 +1485,7 @@ index 6244e9384ba3..f5d2d9c7ea2d 100644
  import type { MacosUpgradeSupport } from '../../shared/updater/requirements/macos-upgrade-support'
  import type { E2EConfig } from '../../shared/app-lifecycle/launch/e2e-config'
  import type { ExecutionHostId } from '../../shared/execution-host/execution-host'
-@@ -26,6 +27,8 @@ export type AppApi = {
+@@ -27,6 +28,8 @@ export type AppApi = {
    getIdentity: () => Promise<AppIdentity>
    /** Local Windows desktop elevation; null when unavailable. Does not describe remote hosts. */
    getWindowsAdministratorStatus: () => Promise<boolean | null>
@@ -1496,7 +1495,7 @@ index 6244e9384ba3..f5d2d9c7ea2d 100644
    getMacosUpgradeSupport?: (minimumMacosVersion: string) => Promise<MacosUpgradeSupport>
    /** Restarts the installed Windows desktop with administrator approval and replaces its local terminal host. */
 diff --git a/src/preload/api/app-bridge.ts b/src/preload/api/app-bridge.ts
-index 89419564cc0e..d05c29e542ed 100644
+index fe3b401dc44..4aedbe2606f 100644
 --- a/src/preload/api/app-bridge.ts
 +++ b/src/preload/api/app-bridge.ts
 @@ -1,5 +1,6 @@
@@ -1506,7 +1505,7 @@ index 89419564cc0e..d05c29e542ed 100644
  import type { MacosUpgradeSupport } from '../../shared/updater/requirements/macos-upgrade-support'
  import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
  import type { MacCapturedDigitRowChord } from '../../shared/keybindings/macos-symbolic-hotkeys'
-@@ -31,6 +32,8 @@ export const appApi = {
+@@ -35,6 +36,8 @@ export const appApi = {
    getIdentity: (): Promise<AppIdentity> => ipcRenderer.invoke('app:getIdentity'),
    getWindowsAdministratorStatus: (): Promise<boolean | null> =>
      ipcRenderer.invoke('app:getWindowsAdministratorStatus'),
@@ -1516,7 +1515,7 @@ index 89419564cc0e..d05c29e542ed 100644
      ipcRenderer.invoke('app:getMacosUpgradeSupport', minimumMacosVersion),
    restartAsAdministrator: (): Promise<void> =>
 diff --git a/src/renderer/src/components/settings/advanced/AdvancedPane.tsx b/src/renderer/src/components/settings/advanced/AdvancedPane.tsx
-index 3eb2c9447158..1aa30dbf901f 100644
+index 3eb2c944715..1aa30dbf901 100644
 --- a/src/renderer/src/components/settings/advanced/AdvancedPane.tsx
 +++ b/src/renderer/src/components/settings/advanced/AdvancedPane.tsx
 @@ -11,7 +11,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../
@@ -1542,7 +1541,7 @@ index 3eb2c9447158..1aa30dbf901f 100644
        <SettingsGroup
 diff --git a/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 new file mode 100644
-index 000000000000..35b12d149bb4
+index 00000000000..35b12d149bb
 --- /dev/null
 +++ b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 @@ -0,0 +1,162 @@
@@ -1709,7 +1708,7 @@ index 000000000000..35b12d149bb4
 +  )
 +}
 diff --git a/src/renderer/src/components/settings/advanced/advanced-search.ts b/src/renderer/src/components/settings/advanced/advanced-search.ts
-index d61c27c3ef26..5444cd6f17ff 100644
+index d61c27c3ef2..5444cd6f17f 100644
 --- a/src/renderer/src/components/settings/advanced/advanced-search.ts
 +++ b/src/renderer/src/components/settings/advanced/advanced-search.ts
 @@ -3,6 +3,13 @@ import { getAdvancedNetworkSearchEntries } from './network/advanced-network-sear
@@ -1760,12 +1759,12 @@ index d61c27c3ef26..5444cd6f17ff 100644
      ...(options.includeDeleteAccount ? [getAdvancedSearchEntry().deleteAccount] : [])
    ]
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 8d301498c5bc..85f0ac2fc52d 100644
+index 65888964691..833a52ac99f 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -2398,6 +2398,25 @@
-         "loadFailed": "Die gespeicherte Gitea-Server-URL für diesen Host konnte nicht geladen werden.",
-         "retryLoad": "Erneut versuchen"
+@@ -3053,6 +3053,25 @@
+           "startup": "Start"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -1790,13 +1789,13 @@ index 8d301498c5bc..85f0ac2fc52d 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 7b98dc1b49dc..952454c6f153 100644
+index 20f059cf107..98daaa98fba 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -2964,6 +2964,25 @@
-       "upgradeBannerTitle": "Upgrade to Multi-Repo Project",
-       "upgradeBannerDescription": "Convert this folder group into a single Multi-Repo Project with coordinated worktrees and unified Source Control. Your custom hooks and workspaces are preserved.",
-       "upgradeButton": "Upgrade to Multi-Repo Project"
+@@ -3189,6 +3189,25 @@
+         "readFailed": "Could not read config: {{message}}",
+         "readFileFallback": "Could not read config file"
+       }
 +    },
 +    "gpuPreference": {
 +      "title": "Graphics processor (GPU)",
@@ -1820,12 +1819,12 @@ index 7b98dc1b49dc..952454c6f153 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 794a004e148d..d5ff2b65e173 100644
+index 5f161451cc7..baf875c3f71 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -1679,6 +1679,25 @@
-         "loadFailed": "No se pudo cargar la URL del servidor Gitea guardada para este host.",
-         "retryLoad": "Reintentar"
+@@ -2179,6 +2179,25 @@
+           "startup": "inicio"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -1850,12 +1849,12 @@ index 794a004e148d..d5ff2b65e173 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 877a8f8e27cd..afd34db30fe8 100644
+index 3363b54224d..6c26fe93759 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -2095,6 +2095,25 @@
-         "loadFailed": "Impossible de charger l’URL du serveur Gitea enregistrée pour cet hôte.",
-         "retryLoad": "Réessayer"
+@@ -2752,6 +2752,25 @@
+           "startup": "démarrage"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -1880,12 +1879,12 @@ index 877a8f8e27cd..afd34db30fe8 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index e2d13221d0cd..86afa714daf1 100644
+index 0dec1f0081b..59830126a84 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -1631,6 +1631,25 @@
-         "loadFailed": "このホストに保存されている Gitea サーバー URL を読み込めませんでした。",
-         "retryLoad": "再試行"
+@@ -2129,6 +2129,25 @@
+           "startup": "起動"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -1910,12 +1909,12 @@ index e2d13221d0cd..86afa714daf1 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 952fa359770e..190c9dcd856f 100644
+index 0ff06042baa..fe1e10117b7 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -1640,6 +1640,25 @@
-         "loadFailed": "이 호스트에 저장된 Gitea 서버 URL을 불러올 수 없습니다.",
-         "retryLoad": "다시 시도"
+@@ -2129,6 +2129,25 @@
+           "startup": "시작"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -1940,12 +1939,12 @@ index 952fa359770e..190c9dcd856f 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index cba7b6350257..7f59ee6bbbe9 100644
+index d0c219a0918..3a588bea107 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -3328,6 +3328,25 @@
-         "loadFailed": "Não foi possível carregar a URL do servidor Gitea salva para este host.",
-         "retryLoad": "Tentar novamente"
+@@ -4062,6 +4062,25 @@
+           "startup": "inicialização"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -1970,13 +1969,13 @@ index cba7b6350257..7f59ee6bbbe9 100644
    },
    "auto": {
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index a510760480ef..e8357ec73d5e 100644
+index 6d67b18ec92..5719490ccdd 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -2814,6 +2814,25 @@
-         "title": "Удаление вашего аккаунта Orca"
-       },
-       "tryAgain": "Повторить"
+@@ -3229,6 +3229,25 @@
+           "startup": "запуск"
+         }
+       }
 +    },
 +    "gpuPreference": {
 +      "title": "Графический процессор (GPU)",
@@ -2000,12 +1999,12 @@ index a510760480ef..e8357ec73d5e 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index b1d9954cccf1..6b54b4e7b611 100644
+index 9a35d65568e..9cf21147683 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -2400,6 +2400,25 @@
-         "loadFailed": "Bu ana bilgisayar için kayıtlı Gitea sunucu URL’si yüklenemedi.",
-         "retryLoad": "Yeniden dene"
+@@ -3053,6 +3053,25 @@
+           "startup": "başlangıç"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -2030,12 +2029,12 @@ index b1d9954cccf1..6b54b4e7b611 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 0ea6bc56088a..23eb91e1756f 100644
+index 172f6d6af95..3fb6f081499 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -2345,6 +2345,25 @@
-         "loadFailed": "無法載入此主機儲存的 Gitea 伺服器 URL。",
-         "retryLoad": "重試"
+@@ -3167,6 +3167,25 @@
+         "readFailed": "無法讀取設定：{{message}}",
+         "readFileFallback": "無法讀取設定檔"
        }
 +    },
 +    "gpuPreference": {
@@ -2060,12 +2059,12 @@ index 0ea6bc56088a..23eb91e1756f 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index de97852b4ae2..ba1b7b52d9f4 100644
+index c072cf4b3af..c7c20e006c5 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -1637,6 +1637,25 @@
-         "loadFailed": "无法加载此主机保存的 Gitea 服务器 URL。",
-         "retryLoad": "重试"
+@@ -2129,6 +2129,25 @@
+           "startup": "启动"
+         }
        }
 +    },
 +    "gpuPreference": {
@@ -2090,7 +2089,7 @@ index de97852b4ae2..ba1b7b52d9f4 100644
    },
    "menu": {
 diff --git a/src/renderer/src/web/preload-api/app/web-app-api.ts b/src/renderer/src/web/preload-api/app/web-app-api.ts
-index 2b34ce621be1..7de786c23ff1 100644
+index 2b34ce621be..7de786c23ff 100644
 --- a/src/renderer/src/web/preload-api/app/web-app-api.ts
 +++ b/src/renderer/src/web/preload-api/app/web-app-api.ts
 @@ -11,6 +11,7 @@ export function createWebAppApi(): Partial<PreloadApi> {
@@ -2102,7 +2101,7 @@ index 2b34ce621be1..7de786c23ff1 100644
        restartAsAdministrator: () =>
          Promise.reject(new Error('Administrator restart requires the Windows desktop app.')),
 diff --git a/src/shared/settings/default-global-settings.ts b/src/shared/settings/default-global-settings.ts
-index 66574b00dd59..81cb47c765de 100644
+index 66574b00dd5..81cb47c765d 100644
 --- a/src/shared/settings/default-global-settings.ts
 +++ b/src/shared/settings/default-global-settings.ts
 @@ -149,6 +149,7 @@ export function buildDefaultSettings(args: {
@@ -2114,18 +2113,18 @@ index 66574b00dd59..81cb47c765de 100644
      localhostWorktreeLabelsEnabled: false,
      openLinksInAppPreferencePrompted: false,
 diff --git a/src/shared/settings/global-settings-base.ts b/src/shared/settings/global-settings-base.ts
-index 3d411af46aae..e3d0bfd293a3 100644
+index f187e480f8d..a82391d49db 100644
 --- a/src/shared/settings/global-settings-base.ts
 +++ b/src/shared/settings/global-settings-base.ts
-@@ -55,6 +55,7 @@ import type {
- } from '../remote-runtime/wsl-hosts/wsl-hosts-setting'
+@@ -58,6 +58,7 @@ import type {
  import type { WslDriveRuntimeAskSetting } from '../wsl-move/wsl-drive-runtime-ask'
  import type { DefaultWorktreeHostSettings } from '../execution-host/default-worktree-host'
+ import type { PairingInterfaceSettings } from '../remote-runtime/pairing/pairing-interface-settings'
 +import type { GpuPreferenceSettings } from './gpu-preference'
  
  type DesktopWindowSettings = {
-   /** Windows-only: close (X) hides to tray instead of quitting; the tray icon is always present regardless. */
-@@ -99,6 +100,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
+   /** Windows/Linux: close (X) hides to tray instead of quitting; Linux falls back to minimizing if no tray host is confirmed. */
+@@ -104,6 +105,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
    TerminalColorOverrideGlobalSettings &
    WindowMaterialSettings &
    DesktopWindowSettings &
@@ -2135,7 +2134,7 @@ index 3d411af46aae..e3d0bfd293a3 100644
    BrowserPasswordsGlobalSettings &
 diff --git a/src/shared/settings/gpu-preference.ts b/src/shared/settings/gpu-preference.ts
 new file mode 100644
-index 000000000000..b04d86219ec1
+index 00000000000..b04d86219ec
 --- /dev/null
 +++ b/src/shared/settings/gpu-preference.ts
 @@ -0,0 +1,26 @@

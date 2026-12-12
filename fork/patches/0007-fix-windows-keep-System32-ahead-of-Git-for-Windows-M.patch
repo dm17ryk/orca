@@ -1,18 +1,18 @@
-From ac7fcac0aef5e45af354252b0ad6daa4c4c12bd9 Mon Sep 17 00:00:00 2001
+From 923f1726b90473812bd0f711f8d2ae7fbd3d1e1b Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:44 +0200
-Subject: [PATCH] fix(windows): keep System32 ahead of Git for Windows' MSYS
- directories in Orca's PATH (stablyai/orca#57329)
+Subject: [PATCH 07/14] fix(windows): keep System32 ahead of Git for Windows'
+ MSYS directories in Orca's PATH (stablyai/orca#57329)
 
 
 diff --git a/src/main/pty/environment/windows-path-segment-merge.ts b/src/main/pty/environment/windows-path-segment-merge.ts
-index 75879a85b3eb..b261afedcddb 100644
+index cd29828eeb6..69a05e31a03 100644
 --- a/src/main/pty/environment/windows-path-segment-merge.ts
 +++ b/src/main/pty/environment/windows-path-segment-merge.ts
-@@ -2,6 +2,10 @@ import {
-   expandWindowsEnvironmentVariables,
+@@ -4,6 +4,10 @@ import {
    expandWindowsPathEnvironmentVariables
  } from '../../../shared/shell/launch/windows-environment-expansion'
+ import { getWindowsAppendOnlySeedDirectories } from '../../../shared/shell/command-resolution/windows-append-only-seed-dirs'
 +import {
 +  getConfiguredGitBashPath,
 +  moveMsysSegmentsLast
@@ -20,7 +20,7 @@ index 75879a85b3eb..b261afedcddb 100644
  
  export function resolvePathEnvKey(
    env: NodeJS.ProcessEnv | Record<string, string | undefined>,
-@@ -56,7 +60,8 @@ export function mergeWindowsPathSegments(
+@@ -58,7 +62,8 @@ export function mergeWindowsPathSegments(
    env: NodeJS.ProcessEnv,
    persistedSegments: string[],
    platform: NodeJS.Platform,
@@ -30,13 +30,18 @@ index 75879a85b3eb..b261afedcddb 100644
  ): void {
    expandWindowsPathEnvironmentVariables(env, platform)
    const pathKey = resolvePathEnvKey(env, platform, sourceEnv)
-@@ -75,7 +80,11 @@ export function mergeWindowsPathSegments(
-   const injected = dedupeSegments(
-     currentSegments.filter((segment) => !persistedKeys.has(normalizeSegmentKey(segment)))
+@@ -83,11 +88,15 @@ export function mergeWindowsPathSegments(
    )
--  const merged = [...injected, ...persisted].join(pathDelimiter)
+   const isAppendOnly = (segment: string): boolean =>
+     appendOnlyKeys.has(normalizeSegmentKey(segment))
+-  const merged = [
++  const ordered = [
+     ...injected.filter((segment) => !isAppendOnly(segment)),
+     ...persisted,
+     ...injected.filter(isAppendOnly)
+-  ].join(pathDelimiter)
++  ]
 +  // Why: Git Bash's profile injects its MSYS tools, which must not shadow System32's (e.g. tar.exe).
-+  const ordered = [...injected, ...persisted]
 +  const merged = (platform === 'win32' ? moveMsysSegmentsLast(ordered, gitBashPath) : ordered).join(
 +    pathDelimiter
 +  )
@@ -44,7 +49,7 @@ index 75879a85b3eb..b261afedcddb 100644
    if (merged !== currentPath) {
      env[pathKey] = merged
 diff --git a/src/main/startup/shell-environment/hydrate-shell-path.ts b/src/main/startup/shell-environment/hydrate-shell-path.ts
-index 01438c2e3fdb..67d8abb72d4c 100644
+index 01438c2e3fd..67d8abb72d4 100644
 --- a/src/main/startup/shell-environment/hydrate-shell-path.ts
 +++ b/src/main/startup/shell-environment/hydrate-shell-path.ts
 @@ -4,8 +4,13 @@ import { spawnProcess } from '@orca/process-host'
@@ -114,7 +119,7 @@ index 01438c2e3fdb..67d8abb72d4c 100644
      return []
 diff --git a/src/main/startup/shell-environment/windows-msys-path-segments.test.ts b/src/main/startup/shell-environment/windows-msys-path-segments.test.ts
 new file mode 100644
-index 000000000000..f8c6a0bb0ac2
+index 00000000000..f8c6a0bb0ac
 --- /dev/null
 +++ b/src/main/startup/shell-environment/windows-msys-path-segments.test.ts
 @@ -0,0 +1,86 @@
@@ -206,7 +211,7 @@ index 000000000000..f8c6a0bb0ac2
 +})
 diff --git a/src/main/startup/shell-environment/windows-msys-path-segments.ts b/src/main/startup/shell-environment/windows-msys-path-segments.ts
 new file mode 100644
-index 000000000000..590131d83ed4
+index 00000000000..590131d83ed
 --- /dev/null
 +++ b/src/main/startup/shell-environment/windows-msys-path-segments.ts
 @@ -0,0 +1,60 @@
@@ -271,7 +276,7 @@ index 000000000000..590131d83ed4
 +  return [...segments.filter((segment) => !isMsys(segment)), ...segments.filter(isMsys)]
 +}
 diff --git a/src/main/startup/shell-environment/windows-shell-path-ownership.ts b/src/main/startup/shell-environment/windows-shell-path-ownership.ts
-index bbcb08fe1946..9edbda412559 100644
+index bbcb08fe194..9edbda41255 100644
 --- a/src/main/startup/shell-environment/windows-shell-path-ownership.ts
 +++ b/src/main/startup/shell-environment/windows-shell-path-ownership.ts
 @@ -36,6 +36,21 @@ export function createWindowsPathKey(): (segment: string) => string {

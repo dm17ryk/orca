@@ -102,6 +102,15 @@ request to the main window, and on v1.4.304 after the profile relaunch's commit 
 its `rightSidebar` locale keys after v1.4.304's `statusBar`. Go back to the plain squash once a
 tag holds the upstream changes the PR branches sit on.
 
+For v1.4.308 the whole series is rebased on the tag (apply it to v1.4.304, then
+`git rebase --onto v1.4.308 v1.4.304`). 0001 drops upstream's Windows publisher-name list along
+with `publisherName`. 0004 routes its text commands through upstream's
+`native-chat-prompt-input-adapter.ts` with its disposed-editor guard, and keeps upstream's
+`~~`-only strikethrough and disabled setext underlines. 0007 keeps upstream's append-only PATH
+seeds last. 0010 checks the unattended-deletion switch inside upstream's `beforePtyStop` re-check
+too. 0013 waits for the GPU registry write after `relaunchApp` registers the relaunch, and the WSL
+drive conversion uses `relaunchAppIfPossible`.
+
 ## Regenerating the patches
 
 Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the

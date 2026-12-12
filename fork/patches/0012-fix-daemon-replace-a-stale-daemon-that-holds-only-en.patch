@@ -1,13 +1,13 @@
-From 279a62e3f11e3608033471be41c6b3ca4e965314 Mon Sep 17 00:00:00 2001
+From bdcbcb5a1f373212135c1797bec2a77fef946a12 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH] fix(daemon): replace a stale daemon that holds only ended
- agents (stablyai/orca#59676)
+Subject: [PATCH 12/14] fix(daemon): replace a stale daemon that holds only
+ ended agents (stablyai/orca#59676)
 
 
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 000000000000..36ee666062a5
+index 00000000000..36ee666062a
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 @@ -0,0 +1,184 @@
@@ -196,7 +196,7 @@ index 000000000000..36ee666062a5
 +  expect(daemon.requests).toEqual(['listSessions', 'shutdown'])
 +})
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup.ts b/src/main/daemon/launch/daemon-protocol-cleanup.ts
-index 8223da00f450..67f255eac59c 100644
+index 8223da00f45..67f255eac59 100644
 --- a/src/main/daemon/launch/daemon-protocol-cleanup.ts
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup.ts
 @@ -6,8 +6,20 @@ import { getDaemonPidPath, getDaemonSocketPath, getDaemonTokenPath } from './dae
@@ -300,7 +300,7 @@ index 8223da00f450..67f255eac59c 100644
  
  async function waitForDaemonEndpointExit(socketPath: string): Promise<boolean> {
 diff --git a/src/main/daemon/launch/daemon-replacement-preflight.ts b/src/main/daemon/launch/daemon-replacement-preflight.ts
-index b11627a51f92..5d9b7e071a24 100644
+index b11627a51f9..5d9b7e071a2 100644
 --- a/src/main/daemon/launch/daemon-replacement-preflight.ts
 +++ b/src/main/daemon/launch/daemon-replacement-preflight.ts
 @@ -17,6 +17,7 @@ import { trackDaemonReplaced } from '../observability/daemon-lifecycle-event'
@@ -338,7 +338,7 @@ index b11627a51f92..5d9b7e071a24 100644
          pendingReplacement = {
 diff --git a/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
 new file mode 100644
-index 000000000000..fae158ba42f0
+index 00000000000..fae158ba42f
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
 @@ -0,0 +1,67 @@
@@ -411,7 +411,7 @@ index 000000000000..fae158ba42f0
 +}
 diff --git a/src/main/daemon/protocol/daemon-running-work.ts b/src/main/daemon/protocol/daemon-running-work.ts
 new file mode 100644
-index 000000000000..314fbd691bf6
+index 00000000000..314fbd691bf
 --- /dev/null
 +++ b/src/main/daemon/protocol/daemon-running-work.ts
 @@ -0,0 +1,42 @@
@@ -458,7 +458,7 @@ index 000000000000..314fbd691bf6
 +  return isRelayCount(held) && isRelayCount(running) && held > running ? held - running : 0
 +}
 diff --git a/src/main/daemon/provider-relay/testing/daemon-live-session-count.test.ts b/src/main/daemon/provider-relay/testing/daemon-live-session-count.test.ts
-index 824b662d7e8a..da8ef8c18746 100644
+index 824b662d7e8..da8ef8c1874 100644
 --- a/src/main/daemon/provider-relay/testing/daemon-live-session-count.test.ts
 +++ b/src/main/daemon/provider-relay/testing/daemon-live-session-count.test.ts
 @@ -1,5 +1,9 @@
@@ -537,7 +537,7 @@ index 824b662d7e8a..da8ef8c18746 100644
 +  })
 +})
 diff --git a/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts b/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts
-index d09c76db45f7..3e75b5439d93 100644
+index d09c76db45f..3e75b5439d9 100644
 --- a/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts
 +++ b/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts
 @@ -14,6 +14,7 @@ import {
@@ -573,7 +573,7 @@ index d09c76db45f7..3e75b5439d93 100644
        return null
      }
 diff --git a/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts b/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts
-index c95c186c138c..309c53fa3993 100644
+index c95c186c138..309c53fa399 100644
 --- a/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts
 +++ b/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts
 @@ -10,7 +10,7 @@ vi.mock('../../launch/daemon-bundle-staleness', () => ({

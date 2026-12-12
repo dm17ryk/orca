@@ -1,12 +1,13 @@
-From 1bd01961201d204f7f837e8a928064a575199396 Mon Sep 17 00:00:00 2001
+From b5addf57b61c523fb2835af04456b3c570193aa7 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
-Subject: [PATCH] feat(right-sidebar): Subagents panel for the focused chat
+Subject: [PATCH 14/14] feat(right-sidebar): Subagents panel for the focused
+ chat
 
 Lists the focused native chat's subagents and background work as a nested tree, split into Active and Done, with elapsed time, Stop and click-to-open transcript.
 
 diff --git a/src/main/persistence/applying-settings/ui-selection-normalization.ts b/src/main/persistence/applying-settings/ui-selection-normalization.ts
-index 45b352047842..32fff731e765 100644
+index 45b35204784..32fff731e76 100644
 --- a/src/main/persistence/applying-settings/ui-selection-normalization.ts
 +++ b/src/main/persistence/applying-settings/ui-selection-normalization.ts
 @@ -75,6 +75,7 @@ export function normalizeRightSidebarTab(tab: unknown): PersistedState['ui']['ri
@@ -18,7 +19,7 @@ index 45b352047842..32fff731e765 100644
      tab === 'pr-checks' ||
      tab === 'source-control' ||
 diff --git a/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts b/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts
-index c6821c988af0..7f22c9cd1968 100644
+index c6821c988af..7f22c9cd196 100644
 --- a/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts
 +++ b/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts
 @@ -37,6 +37,8 @@ export function useNativeChatContextClearFloor(
@@ -39,7 +40,7 @@ index c6821c988af0..7f22c9cd1968 100644
      onClearSent
    }
 diff --git a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
-index 1290336f7e1e..f64efb6e9a44 100644
+index 1290336f7e1..f64efb6e9a4 100644
 --- a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
 +++ b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
 @@ -1,7 +1,7 @@
@@ -60,7 +61,7 @@ index 1290336f7e1e..f64efb6e9a44 100644
  }
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
 new file mode 100644
-index 000000000000..1ac74f722f8e
+index 00000000000..1ac74f722f8
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
 @@ -0,0 +1,164 @@
@@ -230,7 +231,7 @@ index 000000000000..1ac74f722f8e
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
 new file mode 100644
-index 000000000000..e6500c6bad83
+index 00000000000..e6500c6bad8
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
 @@ -0,0 +1,98 @@
@@ -334,7 +335,7 @@ index 000000000000..e6500c6bad83
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
 new file mode 100644
-index 000000000000..f7c7bb9f78b3
+index 00000000000..f7c7bb9f78b
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
 @@ -0,0 +1,193 @@
@@ -533,7 +534,7 @@ index 000000000000..f7c7bb9f78b3
 +})
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
 new file mode 100644
-index 000000000000..baee2f9b29cb
+index 00000000000..baee2f9b29c
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
 @@ -0,0 +1,189 @@
@@ -727,7 +728,7 @@ index 000000000000..baee2f9b29cb
 +  return `${seconds}s`
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
-index 1a5bcc631bba..a7a1b74d63c1 100644
+index 1a5bcc631bb..a7a1b74d63c 100644
 --- a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
 +++ b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
 @@ -1,13 +1,21 @@
@@ -790,7 +791,7 @@ index 1a5bcc631bba..a7a1b74d63c1 100644
    const hasWork = Boolean(
      background.workerDock?.open ||
 diff --git a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
-index afeaf5709e7c..838f7b0bf45d 100644
+index afeaf5709e7..838f7b0bf45 100644
 --- a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
 +++ b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
 @@ -73,40 +73,6 @@ describe('activity bar arrangement', () => {
@@ -835,7 +836,7 @@ index afeaf5709e7c..838f7b0bf45d 100644
      const defaults = getDefaultRightSidebarActivityItems({
        t: translate,
 diff --git a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts b/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
-index 2a5b214d5386..e01675964c96 100644
+index 2a5b214d538..e01675964c9 100644
 --- a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
 +++ b/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
 @@ -5,6 +5,7 @@ import {
@@ -860,7 +861,7 @@ index 2a5b214d5386..e01675964c96 100644
        id: 'workspaces',
        icon: Workflow,
 diff --git a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
-index efa6e073e58e..afd3bc8727cc 100644
+index efa6e073e58..afd3bc8727c 100644
 --- a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
 +++ b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
 @@ -13,6 +13,7 @@ const SourceControl = lazy(() => import('./source-control/panel/SourceControl'))
@@ -881,7 +882,7 @@ index efa6e073e58e..afd3bc8727cc 100644
            <FolderWorkspacePrChecksPanel
 diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
 new file mode 100644
-index 000000000000..c3fc83457b9b
+index 00000000000..c3fc83457b9
 --- /dev/null
 +++ b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
 @@ -0,0 +1,113 @@
@@ -1000,7 +1001,7 @@ index 000000000000..c3fc83457b9b
 +export const empty = defineFixture({ width: 320, render: () => <Panel empty /> })
 diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
 new file mode 100644
-index 000000000000..fadbaa4993bb
+index 00000000000..fadbaa4993b
 --- /dev/null
 +++ b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
 @@ -0,0 +1,200 @@
@@ -1205,12 +1206,12 @@ index 000000000000..fadbaa4993bb
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 85f0ac2fc52d..a0497acf453a 100644
+index 833a52ac99f..48ff6869e9c 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -31540,5 +31540,16 @@
-     "plugins": {
-       "unavailableOnPage": "Auf dieser Seite nicht verfügbar"
+@@ -34215,5 +34215,16 @@
+       "switchedTitle": "Profil gewechselt",
+       "movedTitle": "Projekt verschoben"
      }
 +  },
 +  "rightSidebar": {
@@ -1226,12 +1227,12 @@ index 85f0ac2fc52d..a0497acf453a 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 952454c6f153..6a4081257ad0 100644
+index 98daaa98fba..7ae1ea12333 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -33805,5 +33805,16 @@
-       "alwaysAllow": "Always allow {{host}}",
-       "cancel": "Cancel"
+@@ -34817,5 +34817,16 @@
+     "runtime": {
+       "pairServerFirst": "Pair this web client with an Orca server first."
      }
 +  },
 +  "rightSidebar": {
@@ -1247,12 +1248,12 @@ index 952454c6f153..6a4081257ad0 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index d5ff2b65e173..a3e8cc22f361 100644
+index baf875c3f71..1c2797563a3 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -32056,5 +32056,16 @@
-     "plugins": {
-       "unavailableOnPage": "No disponible en esta página"
+@@ -34806,5 +34806,16 @@
+       "switchedTitle": "Perfil cambiado",
+       "movedTitle": "Proyecto movido"
      }
 +  },
 +  "rightSidebar": {
@@ -1268,12 +1269,12 @@ index d5ff2b65e173..a3e8cc22f361 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index afd34db30fe8..7ebe98c883c4 100644
+index 6c26fe93759..0ef0915d757 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -32047,5 +32047,16 @@
-     "plugins": {
-       "unavailableOnPage": "Non disponible sur cette page"
+@@ -34806,5 +34806,16 @@
+       "switchedTitle": "Profil changé",
+       "movedTitle": "Projet déplacé"
      }
 +  },
 +  "rightSidebar": {
@@ -1289,12 +1290,12 @@ index afd34db30fe8..7ebe98c883c4 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 86afa714daf1..eebf0f4d6926 100644
+index 59830126a84..21421b15790 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -31118,5 +31118,16 @@
-     "plugins": {
-       "unavailableOnPage": "このページでは使用できません"
+@@ -34211,5 +34211,16 @@
+       "switchedTitle": "プロファイルを切り替えました",
+       "movedTitle": "プロジェクトを移動しました"
      }
 +  },
 +  "rightSidebar": {
@@ -1310,12 +1311,12 @@ index 86afa714daf1..eebf0f4d6926 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 190c9dcd856f..824982b41746 100644
+index fe1e10117b7..1ad2ae8b4b9 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -31897,5 +31897,16 @@
-     "plugins": {
-       "unavailableOnPage": "이 페이지에서는 사용할 수 없습니다"
+@@ -34211,5 +34211,16 @@
+       "switchedTitle": "프로필 전환됨",
+       "movedTitle": "프로젝트 이동됨"
      }
 +  },
 +  "rightSidebar": {
@@ -1331,12 +1332,12 @@ index 190c9dcd856f..824982b41746 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 7f59ee6bbbe9..0485e0a980a8 100644
+index 3a588bea107..86e582a554b 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -32478,5 +32478,16 @@
-     "plugins": {
-       "unavailableOnPage": "Não disponível nesta página"
+@@ -34806,5 +34806,16 @@
+       "switchedTitle": "Perfil alterado",
+       "movedTitle": "Projeto movido"
      }
 +  },
 +  "rightSidebar": {
@@ -1352,12 +1353,12 @@ index 7f59ee6bbbe9..0485e0a980a8 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index e8357ec73d5e..f0cd6c47a9ca 100644
+index 5719490ccdd..685d520d56e 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -33404,5 +33404,16 @@
-       "earlierSuffix": "(предыдущая заметка)",
-       "fromSuffix": "(заметка от {{clock}})"
+@@ -35394,5 +35394,16 @@
+       "switchedTitle": "Профиль переключён",
+       "movedTitle": "Проект перемещён"
      }
 +  },
 +  "rightSidebar": {
@@ -1373,12 +1374,12 @@ index e8357ec73d5e..f0cd6c47a9ca 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 6b54b4e7b611..de02e1ba0d9e 100644
+index 9cf21147683..0ef7f78376c 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -31973,5 +31973,16 @@
-     "plugins": {
-       "unavailableOnPage": "Bu sayfada kullanılamaz"
+@@ -34223,5 +34223,16 @@
+       "switchedTitle": "Profil değiştirildi",
+       "movedTitle": "Proje taşındı"
      }
 +  },
 +  "rightSidebar": {
@@ -1394,12 +1395,12 @@ index 6b54b4e7b611..de02e1ba0d9e 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 23eb91e1756f..3d35448271bb 100644
+index 3fb6f081499..1fb5d2db261 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -31089,5 +31089,16 @@
-     "plugins": {
-       "unavailableOnPage": "在此頁面無法使用"
+@@ -34687,5 +34687,16 @@
+     "runtime": {
+       "pairServerFirst": "請先將此網頁用戶端與 Orca 伺服器配對。"
      }
 +  },
 +  "rightSidebar": {
@@ -1415,12 +1416,12 @@ index 23eb91e1756f..3d35448271bb 100644
    }
  }
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index ba1b7b52d9f4..1ac6e32f8da2 100644
+index c7c20e006c5..1b8a79ce94f 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -31597,5 +31597,16 @@
-     "plugins": {
-       "unavailableOnPage": "在此页面不可用"
+@@ -34227,5 +34227,16 @@
+       "switchedTitle": "已切换配置文件",
+       "movedTitle": "已移动项目"
      }
 +  },
 +  "rightSidebar": {
@@ -1436,7 +1437,7 @@ index ba1b7b52d9f4..1ac6e32f8da2 100644
    }
  }
 diff --git a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts b/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
-index ff92d297c557..954c2198de20 100644
+index ff92d297c55..954c2198de2 100644
 --- a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
 +++ b/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
 @@ -44,6 +44,7 @@ export function normalizeRightSidebarRoute(
@@ -1448,7 +1449,7 @@ index ff92d297c557..954c2198de20 100644
      tab === 'pr-checks' ||
      tab === 'source-control' ||
 diff --git a/src/shared/ui-chrome/ui-chrome-types.ts b/src/shared/ui-chrome/ui-chrome-types.ts
-index 06ba5f3abaf3..4188c22bfa9a 100644
+index 06ba5f3abaf..4188c22bfa9 100644
 --- a/src/shared/ui-chrome/ui-chrome-types.ts
 +++ b/src/shared/ui-chrome/ui-chrome-types.ts
 @@ -98,6 +98,7 @@ export const STATIC_RIGHT_SIDEBAR_TABS = [

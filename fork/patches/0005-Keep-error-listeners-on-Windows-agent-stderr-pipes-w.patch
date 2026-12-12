@@ -1,12 +1,12 @@
-From 2132e998320fac7fceecf892628b0e2062a9f6bb Mon Sep 17 00:00:00 2001
+From 9a2ce0b9037773e67fea0af3df7bd2813a206d19 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:41 +0200
-Subject: [PATCH] Keep error listeners on Windows agent stderr pipes while
- running (stablyai/orca#54802)
+Subject: [PATCH 05/14] Keep error listeners on Windows agent stderr pipes
+ while running (stablyai/orca#54802)
 
 
 diff --git a/src/main/provider-process/provider-stderr-tail.ts b/src/main/provider-process/provider-stderr-tail.ts
-index 94caaacd7417..7220a9fce7da 100644
+index 0e4a6a3184c..bc9bc18ba60 100644
 --- a/src/main/provider-process/provider-stderr-tail.ts
 +++ b/src/main/provider-process/provider-stderr-tail.ts
 @@ -1,5 +1,9 @@
@@ -31,7 +31,7 @@ index 94caaacd7417..7220a9fce7da 100644
        : null
 diff --git a/src/main/windows/windows-job-suspended-child-stderr-repro.test.ts b/src/main/windows/windows-job-suspended-child-stderr-repro.test.ts
 new file mode 100644
-index 000000000000..ec5f81a1a568
+index 00000000000..ec5f81a1a56
 --- /dev/null
 +++ b/src/main/windows/windows-job-suspended-child-stderr-repro.test.ts
 @@ -0,0 +1,149 @@
@@ -185,7 +185,7 @@ index 000000000000..ec5f81a1a568
 +  })
 +})
 diff --git a/src/main/windows/windows-job-suspended-child.ts b/src/main/windows/windows-job-suspended-child.ts
-index 4656a0501cfd..2066f5eedbc2 100644
+index d8903a0de05..92f4d701729 100644
 --- a/src/main/windows/windows-job-suspended-child.ts
 +++ b/src/main/windows/windows-job-suspended-child.ts
 @@ -5,7 +5,10 @@ import { connect, type Socket } from 'node:net'
@@ -200,7 +200,7 @@ index 4656a0501cfd..2066f5eedbc2 100644
  import type { WindowsJobObjectApi } from './windows-job-object'
  
  /** Top-level so an inherited output socket retains no reference to its departed child. */
-@@ -116,8 +119,12 @@ class SuspendedJobChild extends EventEmitter {
+@@ -122,8 +125,12 @@ class SuspendedJobChild extends EventEmitter {
        }
      }
      for (const socket of this.stdio) {
