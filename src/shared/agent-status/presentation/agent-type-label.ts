@@ -8,6 +8,9 @@ const WELL_KNOWN_LABELS: Record<string, string> = {
   codex: 'Codex',
   qoder: 'Qoder CLI',
   qodercli: 'Qoder CLI',
+  'qoder-cn': 'Qoder CLI China',
+  qoderclicn: 'Qoder CLI China',
+  gemini: 'Gemini',
   antigravity: 'Antigravity',
   amp: 'Amp',
   copilot: 'GitHub Copilot',
@@ -16,6 +19,7 @@ const WELL_KNOWN_LABELS: Record<string, string> = {
   'mimo-code': 'MiMo Code',
   kilo: 'Kilocode',
   cline: 'Cline',
+  'minimax-code': 'MiniMax Code',
   cursor: 'Cursor',
   aider: 'Aider',
   pi: 'Pi',
@@ -39,9 +43,12 @@ const WELL_KNOWN_LABELS: Record<string, string> = {
   kiro: 'Kiro'
 }
 
-export function formatAgentTypeLabel(agentType: AgentType | null | undefined): string {
+export function formatAgentTypeLabel(
+  agentType: AgentType | null | undefined,
+  fallbackLabel = 'Agent'
+): string {
   if (!agentType || agentType === 'unknown') {
-    return 'Agent'
+    return fallbackLabel
   }
   // Own-property check avoids Object.prototype hits like __proto__ or constructor.
   return Object.hasOwn(WELL_KNOWN_LABELS, agentType) ? WELL_KNOWN_LABELS[agentType]! : agentType

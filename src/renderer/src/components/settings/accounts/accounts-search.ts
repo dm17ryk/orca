@@ -3,19 +3,31 @@ import { translate } from '@/i18n/i18n'
 import { translateSearchKeyword } from '../search/settings-search-keywords'
 import { createLocalizedCatalog } from '@/i18n/localized-catalog'
 import { getAccountsClaudeSearchEntries } from './accounts-claude-search'
+import { getAccountsGeminiSearchEntries } from './accounts-gemini-search'
 import {
   ACCOUNTS_COPILOT_SECTION_ID,
   getAccountsCopilotSearchEntries
 } from './accounts-copilot-search'
+import {
+  ACCOUNTS_DEEPSEEK_SECTION_ID,
+  getAccountsDeepSeekSearchEntries
+} from './accounts-deepseek-search'
+import {
+  ACCOUNTS_MINIMAX_SECTION_ID,
+  getAccountsMiniMaxSearchEntries
+} from './accounts-minimax-search'
+import { getRunningSessionSwitchSearchEntries } from './running-session-switch-search'
+
+export { getAccountsDeepSeekSearchEntries, getAccountsMiniMaxSearchEntries }
 
 export const ACCOUNTS_SECTION_IDS = {
   codex: 'accounts-codex',
-  minimax: 'accounts-minimax',
+  minimax: ACCOUNTS_MINIMAX_SECTION_ID,
   grok: 'accounts-grok',
   antigravity: 'accounts-antigravity',
   cursor: 'accounts-cursor',
   copilot: ACCOUNTS_COPILOT_SECTION_ID,
-  deepseek: 'accounts-deepseek'
+  deepseek: ACCOUNTS_DEEPSEEK_SECTION_ID
 } as const
 
 export const getAccountsLocationSearchEntries = createLocalizedCatalog(() => [
@@ -132,25 +144,27 @@ export const getAccountsOpencodeSearchEntries = createLocalizedCatalog(() => [
       ),
       ...translateSearchKeyword('auto.components.settings.accounts.search.86edc96bc9', 'status bar')
     ]
-  }
-])
-
-export const getAccountsMiniMaxSearchEntries = createLocalizedCatalog(() => [
+  },
   {
-    targetSectionId: ACCOUNTS_SECTION_IDS.minimax,
-    title: translate('auto.components.settings.accounts.search.9b6ce52c36', 'MiniMax usage'),
+    title: translate(
+      'auto.components.settings.AccountsPane.opencodeGo.apiKey.9447604f08',
+      'OpenCode Go API key'
+    ),
     description: translate(
-      'auto.components.settings.accounts.search.f8374c3151',
-      'Configure MiniMax usage tracking. Pick the overseas or China endpoint, then paste a session cookie or save an API key that works on either host.'
+      'auto.components.settings.AccountsPane.opencodeGo.apiKey.description',
+      'Optional override. Orca otherwise uses the key OpenCode saved when you ran /connect, then OPENCODE_API_KEY.'
     ),
     keywords: [
-      ...translateSearchKeyword('auto.components.settings.accounts.search.d16378a88f', 'minimax'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.61f7d1fcbe', 'cookie'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.9c4e40cf6b', 'session'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.b2c4e7f1a8', 'endpoint'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.3a9b6d2c4e', 'api key'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.5d8f1a3b7c', 'china'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.7e2a4b8c1d', 'overseas'),
+      ...translateSearchKeyword('auto.components.settings.accounts.search.8dcbef1856', 'opencode', {
+        aliases: ['go']
+      }),
+      ...translateSearchKeyword('auto.components.settings.accounts.search.3a9b6d2c4e', 'api key', {
+        aliases: ['api', 'key']
+      }),
+      ...translateSearchKeyword(
+        'auto.components.settings.integrations.search.3c3d3d8ffa',
+        'connect'
+      ),
       ...translateSearchKeyword(
         'auto.components.settings.accounts.search.e949b08ffb',
         'rate limit'
@@ -171,6 +185,11 @@ export const getAccountsGrokSearchEntries = createLocalizedCatalog(() => [
     keywords: [
       ...translateSearchKeyword('auto.components.settings.accounts.search.d2c6a0e8f1', 'grok'),
       ...translateSearchKeyword('auto.components.settings.accounts.search.c1b5f9d7e0', 'xai'),
+      ...translateSearchKeyword(
+        'auto.components.settings.accounts.search.cursor.kw.usage',
+        'usage'
+      ),
+      ...translateSearchKeyword('auto.components.stats.stats.search.d6e9f0a1b2', 'credits'),
       ...translateSearchKeyword('auto.components.settings.accounts.search.b0a4e8c6d9', 'oauth'),
       ...translateSearchKeyword('auto.components.settings.accounts.search.a9f3d7b5c8', 'login'),
       ...translateSearchKeyword(
@@ -199,6 +218,10 @@ export const getAccountsAntigravitySearchEntries = createLocalizedCatalog(() => 
       ...translateSearchKeyword('accounts.antigravity.chatTitle', 'Antigravity Chat'),
       ...translateSearchKeyword('accounts.antigravity.terminalTitle', 'agy in the terminal')
     ]
+  },
+  {
+    targetSectionId: ACCOUNTS_SECTION_IDS.antigravity,
+    ...getRunningSessionSwitchSearchEntries().antigravity
   }
 ])
 
@@ -268,30 +291,6 @@ export const getAccountsZcodePlanSearchEntries = createLocalizedCatalog(() => [
   }
 ])
 
-export const getAccountsDeepSeekSearchEntries = createLocalizedCatalog(() => [
-  {
-    targetSectionId: ACCOUNTS_SECTION_IDS.deepseek,
-    title: translate('auto.components.settings.accounts.search.deepseek.title', 'DeepSeek API'),
-    description: translate(
-      'auto.components.settings.accounts.search.deepseek.description',
-      'Track your DeepSeek API prepaid balance in the status bar and on mobile.'
-    ),
-    keywords: [
-      ...translateSearchKeyword(
-        'auto.components.settings.accounts.search.deepseek.kw.deepseek',
-        'deepseek'
-      ),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.deepseek.kw.dsh', 'dsh'),
-      ...translateSearchKeyword(
-        'auto.components.settings.accounts.search.deepseek.kw.balance',
-        'balance'
-      ),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.3a9b6d2c4e', 'api key'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.86edc96bc9', 'status bar')
-    ]
-  }
-])
-
 export const getAccountsPaneSearchEntries = createLocalizedCatalog((): SettingsSearchEntry[] => [
   ...getAccountsLocationSearchEntries(),
   ...getAccountsClaudeSearchEntries(),
@@ -300,6 +299,7 @@ export const getAccountsPaneSearchEntries = createLocalizedCatalog((): SettingsS
   ...getAccountsMiniMaxSearchEntries(),
   ...getAccountsGrokSearchEntries(),
   ...getAccountsAntigravitySearchEntries(),
+  ...getAccountsGeminiSearchEntries(),
   ...getAccountsCursorSearchEntries(),
   ...getAccountsCopilotSearchEntries(),
   ...getAccountsZcodePlanSearchEntries(),
