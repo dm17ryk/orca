@@ -53,6 +53,9 @@ export function ChatBehaviorSetting({
       hostScope.target,
       AGENT_SESSION_USAGE_LIMIT_AUTO_CONTINUE_RUNTIME_CAPABILITY
     ) === 'supported'
+  // Only force-on locally; older remote hosts may still treat switching and auto-continue separately.
+  const automaticSwitchingOn =
+    hostScope.target.kind === 'local' && settings.automaticAccountSwitching === true
   const entries = getChatBehaviorEntriesByKey()
   const rows = [
     ...(settings.nativeChatPermissionMode !== undefined
@@ -62,11 +65,13 @@ export function ChatBehaviorSetting({
     entries.idleStop,
     ...(hostContinuesUsageLimits ? [entries.autoContinueAfterUsageLimit] : []),
     entries.idleCompaction,
+    entries.claudeArtifactTool,
     ...(hostQueuesMessages ? [entries.queueFollowUps] : []),
     entries.scrollToLatestOnSend,
     entries.markNewMessages,
     entries.linkPreviews,
     entries.composerSpellcheck,
+    entries.composerMarkdown,
     entries.composerDetails,
     entries.promptSuggestions,
     entries.shellEnvironment
@@ -80,6 +85,7 @@ export function ChatBehaviorSetting({
   const markNewMessages = nativeChatMarksNewMessages(settings)
   const linkPreviewsEnabled = settings.nativeChatLinkPreviews !== false
   const composerSpellcheckEnabled = settings.nativeChatComposerSpellcheck !== false
+  const composerMarkdownEnabled = settings.nativeChatComposerMarkdown !== false
   const composerDetailsShown = settings.nativeChatComposerDetails === true
   const promptSuggestions = nativeChatShowsPromptSuggestions(settings)
   return (
@@ -129,17 +135,31 @@ export function ChatBehaviorSetting({
           forceVisible={forceVisible}
           className="max-w-none"
         >
-          <NativeChatHostSwitchSetting
-            settings={settings}
-            hostScope={hostScope}
-            settingKey="nativeChatAutoContinueAfterUsageLimit"
-            label={entries.autoContinueAfterUsageLimit.title}
-            description={entries.autoContinueAfterUsageLimit.description}
-            ariaLabel={t(
-              'components.settings.nativeChat.usageLimitContinueToggleLabel',
-              'Toggle continuing chats when a usage limit resets'
-            )}
-          />
+          {automaticSwitchingOn ? (
+            <SettingsSwitchRow
+              label={entries.autoContinueAfterUsageLimit.title}
+              description={t(
+                'components.settings.nativeChat.usageLimitContinueForcedBySwitching',
+                'Always on while Switch accounts automatically is on.'
+              )}
+              checked
+              disabled
+              ariaLabel={entries.autoContinueAfterUsageLimit.title}
+              onChange={() => {}}
+            />
+          ) : (
+            <NativeChatHostSwitchSetting
+              settings={settings}
+              hostScope={hostScope}
+              settingKey="nativeChatAutoContinueAfterUsageLimit"
+              label={entries.autoContinueAfterUsageLimit.title}
+              description={entries.autoContinueAfterUsageLimit.description}
+              ariaLabel={t(
+                'components.settings.nativeChat.usageLimitContinueToggleLabel',
+                'Toggle continuing chats when a usage limit resets'
+              )}
+            />
+          )}
         </SearchableSetting>
       ) : null}
       <SearchableSetting
@@ -158,6 +178,21 @@ export function ChatBehaviorSetting({
             'components.settings.nativeChat.idleCompactionToggleLabel',
             'Toggle compacting idle Claude chats'
           )}
+        />
+      </SearchableSetting>
+      <SearchableSetting
+        {...entries.claudeArtifactTool}
+        id={entries.claudeArtifactTool.targetSectionId}
+        forceVisible={forceVisible}
+        className="max-w-none"
+      >
+        <NativeChatHostSwitchSetting
+          settings={settings}
+          hostScope={hostScope}
+          settingKey="nativeChatClaudeArtifactTool"
+          label={entries.claudeArtifactTool.title}
+          description={entries.claudeArtifactTool.description}
+          ariaLabel={entries.claudeArtifactTool.title}
         />
       </SearchableSetting>
       {hostQueuesMessages ? (
@@ -235,6 +270,20 @@ export function ChatBehaviorSetting({
           onChange={() =>
             updateSettings({ nativeChatComposerSpellcheck: !composerSpellcheckEnabled })
           }
+        />
+      </SearchableSetting>
+      <SearchableSetting
+        {...entries.composerMarkdown}
+        id={entries.composerMarkdown.targetSectionId}
+        forceVisible={forceVisible}
+        className="max-w-none"
+      >
+        <SettingsSwitchRow
+          label={entries.composerMarkdown.title}
+          description={entries.composerMarkdown.description}
+          checked={composerMarkdownEnabled}
+          ariaLabel={entries.composerMarkdown.title}
+          onChange={() => updateSettings({ nativeChatComposerMarkdown: !composerMarkdownEnabled })}
         />
       </SearchableSetting>
       <SearchableSetting

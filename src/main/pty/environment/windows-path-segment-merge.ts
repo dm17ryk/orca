@@ -1,7 +1,13 @@
+import { homedir } from 'node:os'
 import {
   expandWindowsEnvironmentVariables,
   expandWindowsPathEnvironmentVariables
 } from '../../../shared/shell/launch/windows-environment-expansion'
+import { getWindowsAppendOnlySeedDirectories } from '../../../shared/shell/command-resolution/windows-append-only-seed-dirs'
+import {
+  getConfiguredGitBashPath,
+  moveMsysSegmentsLast
+} from '../../startup/shell-environment/windows-msys-path-segments'
 
 export function resolvePathEnvKey(
   env: NodeJS.ProcessEnv | Record<string, string | undefined>,
@@ -56,7 +62,8 @@ export function mergeWindowsPathSegments(
   env: NodeJS.ProcessEnv,
   persistedSegments: string[],
   platform: NodeJS.Platform,
-  sourceEnv: NodeJS.ProcessEnv
+  sourceEnv: NodeJS.ProcessEnv,
+  gitBashPath: string | null = getConfiguredGitBashPath()
 ): void {
   expandWindowsPathEnvironmentVariables(env, platform)
   const pathKey = resolvePathEnvKey(env, platform, sourceEnv)
@@ -75,7 +82,21 @@ export function mergeWindowsPathSegments(
   const injected = dedupeSegments(
     currentSegments.filter((segment) => !persistedKeys.has(normalizeSegmentKey(segment)))
   )
-  const merged = [...injected, ...persisted].join(pathDelimiter)
+  // Why: append-only seeds must not outrank the user PATH on re-merge either (#64287).
+  const appendOnlyKeys = new Set(
+    getWindowsAppendOnlySeedDirectories(homedir()).map(normalizeSegmentKey)
+  )
+  const isAppendOnly = (segment: string): boolean =>
+    appendOnlyKeys.has(normalizeSegmentKey(segment))
+  const ordered = [
+    ...injected.filter((segment) => !isAppendOnly(segment)),
+    ...persisted,
+    ...injected.filter(isAppendOnly)
+  ]
+  // Why: Git Bash's profile injects its MSYS tools, which must not shadow System32's (e.g. tar.exe).
+  const merged = (platform === 'win32' ? moveMsysSegmentsLast(ordered, gitBashPath) : ordered).join(
+    pathDelimiter
+  )
 
   if (merged !== currentPath) {
     env[pathKey] = merged
