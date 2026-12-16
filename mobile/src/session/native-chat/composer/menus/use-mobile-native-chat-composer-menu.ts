@@ -5,6 +5,7 @@ import {
   isSkillPickerTriggered
 } from '../../../../../../src/shared/native-chat/input/composer/native-chat-composer-autocomplete'
 import { applyPickerSuggestion } from '../../../../../../src/shared/native-chat/input/composer/native-chat-picker-triggers'
+import { markdownReturnEdit } from '../../../../../../src/shared/native-chat/input/composer/native-chat-markdown-line-edits'
 import {
   structuredAgentSessionModePickDraft,
   structuredAgentSessionPickEntersGoalMode
@@ -102,6 +103,13 @@ export function useMobileNativeChatComposerMenu(input: {
     // Phones have no paste event, so every field edit is read for what it put in.
     const shown = input.stripFieldEdit?.(field.display.text, typed) ?? typed
     const edit = field.edit(shown)
+    // Return continues a list or keeps a code line's indent, as Shift+Enter does on desktop.
+    const markdown = markdownReturnEdit(value, edit.draft, cursor)
+    if (markdown) {
+      setDraft(markdown.text)
+      placeCaret(markdown.caret)
+      return
+    }
     const draft = skillToken ? draftAfterSkillEdit(value, edit.draft, skillToken) : edit.draft
     setDraft(draft)
     const caret = draft !== edit.draft ? 0 : edit.caret
@@ -152,7 +160,7 @@ export function useMobileNativeChatComposerMenu(input: {
     return narrowedMenuItems(boundedMenuItems(autocomplete.items), menuKind)
   }, [autocomplete, filePaths, menuKind, roomMentions, botMenu.listed])
 
-  const { onNeedFiles, onNeedSkills, onSlashMenuOpen } = input
+  const { onNeedFiles, onNeedSkills, onSlashMenuOpen, onSlashMenuDemand } = input
   // Scan disk skills only once a token needs them, as desktop does.
   const skillsTriggered = isSkillPickerTriggered(beforeCaret, catalog.profile)
   // A restored draft's leading skill was never typed here, yet its chip needs the catalog too.
@@ -161,27 +169,20 @@ export function useMobileNativeChatComposerMenu(input: {
     catalog.profile
   )
   // Each caret trigger still re-asks, so reopening the menu retries a failed scan.
-  useEffect(() => {
-    if (skillsTriggered || leadingSkillTriggered) {
-      onNeedSkills?.()
-    }
-  }, [onNeedSkills, skillsTriggered, leadingSkillTriggered])
+  useEffect(
+    () => void ((skillsTriggered || leadingSkillTriggered) && onNeedSkills?.()),
+    [onNeedSkills, skillsTriggered, leadingSkillTriggered]
+  )
   const openedBots = input.mentionBots?.opened
   const botsOpen = mention !== null && !roomMentions
   useEffect(() => openedBots?.(botsOpen), [openedBots, botsOpen])
   const mentionQuery = mention && !roomMentions ? botMenu.fileQuery(mention) : null
-  useEffect(() => {
-    if (mentionQuery !== null) {
-      onNeedFiles?.(mentionQuery)
-    }
-  }, [onNeedFiles, mentionQuery])
-  const { onSlashMenuDemand } = input
+  useEffect(
+    () => void (mentionQuery !== null && onNeedFiles?.(mentionQuery)),
+    [onNeedFiles, mentionQuery]
+  )
   const slashOpen = autocomplete.mode === 'slash'
-  useEffect(() => {
-    if (slashOpen) {
-      onSlashMenuOpen?.()
-    }
-  }, [onSlashMenuOpen, slashOpen])
+  useEffect(() => void (slashOpen && onSlashMenuOpen?.()), [onSlashMenuOpen, slashOpen])
 
   useEffect(() => {
     onSlashMenuDemand?.(slashOpen)
@@ -189,7 +190,7 @@ export function useMobileNativeChatComposerMenu(input: {
   }, [onSlashMenuDemand, slashOpen])
 
   const pick = (row: ComposerMenuRow): void => {
-    if (autocomplete.mode === 'none') {
+    if (autocomplete.mode === 'none' || (row.kind === 'skill' && row.unavailableReason)) {
       return
     }
     if (row.kind === 'command' && input.refuseCommand?.(row.token)) {
@@ -283,6 +284,15 @@ export function useMobileNativeChatComposerMenu(input: {
     input.focusField()
   }
 
+  const acceptSuggestion = (suggestion: string): void => {
+    const clean = input.stripFieldEdit?.('', suggestion) ?? suggestion
+    if (clean !== '') {
+      onFieldChange(clean)
+      placeCaret(clean.length)
+    }
+    input.focusField()
+  }
+
   return {
     onFieldChange,
     /** This chat's own commands, which the + sheet reads for /compact and /goal. */
@@ -290,9 +300,21 @@ export function useMobileNativeChatComposerMenu(input: {
     skillToken,
     skillCount: skillTokens.size,
     rows,
+    submit: () => {
+      const row = rows.find(
+        (item) =>
+          !(item.kind === 'skill' && item.unavailableReason) &&
+          !(item.kind === 'bot' && item.bot.paused)
+      )
+      if (row) {
+        pick(row)
+      }
+      return rows.length > 0
+    },
     pick,
     openSlashMenu,
     openFileMenu,
+    acceptSuggestion,
     openBotChats: (row: Extract<ComposerMenuRow, { kind: 'bot' }>) => {
       botMenu.openChats(row, mention)
       input.focusField()
