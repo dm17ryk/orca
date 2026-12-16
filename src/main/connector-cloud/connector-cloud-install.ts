@@ -35,7 +35,10 @@ import { cancelConnectorConnectsForAccountChange } from './connector-connect'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { handleThreadMute, type ThreadMuteDeps } from './connector-thread-mute'
 import { threadMuteSaves, threadMuteSaving } from './connector-thread-mute-saves'
-import { readThreadMute } from '../external-conversations/external-conversation-link-writes'
+import {
+  linkedSlackThread,
+  readThreadMute
+} from '../external-conversations/external-conversation-link-writes'
 import type { ExternalConversationLinkStore } from '../external-conversations/external-conversation-links'
 
 // A slow GitHub read holds the first hello only this long; a later answer still says a new one.
@@ -59,6 +62,8 @@ export type ConnectorCloudHost = {
     'receive' | 'notice' | 'helloAnswered' | 'pausing' | 'onConfirmed'
   >
   google: ConnectorBotGoogle
+  /** Called right after a PUT /hello succeeds on the cloud. */
+  onHelloAnswered?: () => void
 }
 
 /** The connector acts as this host's own signed-in Orca account; null without Orca Cloud auth config. */
@@ -70,7 +75,8 @@ export function createConnectorCloud({
   isFenced,
   gitHubInstallations,
   webhooks,
-  google
+  google,
+  onHelloAnswered
 }: ConnectorCloudHost): ConnectorCloud | null {
   const auth = getOrcaCloudAuthConfig()
   if (!auth.configured) {
@@ -230,6 +236,7 @@ export function createConnectorCloud({
             Date.now()
           )
         }
+        onHelloAnswered?.()
       },
       wantsConnection: () =>
         hostNeedsConnector(
@@ -268,6 +275,7 @@ function threadMuteDeps(runtime: OrcaRuntimeService, store: ConnectorCloudStore)
   return {
     waiting: new Map(),
     read: (key) => readThreadMute(store, key),
+    thread: (key) => linkedSlackThread(store, key),
     write: threadMuteSaves(store),
     saving: threadMuteSaving,
     // Not known yet (no client runs): keep muting; only a cloud known to lack it lets replies on.
