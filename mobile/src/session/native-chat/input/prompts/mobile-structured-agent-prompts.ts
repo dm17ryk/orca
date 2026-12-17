@@ -1,6 +1,10 @@
 import type { AgentJournalRenderItem } from '../../../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import { agentSessionPromptQuestions } from '../../../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
 import { chatApprovalFromJournal } from '../../../../../../src/shared/native-chat/input/native-chat-interactive-prompt'
+import { approvalDeclineOptionId } from '../../../../../../src/shared/agent-session/requests/prompts/agent-session-approval-decline'
+import { tuiAgentDisplayName } from '../../../../../../src/shared/agent-launch/catalog/tui-agent-display-names'
+import { isPiCompatibleAgentType } from '../../../../../../src/shared/agent-launch/catalog/pi-agent-kind'
+import type { NativeChatApprovalJournalSay } from '../../../../../../src/shared/native-chat/input/approvals/native-chat-approval-journal-copy'
 import type { MobileChatPermission } from './mobile-native-chat-permission'
 import type { MobileChatQuestion } from './mobile-native-chat-question'
 
@@ -60,13 +64,31 @@ function decodePromptToken(value: string): PromptTokenPayload | null {
   return null
 }
 
+export type StructuredPermissionContext = {
+  agent?: string | null
+  appendComposerText?: unknown
+  hostSupport?: { promptCancel?: boolean } | null
+}
+
 export function projectStructuredPermission(
-  prompt: StructuredApprovalItem | null
+  prompt: StructuredApprovalItem | null,
+  say: NativeChatApprovalJournalSay,
+  context?: string | StructuredPermissionContext | null
 ): MobileChatPermission | null {
   if (prompt?.body.kind !== 'approval') {
     return null
   }
-  const approval = chatApprovalFromJournal(prompt.body)
+  const approval = chatApprovalFromJournal(prompt.body, say)
+  const agent = typeof context === 'string' ? context : context?.agent
+  const replyAgent =
+    typeof context === 'string' ? context : context?.appendComposerText ? context.agent : null
+  // Only a chat's own card offers the reply field, which names its agent.
+  const optionId = replyAgent ? approvalDeclineOptionId(prompt.body) : null
+  // Claude and Pi prompt-cancel routes only dismiss approvals without stopping the turn.
+  const cancelDismissesOnly =
+    typeof context === 'object' &&
+    context?.hostSupport?.promptCancel === true &&
+    (agent === 'claude' || agent === 'claude-agent-teams' || isPiCompatibleAgentType(agent))
   return {
     ...approval,
     prompt: { itemId: prompt.itemId, expectedRevision: prompt.revision },
@@ -79,7 +101,11 @@ export function projectStructuredPermission(
         revision: prompt.revision,
         optionId: option.send
       })
-    }))
+    })),
+    ...(replyAgent && optionId !== null
+      ? { declineWords: { optionId, agentLabel: tuiAgentDisplayName(replyAgent) ?? replyAgent } }
+      : {}),
+    ...(cancelDismissesOnly ? { cancelDismissesOnly: true as const } : {})
   }
 }
 

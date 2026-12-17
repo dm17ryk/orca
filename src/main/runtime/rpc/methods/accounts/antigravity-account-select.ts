@@ -5,6 +5,7 @@ import type { AntigravityAccountSelectResult } from '../../../../../shared/agent
 import { getAntigravityAccountService } from '../../../../antigravity/native-account-host'
 import { antigravityChatSignIn } from '../../../../antigravity/antigravity-chat-account'
 import { antigravitySignInHoldsNativeLogin } from '../../../../antigravity/antigravity-chat-sign-in'
+import { duringAccountSelection } from '../../../../antigravity/agy-restart-selection'
 import { AGY_HOST_SELECTION } from '../../../../antigravity/agy-account-selection'
 import { retireAgySharedServers } from '../../../../antigravity/agy-direct-login-revision'
 import {
@@ -18,7 +19,8 @@ import type {
   AntigravityAccountSwitchDetails,
   AntigravitySelectionGuard
 } from '../../../../antigravity/native-account-selection-commit'
-import { cancelAutomaticAccountSwitchCuts } from '../../../../../shared/settings/host-owned-settings'
+import { dismissAutomaticAccountSwitchCuts } from '../../../../../shared/settings/host-owned-settings'
+import { HostCopyError } from '../../../../../shared/host-copy/host-copy-error'
 type SelectionRuntime = Pick<
   OrcaRuntimeService,
   'getUsageRateLimits' | 'onAntigravityAccountSwitched'
@@ -39,13 +41,13 @@ export async function selectAntigravityAccount(
   }
   // The sign-in writes agy's login itself; a switch now would race it.
   if (target.runtime === 'host' && antigravitySignInHoldsNativeLogin()) {
-    throw new Error('Antigravity is signing in. Select an account after it finishes.')
+    throw new HostCopyError('antigravitySigningInSelectLater')
   }
   const result = await applyAntigravityAccountSelection(runtime, service, params, undefined, () => {
     const store = runtime.requireStore?.()
     const settings = store?.getSettings()
-    if (store && settings?.experimentalAccountSwitching === true) {
-      store.updateSettings?.(cancelAutomaticAccountSwitchCuts(settings, ['antigravity']))
+    if (store && settings) {
+      store.updateSettings?.(dismissAutomaticAccountSwitchCuts(settings, ['antigravity']))
     }
   })
   return { ...result, ...(await withAntigravityChatBackend(runtime, target, result)) }
@@ -55,7 +57,7 @@ export async function applyAntigravityAccountSelection(
   service: AntigravityAccountService,
   { target, accountId, movesRunningSessions, runningSessions }: AccountSelect,
   guard?: AntigravitySelectionGuard,
-  onManualHostMove?: () => void
+  onPersonMovedHost?: () => void
 ): Promise<AntigravityAccountSelectResult> {
   // Undefined until agy's login is written; then the selection/login it replaced (read in the same serialized step).
   const switched: {
@@ -71,7 +73,12 @@ export async function applyAntigravityAccountSelection(
     switched.wroteNative = details?.wroteNative === true
   }
   const rateLimits = runtime.getUsageRateLimits?.()
-  const state = await service.selectAccount(accountId, wrote, guard).catch((error: unknown) => {
+  const select = () => service.selectAccount(accountId, wrote, guard)
+  const selection =
+    target.runtime === 'host'
+      ? duringAccountSelection(select, () => switched.wroteNative === true)
+      : select()
+  const state = await selection.catch((error: unknown) => {
     const from = switched.previous
     if (from !== undefined) {
       if (target.runtime === 'host') {
@@ -86,7 +93,8 @@ export async function applyAntigravityAccountSelection(
       }
       void rateLimits
         ?.refreshForAntigravityAccountChange(target, {
-          outgoingAccountId: switched.outgoingAccountId
+          outgoingAccountId: switched.outgoingAccountId,
+          ...(guard ? { skipFetch: true } : {})
         })
         .catch(() => {})
     }
@@ -116,7 +124,8 @@ export async function applyAntigravityAccountSelection(
           outgoingAccountId:
             switched.previous !== undefined
               ? switched.outgoingAccountId
-              : (verified.pendingFrom ?? null)
+              : (verified.pendingFrom ?? null),
+          ...(guard ? { skipFetch: true } : {})
         })
       : rateLimits?.syncAntigravityAccountsSnapshot(target)
   )?.catch(() => {})
@@ -125,7 +134,7 @@ export async function applyAntigravityAccountSelection(
     return state
   }
   if (switched.previousSelected !== undefined && switched.previousSelected !== accountId) {
-    onManualHostMove?.()
+    onPersonMovedHost?.()
   }
   // What chats listed belongs to the previous account; bump sign-in revision so open chats refresh.
   forgetAgyLogin(runtime)

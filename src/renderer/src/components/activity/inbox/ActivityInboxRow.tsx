@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useNow } from '@/lib/window-activity/use-now'
 import { cn } from '@/lib/class-names'
 import { Checkbox } from '@/components/ui/checkbox'
-import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
+import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
 import { useIntlLocale } from '@/i18n/use-translate'
 import { formatAbsoluteDate } from '../threads/activity-thread-presentation'
 
@@ -210,7 +210,10 @@ export function ActivityInboxRow({
         data-activity-inbox-item-row={isPopupRow ? 'true' : undefined}
         data-worktree-card-surface="true"
         data-worktree-card-active={selected ? 'primary' : undefined}
-        data-worktree-card-selected={pick?.picked ? 'true' : undefined}
+        // Why: borderless fill-only selection, independent of the sidebar card style.
+        data-worktree-card-v2-active-paint=""
+        // Why: no data-worktree-card-selected; the checkbox alone marks a picked row, so Select All
+        // doesn't draw the card surface's multi-select rim on every card.
         className="relative flex w-full flex-col gap-1 rounded-lg border border-transparent px-1.5 py-1.5 text-left outline-none worktree-sidebar-card-hover focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <span className="flex min-w-0 items-start gap-1.5">
@@ -299,9 +302,10 @@ export function RowTimeLeft({
   at: number
   children: (left: string) => React.ReactNode
 }): React.JSX.Element {
+  const intlLocale = useIntlLocale()
   const now = useNow(30_000)
   // Under a minute still reads as one: "now" would say it already expired.
-  return <>{children(formatShortTimeAgo(now, Math.max(at, now + 60_000)))}</>
+  return <>{children(formatUiShortTimeAgo(now, intlLocale, Math.max(at, now + 60_000)))}</>
 }
 
 // Plain text, not EventTime's button: the whole row is the button, and buttons can't nest.
@@ -325,7 +329,7 @@ function RowTime({
           'group-focus-within/inbox-row:invisible group-hover/inbox-row:invisible group-data-[picking=true]/inbox:!visible'
       )}
     >
-      {formatShortTimeAgo(timestamp, now)}
+      {formatUiShortTimeAgo(timestamp, intlLocale, now)}
     </time>
   )
 }

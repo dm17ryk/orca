@@ -11,10 +11,10 @@ import {
   type AgentSessionVisualReadError
 } from '../../../../../../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
 import {
-  createNativeChatVisualShownPages,
+  visualImageLabels,
   type NativeChatVisualImageCall
 } from '../../../../../../shared/native-chat/visuals/native-chat-visual-image-loading'
-import type { NativeChatVisualImageLabels } from '../../../../../../shared/native-chat/visuals/native-chat-visual-images'
+import { createNativeChatVisualShownPages } from '../../../../../../shared/native-chat/visuals/native-chat-visual-shown-pages'
 
 export type NativeChatVisualIdentity = {
   target: RuntimeClientTarget
@@ -23,7 +23,14 @@ export type NativeChatVisualIdentity = {
 }
 
 /** `path`: the visual's absolute path on the chat's host, which opens it like any file there. */
-export type NativeChatVisualDocument = { revision: string; html: string; path: string }
+export type NativeChatVisualDocument = {
+  revision: string
+  html: string
+  path: string
+  hasLocalImages?: boolean
+  hasRetryableImageFailure?: boolean
+  staticLinks?: ReadonlySet<string>
+}
 
 /** `unavailable`: the host could not answer (contact lost, older host); never a verdict on the file. */
 export type NativeChatVisualReadOutcome =
@@ -38,15 +45,7 @@ const MAX_SHOWN_CHARS = 64 * 1024 * 1024
 
 // Raw pages as the host sent them, for revalidation; `shown` adds the image reads each last showed.
 const cache = new Map<string, NativeChatVisualDocument>()
-/** What a placeholder says for each image that can't be shown. */
-export function nativeChatVisualImageLabels(): NativeChatVisualImageLabels {
-  return {
-    not_found: translate('components.native-chat.visualImageNotFound', 'Image not found'),
-    not_an_image: translate('components.native-chat.visualImageNotAnImage', 'Not an image file'),
-    too_large: translate('components.native-chat.visualImageTooLarge', 'Image too large'),
-    unavailable: translate('components.native-chat.visualImageUnavailable', 'Image unavailable')
-  }
-}
+export const nativeChatVisualImageLabels = () => visualImageLabels(translate)
 
 const shown = createNativeChatVisualShownPages<NativeChatVisualDocument>(
   MAX_SHOWN_CHARS,
