@@ -2,9 +2,9 @@
 import { Fragment, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import StatusIndicator from '@/components/sidebar/workspace-card/surface/StatusIndicator'
-import { useTranslate } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
-import { formatShortTimeAgo } from '../../../../shared/time-format/short-time-ago'
+import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
 import { cn } from '@/lib/class-names'
 import { useBotUsageLimitStopIndex } from './use-bot-usage-limit-stops'
 import { UsageLimitStopMark } from './BotUsageLimitMark'
@@ -17,6 +17,7 @@ import {
   chatFoldSummary,
   chatRunningCount,
   chatWaitingCount,
+  isConnectorChatOrigin,
   type BotChatTreeChat
 } from '../../../../shared/bots/bot-chat-tree'
 import {
@@ -218,16 +219,14 @@ export function BotChatTreeGroup({
   onFold: (open: boolean) => void
   loadMore: (chatId: string) => void
 }): React.JSX.Element {
+  const intlLocale = useIntlLocale()
   const t = useTranslate()
   const stopIndex = useBotUsageLimitStopIndex()
   const [limit, setLimit] = useState(CHATS_TAB_FIRST_WORKERS)
   const foldable = unfolded !== null && chat.runningTotal + chat.finishedTotal > 0
   const open = foldable && unfolded === true
   const { workers, more, read } = chatsTabWorkers(chat, limit)
-  const source =
-    chat.origin === 'slack' || chat.origin === 'linear' || chat.origin === 'github'
-      ? CONNECTOR_SOURCE_NAMES[chat.origin]
-      : null
+  const source = isConnectorChatOrigin(chat.origin) ? CONNECTOR_SOURCE_NAMES[chat.origin] : null
   // A side chat has no title until its first turn.
   const title = chat.title || t('bots.chats.untitled', 'New chat')
   const chatName = [source, title].filter(Boolean).join(' · ')
@@ -334,7 +333,7 @@ export function BotChatTreeGroup({
                       botChatHasMenu(chat) && MENU_TAKES_PLACE
                     )}
                   >
-                    {formatShortTimeAgo(chat.lastActiveAt)}
+                    {formatUiShortTimeAgo(chat.lastActiveAt, intlLocale)}
                   </span>
                 ) : null}
                 <BotChatMoreButton

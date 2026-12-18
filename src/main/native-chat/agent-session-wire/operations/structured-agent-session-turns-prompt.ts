@@ -43,6 +43,7 @@ export type AgentSessionPromptRequest = {
   /** Legacy clients pack question answers into optionId. */
   optionId?: string
   answers?: AgentSessionQuestionAnswer[]
+  feedback?: string
 }
 
 function invalid(
@@ -62,9 +63,14 @@ function readPromptChoice(
   answers?: AgentSessionQuestionAnswer[]
 } | null {
   if (prompt.kind === 'approval') {
-    const optionId = input.optionId
-    return optionId !== undefined && prompt.options.some((option) => option.id === optionId)
-      ? { response: { kind: 'option', optionId }, selectedOptionId: optionId }
+    const { optionId, feedback } = input
+    const option = prompt.options.find((entry) => entry.id === optionId)
+    // Words go only with the decline of an approval whose agent takes them.
+    const takesWords =
+      feedback === undefined ||
+      (prompt.declineFeedback && option?.intent === 'reject_once' && feedback.trim())
+    return optionId !== undefined && option && takesWords
+      ? { response: { kind: 'option', optionId, feedback }, selectedOptionId: optionId }
       : null
   }
   const answers =
@@ -113,8 +119,10 @@ async function resolvedWithSameChoice(
   // The packed id can match while the files differ; a retry carries the same files.
   const files = (answers?: AgentSessionQuestionAnswer[]) =>
     JSON.stringify(answers?.flatMap((answer) => answer.attachments ?? []) ?? [])
+  // Another person's different words on the same decline never reached the agent.
   return choice?.selectedOptionId === prompt.resolution.selectedOptionId &&
-    files(choice.answers) === files(prompt.resolution.answers)
+    files(choice.answers) === files(prompt.resolution.answers) &&
+    input.feedback === prompt.resolution.feedback
     ? { itemId: item.itemId, revision: item.revision, resolution: prompt.resolution }
     : null
 }
@@ -179,10 +187,12 @@ export async function performPrompt(
     state: 'resolved',
     selectedOptionId: choice.selectedOptionId,
     ...(choice.answers ? { answers: choice.answers } : {}),
+    ...(response.kind === 'option' && response.feedback ? { feedback: response.feedback } : {}),
     resolvedBy: ctx.resolvedBy,
     resolvedAt: ctx.now()
   }
   const committed: { item?: Awaited<ReturnType<typeof ctx.journal.appendItem>> } = {}
+  const handedOff: string[] = []
   try {
     await ctx.adapter.answerPrompt({
       sessionId: ctx.sessionId,
@@ -190,6 +200,7 @@ export async function performPrompt(
       kind: input.kind,
       response,
       fence: ctx.fence,
+      handedOff: (itemIds) => handedOff.push(...itemIds),
       commit: async () => {
         committed.item = await ctx.journal.mutatePrompt(
           {
@@ -241,6 +252,27 @@ export async function performPrompt(
   const appended = committed.item
   if (!appended) {
     throw new Error(`Provider adapter did not commit prompt ${input.itemId}.`)
+  }
+  // Only answers the provider took are marked; a Codex answer held for its request's other
+  // questions is marked with the last of them. The answer is already saved and handed off, so a
+  // failed mark only leaves its delivery unknown; it must not fail the answer.
+  if (input.kind === 'question' && handedOff.length > 0) {
+    try {
+      await ctx.journal.markPromptsDelivered({
+        delivered: handedOff,
+        options: {
+          fence: ctx.fence,
+          turnScope: await readContextStructuredAgentSessionTurnScope(ctx)
+        }
+      })
+    } catch (error) {
+      ctx.logger.warn('marking answers delivered failed', {
+        scope: 'prompt-delivered-mark',
+        sessionId: ctx.sessionId,
+        itemIds: handedOff,
+        error
+      })
+    }
   }
   return {
     ok: true,
