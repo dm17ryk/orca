@@ -1,9 +1,18 @@
-From 923f1726b90473812bd0f711f8d2ae7fbd3d1e1b Mon Sep 17 00:00:00 2001
+From 31f93ad76deefe185fb8ae4b702cd38db9945244 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:44 +0200
-Subject: [PATCH 07/14] fix(windows): keep System32 ahead of Git for Windows'
+Subject: [PATCH 07/15] fix(windows): keep System32 ahead of Git for Windows'
  MSYS directories in Orca's PATH (stablyai/orca#57329)
 
+---
+ .../environment/windows-path-segment-merge.ts | 15 +++-
+ .../shell-environment/hydrate-shell-path.ts   | 28 +++---
+ .../windows-msys-path-segments.test.ts        | 86 +++++++++++++++++++
+ .../windows-msys-path-segments.ts             | 60 +++++++++++++
+ .../windows-shell-path-ownership.ts           | 15 ++++
+ 5 files changed, 187 insertions(+), 17 deletions(-)
+ create mode 100644 src/main/startup/shell-environment/windows-msys-path-segments.test.ts
+ create mode 100644 src/main/startup/shell-environment/windows-msys-path-segments.ts
 
 diff --git a/src/main/pty/environment/windows-path-segment-merge.ts b/src/main/pty/environment/windows-path-segment-merge.ts
 index cd29828eeb6..69a05e31a03 100644
@@ -49,10 +58,10 @@ index cd29828eeb6..69a05e31a03 100644
    if (merged !== currentPath) {
      env[pathKey] = merged
 diff --git a/src/main/startup/shell-environment/hydrate-shell-path.ts b/src/main/startup/shell-environment/hydrate-shell-path.ts
-index 01438c2e3fd..67d8abb72d4 100644
+index dfcafd0f1f3..4b5c8b45450 100644
 --- a/src/main/startup/shell-environment/hydrate-shell-path.ts
 +++ b/src/main/startup/shell-environment/hydrate-shell-path.ts
-@@ -4,8 +4,13 @@ import { spawnProcess } from '@orca/process-host'
+@@ -7,8 +7,13 @@ import {
  import type { ShellHydrationFailureReason } from '../../../shared/shell/launch/shell-path-hydration-types'
  import { resolveWindowsShellStartupFamily } from '../../../shared/shell/launch/windows-terminal-shell'
  import { parseCapturedPath, shellPathProbe } from './shell-path-probe'
@@ -62,12 +71,12 @@ index 01438c2e3fd..67d8abb72d4 100644
 +  createWindowsPathKey,
 +  uniquePathSegments
 +} from './windows-shell-path-ownership'
- import { bindShellProbeLifetime } from './shell-probe-lifetime'
+ import { bindShellProbeLifetime, spawnShellProbe } from './shell-probe-lifetime'
 +import { moveMsysSegmentsLast, setConfiguredGitBashPath } from './windows-msys-path-segments'
  
  // GUI launches miss shell-profile PATH entries; probe the login shell instead of hardcoding every tool directory.
  
-@@ -43,6 +48,7 @@ export function _resetHydrateShellPathCache(): void {
+@@ -46,6 +51,7 @@ export function _resetHydrateShellPathCache(): void {
    launchPathOverride = null
    configuredWindowsShell = 'powershell.exe'
    configuredWindowsGitBashPath = null
@@ -75,7 +84,7 @@ index 01438c2e3fd..67d8abb72d4 100644
    configuredWindowsFallbackShell = null
    windowsShellConfigurationVersion = 0
    windowsPathOwnership.reset()
-@@ -279,23 +285,12 @@ export function configureWindowsShellPathHydration(
+@@ -292,23 +298,12 @@ export function configureWindowsShellPathHydration(
    windowsPathOwnership.restore(process.env)
    configuredWindowsShell = next
    configuredWindowsGitBashPath = gitBashPath
@@ -100,7 +109,7 @@ index 01438c2e3fd..67d8abb72d4 100644
  /** Shell order wins over seeded PATH; report newly added segments for diagnostics. */
  export function mergePathSegments(segments: string[]): string[] {
    if (segments.length === 0) {
-@@ -313,10 +308,15 @@ export function mergePathSegments(segments: string[]): string[] {
+@@ -326,10 +321,15 @@ export function mergePathSegments(segments: string[]): string[] {
    const shellSegmentSet = new Set(shellSegments.map(pathKey))
    const existing = new Set(currentSegments.map(pathKey))
    const added = shellSegments.filter((segment) => !existing.has(pathKey(segment)))
@@ -301,3 +310,6 @@ index bbcb08fe194..9edbda41255 100644
  function externalAdditions(application: AppliedWindowsPath, currentValue: string): string[] {
    if (currentValue === application.appliedValue) {
      return []
+-- 
+2.56.1.windows.2
+

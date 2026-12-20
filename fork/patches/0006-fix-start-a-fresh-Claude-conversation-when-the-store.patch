@@ -1,9 +1,14 @@
-From 365fca2863d5313f45accbdc4e471709080ecbe7 Mon Sep 17 00:00:00 2001
+From dc6e299964c221f8196cf07db8682a5f97615395 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:43 +0200
-Subject: [PATCH 06/14] fix: start a fresh Claude conversation when the stored
+Subject: [PATCH 06/15] fix: start a fresh Claude conversation when the stored
  transcript is gone (stablyai/orca#59183)
 
+---
+ .../claude-structured-launch-home.test.ts     | 36 +++++++++++
+ .../launch/claude-structured-launch-home.ts   | 64 ++++++++++++++-----
+ 2 files changed, 83 insertions(+), 17 deletions(-)
+ create mode 100644 src/main/claude/structured/launch/claude-structured-launch-home.test.ts
 
 diff --git a/src/main/claude/structured/launch/claude-structured-launch-home.test.ts b/src/main/claude/structured/launch/claude-structured-launch-home.test.ts
 new file mode 100644
@@ -48,19 +53,19 @@ index 00000000000..0d3a6ce533a
 +  await expect(resumes()).resolves.toBe(true)
 +})
 diff --git a/src/main/claude/structured/launch/claude-structured-launch-home.ts b/src/main/claude/structured/launch/claude-structured-launch-home.ts
-index 71bca50ee3b..1b920980218 100644
+index 2bdcfb85d2b..f634dc3348c 100644
 --- a/src/main/claude/structured/launch/claude-structured-launch-home.ts
 +++ b/src/main/claude/structured/launch/claude-structured-launch-home.ts
-@@ -1,6 +1,7 @@
- import { join } from 'node:path'
+@@ -3,6 +3,7 @@ import { isLegacyAgentSessionAccountHome } from '../../../../shared/agent-sessio
+ import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
  import type { ClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-router'
  import { AgentSessionPreSpawnError } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter-errors'
 +import { WslTranscriptFsError } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-error'
  import { resolveSessionFilePath } from '../../../native-chat/session-file-resolver'
  import { prepareClaudeLaunchAccount } from './claude-launch-account'
  
-@@ -13,19 +14,30 @@ export async function resolveClaudeStructuredLaunchHome(
-   return (await prepareClaudeLaunchAccount(router, env, recordHome)).home
+@@ -21,19 +22,30 @@ export function claudeLastLaunchedHome(record: AgentSessionRecord): string | und
+   return launched && isLegacyAgentSessionAccountHome(launched) ? launched.path : undefined
  }
  
 -async function claudeTranscriptExists(input: {
@@ -98,8 +103,8 @@ index 71bca50ee3b..1b920980218 100644
  export async function claudeLaunchResumesTranscript(input: {
    router: ClaudeProfileRouter | undefined
    leafUuid: string | null
-@@ -34,17 +46,25 @@ export async function claudeLaunchResumesTranscript(input: {
-   recordHome: string
+@@ -44,17 +56,25 @@ export async function claudeLaunchResumesTranscript(input: {
+   launchedHome?: string
    /** The launch cwd; Claude keeps its transcript in this folder's project bucket. */
    cwd?: string
 -  /** Ephemeral runs write no transcript, so a missing file starts fresh even with a saved leaf. */
@@ -130,12 +135,12 @@ index 71bca50ee3b..1b920980218 100644
      return true
    }
    if (input.leafUuid === null && !input.followDesktopSelection) {
-@@ -55,14 +75,24 @@ export async function claudeLaunchResumesTranscript(input: {
+@@ -66,14 +86,24 @@ export async function claudeLaunchResumesTranscript(input: {
      : input.followDesktopSelection
-       ? [input.recordHome]
+       ? chatHomes
        : []
 +  let otherUnreadable = false
-   for (const home of otherHomes.filter((home) => home !== claudeConfigDir)) {
+   for (const home of new Set(otherHomes.filter((home) => home !== claudeConfigDir))) {
 -    if (await hasTranscript({ providerSessionId, claudeConfigDir: home, cwd })) {
 +    const found = await presence(home)
 +    if (found === 'present') {
@@ -158,3 +163,6 @@ index 71bca50ee3b..1b920980218 100644
 -  return input.leafUuid !== null && !input.ephemeral
 +  return false
  }
+-- 
+2.56.1.windows.2
+

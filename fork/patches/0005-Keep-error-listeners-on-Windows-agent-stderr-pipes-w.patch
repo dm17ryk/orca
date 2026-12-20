@@ -1,16 +1,23 @@
-From 9a2ce0b9037773e67fea0af3df7bd2813a206d19 Mon Sep 17 00:00:00 2001
+From 717f403b90b0e2d7a0ef3be19052bb3ed236d62a Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:41 +0200
-Subject: [PATCH 05/14] Keep error listeners on Windows agent stderr pipes
+Subject: [PATCH 05/15] Keep error listeners on Windows agent stderr pipes
  while running (stablyai/orca#54802)
 
+---
+ .../provider-process/provider-stderr-tail.ts  |   8 +-
+ ...s-job-suspended-child-stderr-repro.test.ts | 149 ++++++++++++++++++
+ .../windows/windows-job-suspended-child.ts    |  13 +-
+ 3 files changed, 166 insertions(+), 4 deletions(-)
+ create mode 100644 src/main/windows/windows-job-suspended-child-stderr-repro.test.ts
 
 diff --git a/src/main/provider-process/provider-stderr-tail.ts b/src/main/provider-process/provider-stderr-tail.ts
-index 0e4a6a3184c..bc9bc18ba60 100644
+index 7d7393fdf98..4ab844154dd 100644
 --- a/src/main/provider-process/provider-stderr-tail.ts
 +++ b/src/main/provider-process/provider-stderr-tail.ts
-@@ -1,5 +1,9 @@
+@@ -1,6 +1,10 @@
  import { StringDecoder } from 'node:string_decoder'
+ import { sliceAtCodeUnitLimit } from '../../shared/text/surrogate-safe-text-slice'
 -import { detachInheritedReadable, type ProviderChild } from './provider-child'
 +import {
 +  detachInheritedReadable,
@@ -19,8 +26,8 @@ index 0e4a6a3184c..bc9bc18ba60 100644
 +} from './provider-child'
  
  export const STDERR_TAIL_MAX_CHARS = 8192
- 
-@@ -30,6 +34,8 @@ export class ProviderStderrTail {
+ const STDERR_DETAIL_MAX_CHARS = 400
+@@ -37,6 +41,8 @@ export class ProviderStderrTail {
      // Use a local decoder (never setEncoding) so detaching stops UTF-8 decoding too.
      child.stderr.on('data', this.onData)
      child.stderr.once('end', this.onEnd)
@@ -185,7 +192,7 @@ index 00000000000..ec5f81a1a56
 +  })
 +})
 diff --git a/src/main/windows/windows-job-suspended-child.ts b/src/main/windows/windows-job-suspended-child.ts
-index d8903a0de05..92f4d701729 100644
+index 77d075f8ca5..56083f1dba7 100644
 --- a/src/main/windows/windows-job-suspended-child.ts
 +++ b/src/main/windows/windows-job-suspended-child.ts
 @@ -5,7 +5,10 @@ import { connect, type Socket } from 'node:net'
@@ -199,9 +206,9 @@ index d8903a0de05..92f4d701729 100644
 +} from '../provider-process/provider-child'
  import type { WindowsJobObjectApi } from './windows-job-object'
  
- /** Top-level so an inherited output socket retains no reference to its departed child. */
-@@ -122,8 +125,12 @@ class SuspendedJobChild extends EventEmitter {
-       }
+ const ERROR_FILE_NOT_FOUND = 2
+@@ -132,8 +135,12 @@ class SuspendedJobChild extends EventEmitter {
+       this.emit('error', error)
      }
      for (const socket of this.stdio) {
 -      socket?.once('error', failed)
@@ -215,3 +222,6 @@ index d8903a0de05..92f4d701729 100644
          socket.off('error', failed)
          pending -= 1
          if (pending === 0) {
+-- 
+2.56.1.windows.2
+

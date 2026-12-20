@@ -1,12 +1,31 @@
-From 87bc48cc1a04e6623bbbe0865121578d7a8004dc Mon Sep 17 00:00:00 2001
+From 54a002654c3f1bd4ccc79fd0e1dffb35169bd507 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:53 +0200
-Subject: [PATCH 09/14] feat(native-chat): option to swap Enter and Shift+Enter
+Subject: [PATCH 09/15] feat(native-chat): option to swap Enter and Shift+Enter
  in the chat composer (fork only)
 
+---
+ .../use-native-chat-composer-keydown.ts       | 32 +++++++++++++++----
+ .../use-native-chat-mention-chat-drill.ts     | 21 ++++++++----
+ .../native-chat/native-chat-composer-room.ts  |  4 +--
+ .../settings/chat/ChatBehaviorSetting.tsx     | 16 ++++++++++
+ .../settings/chat/chat-behavior-search.ts     | 21 ++++++++++++
+ src/renderer/src/i18n/locales/de.json         |  6 +++-
+ src/renderer/src/i18n/locales/en.json         |  6 +++-
+ src/renderer/src/i18n/locales/es.json         |  4 +++
+ src/renderer/src/i18n/locales/fr.json         |  6 +++-
+ src/renderer/src/i18n/locales/ja.json         |  4 +++
+ src/renderer/src/i18n/locales/ko.json         |  6 +++-
+ src/renderer/src/i18n/locales/pt.json         |  4 +++
+ src/renderer/src/i18n/locales/ru.json         |  6 +++-
+ src/renderer/src/i18n/locales/tr.json         |  6 +++-
+ src/renderer/src/i18n/locales/zh-Hant.json    |  6 +++-
+ src/renderer/src/i18n/locales/zh.json         |  4 +++
+ .../native-chat-appearance-settings.ts        |  2 ++
+ 17 files changed, 132 insertions(+), 22 deletions(-)
 
 diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
-index cff10b146df..df5da0478ba 100644
+index c329215e16b..c464b9184c9 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-composer-keydown.ts
 @@ -14,6 +14,7 @@ import type { NativeChatComposerInput } from './native-chat-composer-input'
@@ -15,9 +34,9 @@ index cff10b146df..df5da0478ba 100644
  import { isMacPlatform } from '../../pane/routing/native-chat-shortcut'
 +import { useAppStore } from '@/store'
  import type { NativeChatMentionFiles } from '../pickers/use-native-chat-mention-files'
- import type { NativeChatComposerSendIntent } from '../submit/native-chat-composer-send-intent'
- import {
-@@ -28,8 +29,13 @@ export type UseNativeChatComposerKeyDownArgs = {
+ import type { NativeChatFollowUpBehavior } from '../../../../../../shared/native-chat/input/composer/native-chat-follow-up-behavior'
+ import type { NativeChatSteerChordHold } from '../../../../../../shared/native-chat/input/composer/use-native-chat-steer-chord-preview'
+@@ -30,8 +31,13 @@ export type UseNativeChatComposerKeyDownArgs = {
    autocomplete: ComposerAutocomplete
    mentionFiles: NativeChatMentionFiles
    completeMention: (path: string) => void
@@ -33,7 +52,7 @@ index cff10b146df..df5da0478ba 100644
    activeSuggestion: number
    draft: string
    /** Image chips count as composer content, like typed text. */
-@@ -76,6 +82,7 @@ export function useNativeChatComposerKeyDown({
+@@ -84,6 +90,7 @@ export function useNativeChatComposerKeyDown({
    // Read through a ref: the transcript changes on every streamed frame.
    const recallRef = useRef(recall)
    recallRef.current = recall
@@ -41,7 +60,7 @@ index cff10b146df..df5da0478ba 100644
    return useCallback(
      (event) => {
        if (isComposing() || event.nativeEvent.isComposing || event.keyCode === 229) {
-@@ -90,7 +97,14 @@ export function useNativeChatComposerKeyDown({
+@@ -98,7 +105,14 @@ export function useNativeChatComposerKeyDown({
        if (event.key === 'Escape' && event.defaultPrevented && autocomplete.mode === 'none') {
          return
        }
@@ -57,7 +76,7 @@ index cff10b146df..df5da0478ba 100644
          return
        }
  
-@@ -107,7 +121,7 @@ export function useNativeChatComposerKeyDown({
+@@ -115,7 +129,7 @@ export function useNativeChatComposerKeyDown({
            return
          }
          // Shift keeps its own meaning: a newline for Enter, focus back for Tab.
@@ -66,7 +85,7 @@ index cff10b146df..df5da0478ba 100644
          if (picks && items.length > 0) {
            event.preventDefault()
            if (autocomplete.mode === 'mention') {
-@@ -144,6 +158,7 @@ export function useNativeChatComposerKeyDown({
+@@ -152,6 +166,7 @@ export function useNativeChatComposerKeyDown({
          }
          return
        }
@@ -74,7 +93,7 @@ index cff10b146df..df5da0478ba 100644
        // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
        const recallingDown =
          event.key === 'ArrowDown' &&
-@@ -151,7 +166,7 @@ export function useNativeChatComposerKeyDown({
+@@ -159,7 +174,7 @@ export function useNativeChatComposerKeyDown({
        if (
          autocomplete.mode === 'none' &&
          !recallingDown &&
@@ -83,7 +102,7 @@ index cff10b146df..df5da0478ba 100644
        ) {
          event.preventDefault()
          return
-@@ -166,7 +181,7 @@ export function useNativeChatComposerKeyDown({
+@@ -174,7 +189,7 @@ export function useNativeChatComposerKeyDown({
          }
          return
        }
@@ -92,15 +111,15 @@ index cff10b146df..df5da0478ba 100644
          event.preventDefault()
          if (!modified) {
            send()
-@@ -226,6 +241,7 @@ export function useNativeChatComposerKeyDown({
-       send,
-       steerHead,
+@@ -238,6 +253,7 @@ export function useNativeChatComposerKeyDown({
        chordSteersHead,
+       alternateSend,
+       chordHold,
 +      swapEnter,
        setActiveSuggestion,
        setCaret,
        setDraft
-@@ -233,11 +249,13 @@ export function useNativeChatComposerKeyDown({
+@@ -245,11 +261,13 @@ export function useNativeChatComposerKeyDown({
    )
  }
  
@@ -169,10 +188,10 @@ index fdf4d7578d0..725f8c97c28 100644
            }
            // Nothing to pick (still loading, or nothing matches) is no send either.
 diff --git a/src/renderer/src/components/native-chat/native-chat-composer-room.ts b/src/renderer/src/components/native-chat/native-chat-composer-room.ts
-index 4b0617ae780..c0bed6043a2 100644
+index d8ea2248950..bd6eebde4aa 100644
 --- a/src/renderer/src/components/native-chat/native-chat-composer-room.ts
 +++ b/src/renderer/src/components/native-chat/native-chat-composer-room.ts
-@@ -178,7 +178,7 @@ export function useNativeChatComposerMentions(
+@@ -189,7 +189,7 @@ export function useNativeChatComposerMentions(
    )
  
    const handleKey = useCallback(
@@ -181,7 +200,7 @@ index 4b0617ae780..c0bed6043a2 100644
        // Alt+↓ opens the chat list of the bot pill beside the caret.
        if (event.key === 'ArrowDown' && event.altKey && !event.metaKey && !event.ctrlKey) {
          const index = chosen.pills.findIndex(
-@@ -197,7 +197,7 @@ export function useNativeChatComposerMentions(
+@@ -208,7 +208,7 @@ export function useNativeChatComposerMentions(
          query !== null && files.length > 0
            ? botIdOf(files[Math.min(activeSuggestion, files.length - 1)] ?? '')
            : null
@@ -191,26 +210,26 @@ index 4b0617ae780..c0bed6043a2 100644
      [botIdOf, caret, chatPicker, chosen, drill, mentionFiles.files, query]
    )
 diff --git a/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx b/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
-index c2b943d7e8c..4c206b1ec4f 100644
+index 4e750f84688..2f2fc8d70c4 100644
 --- a/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
 +++ b/src/renderer/src/components/settings/chat/ChatBehaviorSetting.tsx
-@@ -70,6 +70,7 @@ export function ChatBehaviorSetting({
+@@ -72,6 +72,7 @@ export function ChatBehaviorSetting({
      entries.markNewMessages,
      entries.linkPreviews,
      entries.composerSpellcheck,
 +    entries.composerSwapEnter,
      entries.composerMarkdown,
      entries.composerDetails,
-     entries.promptSuggestions,
-@@ -84,6 +85,7 @@ export function ChatBehaviorSetting({
+     entries.continueInTerminalButton,
+@@ -87,6 +88,7 @@ export function ChatBehaviorSetting({
    const markNewMessages = nativeChatMarksNewMessages(settings)
    const linkPreviewsEnabled = settings.nativeChatLinkPreviews !== false
    const composerSpellcheckEnabled = settings.nativeChatComposerSpellcheck !== false
 +  const composerSwapEnter = settings.nativeChatComposerSwapEnter === true
    const composerMarkdownEnabled = settings.nativeChatComposerMarkdown !== false
    const composerDetailsShown = settings.nativeChatComposerDetails === true
-   const promptSuggestions = nativeChatShowsPromptSuggestions(settings)
-@@ -256,6 +258,20 @@ export function ChatBehaviorSetting({
+   const continueInTerminalButtonShown = settings.nativeChatContinueInTerminalButton !== false
+@@ -293,6 +295,20 @@ export function ChatBehaviorSetting({
            }
          />
        </SearchableSetting>
@@ -232,10 +251,10 @@ index c2b943d7e8c..4c206b1ec4f 100644
          {...entries.composerMarkdown}
          id={entries.composerMarkdown.targetSectionId}
 diff --git a/src/renderer/src/components/settings/chat/chat-behavior-search.ts b/src/renderer/src/components/settings/chat/chat-behavior-search.ts
-index bbf1b3cdd59..d22e86139f1 100644
+index 99ebedf5e06..190c15ab2f7 100644
 --- a/src/renderer/src/components/settings/chat/chat-behavior-search.ts
 +++ b/src/renderer/src/components/settings/chat/chat-behavior-search.ts
-@@ -169,6 +169,27 @@ export const getChatBehaviorEntriesByKey = createLocalizedCatalog(() => ({
+@@ -168,6 +168,27 @@ export const getChatBehaviorEntriesByKey = createLocalizedCatalog(() => ({
        )
      ]
    },
@@ -264,41 +283,45 @@ index bbf1b3cdd59..d22e86139f1 100644
      targetSectionId: 'chat-composer-markdown',
      title: translate(
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 1ce5a541ebe..f5252f6e71f 100644
+index ca49d08b0f8..6143d3b31f7 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -25169,6 +25169,10 @@
-         "composerSpellcheckCopy": "Unterstreicht falsch geschriebene Wörter und wendet Textersetzungen des Systems im Nachrichtenfeld an. Schalte es aus, um beides hier zu stoppen, ohne es systemweit zu ändern.",
-         "composerSpellcheckSearchSpelling": "Rechtschreibprüfung",
-         "composerSpellcheckSearchAutocorrect": "Autokorrektur",
+@@ -25923,7 +25923,11 @@
+         "backgroundCompactionCopy": "Während der Agent in Codex, Claude, Pi oder OpenCode ab Version 2.3.1 arbeitet, werden Kontextzusammenfassungen vorbereitet. Sie zählen auch dann zur Nutzung, wenn der Chat vor der Komprimierung endet.",
+         "backgroundCompactionSearchCompact": "komprimieren",
+         "backgroundCompactionSearchBackground": "Hintergrund",
+-        "backgroundCompactionSearchContext": "Kontext"
++        "backgroundCompactionSearchContext": "Kontext",
 +        "composerSwapEnterTitle": "Enter für eine neue Zeile, Shift+Enter zum Senden",
 +        "composerSwapEnterCopy": "Vertauscht die beiden Tasten im Nachrichtenfeld: Enter beginnt eine neue Zeile und setzt Listen und Tabellen fort wie Shift+Enter, und Shift+Enter sendet. Cmd/Strg+Enter bleibt unverändert.",
 +        "composerSwapEnterSearchNewline": "neue Zeile",
-+        "composerSwapEnterSearchSend": "senden",
-         "usageLimitContinueTitle": "Chats automatisch fortsetzen, wenn ein Nutzungslimit zurückgesetzt wird",
-         "usageLimitContinueCopy": "Orca sendet „Continue where you left off. Retry with the same models you were using, including for subagents.“, wenn das Limit zurückgesetzt wird. Gilt für alle Chats mit bekannter Zurücksetzungszeit.",
-         "usageLimitContinueSearchLimit": "Nutzungslimit",
++        "composerSwapEnterSearchSend": "senden"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 719f97ddcf5..0d0a5ad740b 100644
+index 97364022da8..bfd0dccc889 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -25593,6 +25593,10 @@
-         "composerSpellcheckCopy": "Underlines misspelled words and applies system text replacements in the message box. Turn off to stop both here without changing them system-wide.",
-         "composerSpellcheckSearchSpelling": "spellcheck",
-         "composerSpellcheckSearchAutocorrect": "autocorrect",
+@@ -25987,7 +25987,11 @@
+         "backgroundCompactionCopy": "Prepare context summaries while the agent works in Codex, Claude, Pi, and OpenCode 2.3.1+. Precomputed summaries count toward usage even if the chat ends before compacting.",
+         "backgroundCompactionSearchCompact": "compact",
+         "backgroundCompactionSearchBackground": "background",
+-        "backgroundCompactionSearchContext": "context"
++        "backgroundCompactionSearchContext": "context",
 +        "composerSwapEnterTitle": "Enter for a new line, Shift+Enter to send",
 +        "composerSwapEnterCopy": "Swaps the two keys in the message box: Enter starts a new line, continuing lists and tables as Shift+Enter does, and Shift+Enter sends. Cmd/Ctrl+Enter is unchanged.",
 +        "composerSwapEnterSearchNewline": "new line",
-+        "composerSwapEnterSearchSend": "send",
-         "usageLimitContinueTitle": "Continue chats automatically when a usage limit resets",
-         "usageLimitContinueCopy": "Orca sends \"Continue where you left off. Retry with the same models you were using, including for subagents.\" when the limit resets. Applies to all chats with a known reset time.",
-         "usageLimitContinueSearchLimit": "usage limit",
++        "composerSwapEnterSearchSend": "send"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index fc940abc969..17b8895b283 100644
+index 2ef76316728..1eebbd93e66 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -24474,6 +24474,10 @@
-         "composerSpellcheckCopy": "Subraya las palabras mal escritas y aplica los reemplazos de texto del sistema en el cuadro de mensaje. Desactívalo para detener ambos aquí sin cambiarlos en todo el sistema.",
+@@ -25057,6 +25057,10 @@
+         "composerSpellcheckCopy": "Subraya errores ortográficos y aplica los reemplazos de texto del sistema en el cuadro de chat.",
          "composerSpellcheckSearchSpelling": "corrector ortográfico",
          "composerSpellcheckSearchAutocorrect": "autocorrección",
 +        "composerSwapEnterTitle": "Enter para una nueva línea, Shift+Enter para enviar",
@@ -309,26 +332,28 @@ index fc940abc969..17b8895b283 100644
          "usageLimitContinueUpdateFailed": "No se pudo actualizar el ajuste en {{host}}.",
          "openedPullRequestsSearchPr": "PR",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index c3e488f9beb..2659bec7e9a 100644
+index acdf06762bd..1a997d311eb 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -25214,6 +25214,10 @@
-         "composerSpellcheckCopy": "Souligne les mots mal orthographiés et applique les remplacements de texte du système dans la zone de message. Désactivez cette option pour arrêter les deux ici sans les modifier dans tout le système.",
-         "composerSpellcheckSearchSpelling": "orthographe",
-         "composerSpellcheckSearchAutocorrect": "correction automatique",
+@@ -25939,7 +25939,11 @@
+         "backgroundCompactionCopy": "Prépare des résumés du contexte pendant que l’agent travaille dans Codex, Claude, Pi et OpenCode 2.3.1 ou version ultérieure. Ces résumés sont décomptés de votre quota même si le chat se termine avant la compaction du contexte.",
+         "backgroundCompactionSearchCompact": "compacter",
+         "backgroundCompactionSearchBackground": "arrière-plan",
+-        "backgroundCompactionSearchContext": "contexte"
++        "backgroundCompactionSearchContext": "contexte",
 +        "composerSwapEnterTitle": "Entrée pour un retour à la ligne, Maj+Entrée pour envoyer",
 +        "composerSwapEnterCopy": "Inverse les deux touches dans la zone de message : Entrée commence une nouvelle ligne et poursuit les listes et les tableaux comme Maj+Entrée, et Maj+Entrée envoie. Cmd/Ctrl+Entrée ne change pas.",
 +        "composerSwapEnterSearchNewline": "nouvelle ligne",
-+        "composerSwapEnterSearchSend": "envoyer",
-         "usageLimitContinueTitle": "Reprendre automatiquement les chats quand une limite d’utilisation est réinitialisée",
-         "usageLimitContinueCopy": "Orca envoie « Continue where you left off. Retry with the same models you were using, including for subagents. » quand la limite est réinitialisée. S’applique à tous les chats dont l’heure de réinitialisation est connue.",
-         "usageLimitContinueSearchLimit": "limite d’utilisation",
++        "composerSwapEnterSearchSend": "envoyer"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 1d7317ef4ac..7c0563ffaf6 100644
+index 06e0ce93ded..fe34021d652 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -24253,6 +24253,10 @@
-         "composerSpellcheckCopy": "メッセージ欄で、スペルミスのある単語に下線を引き、システムのテキスト置換を適用します。オフにすると、システム全体の設定は変えずに、ここでの両方の機能を停止します。",
+@@ -24809,6 +24809,10 @@
+         "composerSpellcheckCopy": "チャットの入力欄でスペルミスに下線を引き、システムのテキスト置換を適用します。",
          "composerSpellcheckSearchSpelling": "スペルチェック",
          "composerSpellcheckSearchAutocorrect": "自動修正",
 +        "composerSwapEnterTitle": "Enter で改行、Shift+Enter で送信",
@@ -339,26 +364,28 @@ index 1d7317ef4ac..7c0563ffaf6 100644
          "usageLimitContinueUpdateFailed": "{{host}} の設定を更新できませんでした。",
          "usageLimitContinueForcedBySwitching": "「アカウントを自動で切り替え」がオンの間は常にオンになります。",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 005c20a0efb..72e6ccc23fb 100644
+index 51bcf5c085c..e546277b940 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -24225,6 +24225,10 @@
-         "composerSpellcheckCopy": "메시지 입력란에서 틀린 단어에 밑줄을 긋고 시스템 텍스트 대치를 적용합니다. 끄면 시스템 전체 설정은 바꾸지 않고 이곳에서만 둘 다 중지합니다.",
-         "composerSpellcheckSearchSpelling": "맞춤법 검사",
-         "composerSpellcheckSearchAutocorrect": "자동 고침",
+@@ -24839,7 +24839,11 @@
+         "backgroundCompactionCopy": "Codex, Claude, Pi 및 OpenCode 2.3.1+에서 에이전트가 작업하는 동안 컨텍스트 요약을 미리 준비합니다. 미리 계산된 요약은 압축 전에 채팅이 끝나더라도 사용량에 포함됩니다.",
+         "backgroundCompactionSearchCompact": "압축",
+         "backgroundCompactionSearchBackground": "백그라운드",
+-        "backgroundCompactionSearchContext": "컨텍스트"
++        "backgroundCompactionSearchContext": "컨텍스트",
 +        "composerSwapEnterTitle": "Enter로 새 줄, Shift+Enter로 보내기",
 +        "composerSwapEnterCopy": "메시지 입력란에서 두 키를 서로 바꿉니다. Enter는 Shift+Enter처럼 목록과 표를 이어 가며 새 줄을 시작하고, Shift+Enter는 메시지를 보냅니다. Cmd/Ctrl+Enter는 그대로입니다.",
 +        "composerSwapEnterSearchNewline": "새 줄",
-+        "composerSwapEnterSearchSend": "보내기",
-         "usageLimitContinueTitle": "사용 한도가 재설정되면 채팅을 자동으로 계속하기",
-         "usageLimitContinueCopy": "한도가 재설정되면 Orca가 \"Continue where you left off. Retry with the same models you were using, including for subagents.\"를 보냅니다. 재설정 시간을 알 수 있는 모든 채팅에 적용됩니다.",
-         "usageLimitContinueSearchLimit": "사용 한도",
++        "composerSwapEnterSearchSend": "보내기"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index a12eeaf74ab..29a880780e7 100644
+index 1b60a881f1d..68d0b3c607d 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -26439,6 +26439,10 @@
-         "composerSpellcheckCopy": "Sublinha palavras com erros de ortografia e aplica as substituições de texto do sistema na caixa de mensagem. Desative para interromper ambas aqui sem alterá-las no sistema todo.",
+@@ -27251,6 +27251,10 @@
+         "composerSpellcheckCopy": "Sublinhe erros de ortografia e aplique substituições de texto do sistema na caixa do chat.",
          "composerSpellcheckSearchSpelling": "verificação ortográfica",
          "composerSpellcheckSearchAutocorrect": "correção automática",
 +        "composerSwapEnterTitle": "Enter para uma nova linha, Shift+Enter para enviar",
@@ -369,56 +396,62 @@ index a12eeaf74ab..29a880780e7 100644
          "usageLimitContinueUpdateFailed": "Não foi possível atualizar a configuração em {{host}}.",
          "usageLimitContinueForcedBySwitching": "Sempre ativado enquanto Trocar de conta automaticamente estiver ativado.",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 00f47752eec..86aa538a335 100644
+index 70425108632..89181b963b3 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -26062,6 +26062,10 @@
-         "composerSpellcheckCopy": "Подчёркивает слова с ошибками и применяет системные замены текста в поле сообщения. Выключите, чтобы отключить и то и другое здесь, не меняя их во всей системе.",
-         "composerSpellcheckSearchSpelling": "проверка орфографии",
-         "composerSpellcheckSearchAutocorrect": "автозамена",
+@@ -26908,7 +26908,11 @@
+         "backgroundCompactionCopy": "Пока агент работает в Codex, Claude, Pi или OpenCode версии 2.3.1 и новее, заранее создаются краткие сводки контекста. Их создание учитывается в расходе даже в том случае, если чат завершится до сжатия контекста.",
+         "backgroundCompactionSearchCompact": "сжать",
+         "backgroundCompactionSearchBackground": "фоновый режим",
+-        "backgroundCompactionSearchContext": "контекст"
++        "backgroundCompactionSearchContext": "контекст",
 +        "composerSwapEnterTitle": "Enter — новая строка, Shift+Enter — отправить",
 +        "composerSwapEnterCopy": "Меняет местами две клавиши в поле сообщения: Enter начинает новую строку и продолжает списки и таблицы, как Shift+Enter, а Shift+Enter отправляет. Cmd/Ctrl+Enter работает как раньше.",
 +        "composerSwapEnterSearchNewline": "новая строка",
-+        "composerSwapEnterSearchSend": "отправить",
-         "usageLimitContinueTitle": "Автоматически продолжать чаты, когда лимит использования сбрасывается",
-         "usageLimitContinueCopy": "Orca отправляет \"Continue where you left off. Retry with the same models you were using, including for subagents.\", когда лимит сбрасывается. Применяется ко всем чатам с известным временем сброса.",
-         "usageLimitContinueSearchLimit": "лимит использования",
++        "composerSwapEnterSearchSend": "отправить"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 6bdea385bce..d32147078d7 100644
+index efbf000f2ce..f923538080c 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -25177,6 +25177,10 @@
-         "composerSpellcheckCopy": "Mesaj kutusunda yanlış yazılan sözcüklerin altını çizer ve sistemde tanımlı metin değiştirme kurallarını uygular. Kapatırsanız her iki özellik de yalnızca burada devre dışı kalır; sistem ayarları değişmez.",
-         "composerSpellcheckSearchSpelling": "yazım denetimi",
-         "composerSpellcheckSearchAutocorrect": "otomatik düzeltme",
+@@ -25926,7 +25926,11 @@
+         "backgroundCompactionCopy": "Ajan Codex, Claude, Pi veya OpenCode 2.3.1 ve üzeri sürümlerde çalışırken bağlam özetleri hazırlanır. Sohbet, bağlam sıkıştırılmadan sona erse bile önceden hazırlanan özetler kullanıma dâhil edilir.",
+         "backgroundCompactionSearchCompact": "sıkıştır",
+         "backgroundCompactionSearchBackground": "arka plan",
+-        "backgroundCompactionSearchContext": "bağlam"
++        "backgroundCompactionSearchContext": "bağlam",
 +        "composerSwapEnterTitle": "Yeni satır için Enter, göndermek için Shift+Enter",
 +        "composerSwapEnterCopy": "Mesaj kutusunda iki tuşun yerini değiştirir: Enter, Shift+Enter gibi listeleri ve tabloları sürdürerek yeni satır başlatır, Shift+Enter ise gönderir. Cmd/Ctrl+Enter değişmez.",
 +        "composerSwapEnterSearchNewline": "yeni satır",
-+        "composerSwapEnterSearchSend": "gönder",
-         "usageLimitContinueTitle": "Kullanım sınırı sıfırlandığında sohbetlere otomatik olarak devam et",
-         "usageLimitContinueCopy": "Sınır sıfırlandığında Orca, “Continue where you left off. Retry with the same models you were using, including for subagents.” mesajını gönderir. Bu ayar, sıfırlama zamanı bilinen tüm sohbetler için geçerlidir.",
-         "usageLimitContinueSearchLimit": "kullanım sınırı",
++        "composerSwapEnterSearchSend": "gönder"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 122dc7f767a..05fd359b843 100644
+index 2448d0ab9f2..de813723340 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -25509,6 +25509,10 @@
-         "composerSpellcheckCopy": "在訊息輸入框中為拼錯的字加上底線，並套用系統的文字替換。關閉後只會在這裡停用這兩項功能，不會變更系統層級的設定。",
-         "composerSpellcheckSearchSpelling": "拼字檢查",
-         "composerSpellcheckSearchAutocorrect": "自動修正",
+@@ -25913,7 +25913,11 @@
+         "claudeArtifactToolSearchTokens": "權杖",
+         "claudeArtifactToolTitle": "Claude Artifacts",
+         "continueInTerminalButtonTitle": "顯示「在終端機中繼續」按鈕",
+-        "continueInTerminalButtonSearchCli": "CLI"
++        "continueInTerminalButtonSearchCli": "CLI",
 +        "composerSwapEnterTitle": "Enter 換行，Shift+Enter 傳送",
 +        "composerSwapEnterCopy": "交換訊息框中的這兩個鍵：Enter 會像 Shift+Enter 一樣換行並延續清單與表格，Shift+Enter 則傳送。Cmd/Ctrl+Enter 不變。",
 +        "composerSwapEnterSearchNewline": "換行",
-+        "composerSwapEnterSearchSend": "傳送",
-         "usageLimitContinueTitle": "用量上限重設時自動繼續聊天",
-         "usageLimitContinueCopy": "上限重設時，Orca 會傳送「Continue where you left off. Retry with the same models you were using, including for subagents.」。適用於所有已知重設時間的聊天。",
-         "usageLimitContinueSearchLimit": "用量上限",
++        "composerSwapEnterSearchSend": "傳送"
+       },
+       "voice": {
+         "dictationLanguage": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 3755596e8c6..7637169176b 100644
+index 844fb3de6c4..2c53d2cd25d 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -24262,6 +24262,10 @@
-         "composerSpellcheckCopy": "在消息框中为拼写错误的单词添加下划线，并应用系统文本替换。关闭后只会在这里停用这两项功能，不会更改系统范围的设置",
+@@ -24802,6 +24802,10 @@
+         "composerSpellcheckCopy": "在聊天框中为拼写错误添加下划线，并应用系统文本替换。",
          "composerSpellcheckSearchSpelling": "拼写检查",
          "composerSpellcheckSearchAutocorrect": "自动更正",
 +        "composerSwapEnterTitle": "Enter 换行，Shift+Enter 发送",
@@ -426,10 +459,10 @@ index 3755596e8c6..7637169176b 100644
 +        "composerSwapEnterSearchNewline": "换行",
 +        "composerSwapEnterSearchSend": "发送",
          "openedPullRequestsSearchPr": "PR",
-         "ciResultLinesTitle": "CI 结果提示",
-         "ciResultLinesCopy": "当智能体创建或推送过的拉取请求上的 CI 运行完成时，在聊天中显示一行提示",
+         "ciResultLinesTitle": "CI 结果",
+         "ciResultLinesCopy": "显示智能体创建或推送过的拉取请求的 CI 结果。",
 diff --git a/src/shared/native-chat/settings/native-chat-appearance-settings.ts b/src/shared/native-chat/settings/native-chat-appearance-settings.ts
-index e107bad828b..30abd057649 100644
+index 78f3ed9af06..0586b38981a 100644
 --- a/src/shared/native-chat/settings/native-chat-appearance-settings.ts
 +++ b/src/shared/native-chat/settings/native-chat-appearance-settings.ts
 @@ -41,6 +41,8 @@ export type NativeChatGlobalSettings = {
@@ -441,3 +474,6 @@ index e107bad828b..30abd057649 100644
    /** The agent's suggested next prompt in an empty composer. Absent means on. */
    nativeChatPromptSuggestions?: boolean
    /** The computer, folder, branch and sign-in row under the composer; off for new profiles, on for older ones. */
+-- 
+2.56.1.windows.2
+

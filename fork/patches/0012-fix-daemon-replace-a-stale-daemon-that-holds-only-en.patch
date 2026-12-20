@@ -1,13 +1,68 @@
-From bdcbcb5a1f373212135c1797bec2a77fef946a12 Mon Sep 17 00:00:00 2001
+From ce17dbef51d201bafe9db8acdb340d8ccb917852 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH 12/14] fix(daemon): replace a stale daemon that holds only
+Subject: [PATCH 12/15] fix(daemon): replace a stale daemon that holds only
  ended agents (stablyai/orca#59676)
 
+---
+ .../daemon/launch/daemon-cleanup-probes.ts    |  15 +-
+ ...on-protocol-cleanup-unless-running.test.ts | 184 ++++++++++++++++++
+ .../daemon/launch/daemon-protocol-cleanup.ts  |  35 +++-
+ .../daemon/launch/daemon-spawner-types.ts     |   4 +
+ .../launch/daemon-stale-ended-agents-stop.ts  |  68 +++++++
+ .../daemon/launch/daemon-stale-replacement.ts |  19 ++
+ .../daemon/protocol/daemon-running-work.ts    |  42 ++++
+ .../testing/daemon-live-session-count.test.ts |  66 ++++++-
+ .../adapter/daemon-pty-daemon-recovery.ts     |  12 +-
+ .../daemon-pty-stale-bundle-recheck.test.ts   |  25 ++-
+ 10 files changed, 457 insertions(+), 13 deletions(-)
+ create mode 100644 src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
+ create mode 100644 src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
+ create mode 100644 src/main/daemon/protocol/daemon-running-work.ts
 
+diff --git a/src/main/daemon/launch/daemon-cleanup-probes.ts b/src/main/daemon/launch/daemon-cleanup-probes.ts
+index fa76d8e2be5..4ce741e65e7 100644
+--- a/src/main/daemon/launch/daemon-cleanup-probes.ts
++++ b/src/main/daemon/launch/daemon-cleanup-probes.ts
+@@ -13,6 +13,18 @@ import type * as spawnerTypes from './daemon-spawner-types'
+ 
+ export type CleanupDaemonForProtocolOptions = spawnerTypes.CleanupDaemonForProtocolOptions
+ export const DAEMON_SELF_SHUTDOWN_WAIT_MS = 5_000
++
++/** `shutdown` was sent, but the endpoint was still up when the wait ran out; the daemon may be exiting. */
++export class DaemonShutdownExitTimeoutError extends Error {
++  readonly endedRelayCount: number | undefined
++
++  constructor(endedRelayCount: number | undefined) {
++    super('Timed out waiting for daemon self-shutdown')
++    this.name = 'DaemonShutdownExitTimeoutError'
++    this.endedRelayCount = endedRelayCount
++  }
++}
++
+ const OWNERSHIP_CHANGED_ERROR =
+   'Daemon cleanup aborted: the endpoint is owned by a different daemon than expected'
+ 
+@@ -108,6 +120,7 @@ export async function settleNonIdleShutdownExit(params: {
+   shutdownAccepted: boolean
+   unackedShutdownVerified: boolean
+   killedRelayCount?: number
++  endedRelayCount?: number
+   options?: Pick<
+     CleanupDaemonForProtocolOptions,
+     'waitForProcessExit' | 'onShutdownAccepted' | 'onTargetStopped' | 'onLiveOwnerObserved'
+@@ -150,7 +163,7 @@ export async function settleNonIdleShutdownExit(params: {
+         throw new DaemonEndpointOwnershipError(OWNERSHIP_CHANGED_ERROR)
+       }
+       // Require endpoint shutdown before replacement; the old daemon may still be disposing terminals.
+-      throw new Error('Timed out waiting for daemon self-shutdown')
++      throw new DaemonShutdownExitTimeoutError(params.endedRelayCount)
+     }
+   }
+   if (params.shutdownAccepted) {
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 00000000000..36ee666062a
+index 00000000000..05f19cf7396
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 @@ -0,0 +1,184 @@
@@ -28,6 +83,9 @@ index 00000000000..36ee666062a
 +vi.mock('../transport/client/daemon-client', () => ({
 +  DaemonClient: class {
 +    async ensureConnected(): Promise<void> {}
++    isConnected(): boolean {
++      return true
++    }
 +    getDaemonIdentity() {
 +      return daemon.identified ? { pid: daemon.pid } : null
 +    }
@@ -53,18 +111,15 @@ index 00000000000..36ee666062a
 +const exit = vi.hoisted(() => ({
 +  shutdownAt: Number.POSITIVE_INFINITY,
 +  lateProbes: 0,
-+  reprobes: [] as (boolean | Error)[]
++  reprobes: [] as string[]
 +}))
-+vi.mock('./daemon-launch-paths', () => ({
-+  probeDaemonSocket: async () => {
++vi.mock('../endpoint/publication/daemon-endpoint-probe', () => ({
++  endpointIsProvenDead: (outcome: string) => outcome === 'refused' || outcome === 'missing',
++  probeSocketConnect: async () => {
 +    if (Date.now() >= exit.shutdownAt + 5_000 && ++exit.lateProbes > 1 && exit.reprobes.length) {
-+      const answer = exit.reprobes.shift()
-+      if (answer instanceof Error) {
-+        throw answer
-+      }
-+      return answer
++      return exit.reprobes.shift()
 +    }
-+    return daemon.alive
++    return daemon.alive ? 'connected' : 'missing'
 +  }
 +}))
 +
@@ -178,9 +233,9 @@ index 00000000000..36ee666062a
 +})
 +
 +it.each([
-+  { name: 'a re-probe that throws keeps it', reprobes: [new Error('probe failed')], gone: false },
-+  { name: 'absent then back keeps it', reprobes: [false, true], gone: false },
-+  { name: 'absent on two probes counts as stopped', reprobes: [false, false], gone: true }
++  { name: 'a timed-out re-probe keeps it', reprobes: ['unknown'], gone: false },
++  { name: 'refused then back keeps it', reprobes: ['missing', 'connected'], gone: false },
++  { name: 'refused on two probes counts as stopped', reprobes: ['missing', 'refused'], gone: true }
 +])('after a shutdown exit timeout, $name', async ({ reprobes, gone }) => {
 +  vi.useFakeTimers()
 +  vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -196,60 +251,40 @@ index 00000000000..36ee666062a
 +  expect(daemon.requests).toEqual(['listSessions', 'shutdown'])
 +})
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup.ts b/src/main/daemon/launch/daemon-protocol-cleanup.ts
-index 8223da00f45..67f255eac59 100644
+index 051d702328a..47059366fb9 100644
 --- a/src/main/daemon/launch/daemon-protocol-cleanup.ts
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup.ts
-@@ -6,8 +6,20 @@ import { getDaemonPidPath, getDaemonSocketPath, getDaemonTokenPath } from './dae
- import { killStaleDaemon } from './daemon-stale-kill'
+@@ -14,6 +14,7 @@ import { DaemonConnectionLostError } from '../protocol/daemon-errors'
+ import * as probes from './daemon-cleanup-probes'
  import { CLEAN_DISCONNECT_PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
  import { countLiveDaemonSessions, type ListSessionsResult } from '../protocol/daemon-rpc-contract'
 +import { countEndedDaemonRelays, countRunningDaemonWork } from '../protocol/daemon-running-work'
+ import { DAEMON_SHUTDOWN_TIMEOUT_MS } from './daemon-shutdown-deadline'
  
--const DAEMON_SELF_SHUTDOWN_WAIT_MS = 5_000
-+export const DAEMON_SELF_SHUTDOWN_WAIT_MS = 5_000
+ // Exceed the daemon's own shutdown deadline so an idle retiring daemon that hits its deadline finishes exiting first.
+@@ -23,6 +24,11 @@ const IDLE_RETIRE_LISTENER_DRAIN_MS = 1_500
+ const IDLE_SHUTDOWN_RETRY_DELAY_MS = 50
+ const IDLE_ERROR_EXIT_WAIT_MS = 2_500
+ 
++export {
++  DAEMON_SELF_SHUTDOWN_WAIT_MS,
++  DaemonShutdownExitTimeoutError
++} from './daemon-cleanup-probes'
 +
-+/** `shutdown` was sent, but the endpoint was still up when the wait ran out; the daemon may be exiting. */
-+export class DaemonShutdownExitTimeoutError extends Error {
-+  readonly endedRelayCount: number | undefined
-+
-+  constructor(endedRelayCount: number | undefined) {
-+    super('Timed out waiting for daemon self-shutdown')
-+    this.name = 'DaemonShutdownExitTimeoutError'
-+    this.endedRelayCount = endedRelayCount
-+  }
-+}
- 
- export type OrphanedDaemonCleanupResult = {
-   /** Reports shutdown or confirmed stale-process termination. */
-@@ -16,6 +28,8 @@ export type OrphanedDaemonCleanupResult = {
-   killedCount: number
-   /** Live chat relays the stop ended (v63+ daemons); kept apart so PTY counts read as before. */
-   killedRelayCount?: number
-+  /** `unlessRunning` only: ended relays the stop discarded along with their uncollected output. */
-+  endedRelayCount?: number
- }
- 
  export async function cleanupDaemonForProtocol(
-@@ -25,6 +39,8 @@ export async function cleanupDaemonForProtocol(
-   expectedOwnerPid?: number,
-   options?: {
-     /** Atomically retire via `shutdownIfIdle`; never kill live sessions or fall back to PID kill. */ idleOnly?: boolean
-+    /** Stop only when no PTY or agent still runs; ended relays' uncollected output goes with it. */
-+    unlessRunning?: boolean
-   }
- ): Promise<OrphanedDaemonCleanupResult> {
-   const socketPath = getDaemonSocketPath(runtimeDir, protocolVersion)
-@@ -49,6 +65,7 @@ export async function cleanupDaemonForProtocol(
-   const client = new DaemonClient({ socketPath, tokenPath, protocolVersion })
+   runtimeDir: string,
+   protocolVersion: number,
+@@ -84,6 +90,7 @@ export async function cleanupDaemonForProtocol(
+     new DaemonClient({ socketPath, tokenPath, protocolVersion, assertControlIdentity })
    let killedCount = 0
    let killedRelayCount = 0
 +  let endedRelayCount: number | undefined
    let didRequestShutdown = false
-   let didKillStaleDaemon = false
-   try {
-@@ -65,9 +82,19 @@ export async function cleanupDaemonForProtocol(
-       }
+   let shutdownAccepted = false
+   let unackedShutdownVerified = false
+@@ -120,9 +127,19 @@ export async function cleanupDaemonForProtocol(
        didRequestShutdown = true
+       options?.onShutdownAccepted?.()
      } else {
 -      const sessions: ListSessionsResult = await client
 +      const listed = await client
@@ -269,25 +304,25 @@ index 8223da00f45..67f255eac59 100644
        killedCount = sessions.sessions.filter((s) => s.isAlive).length
        // Ended relays kept for collection have no agent left to kill.
        killedRelayCount =
-@@ -112,9 +139,9 @@ export async function cleanupDaemonForProtocol(
-         return { cleaned: false, killedCount: 0 }
-       }
-       // Require endpoint shutdown before replacement; the old daemon may still be disposing terminals.
--      throw new Error('Timed out waiting for daemon self-shutdown')
-+      throw new DaemonShutdownExitTimeoutError(endedRelayCount)
-     }
+@@ -279,9 +296,10 @@ export async function cleanupDaemonForProtocol(
+       shutdownAccepted,
+       unackedShutdownVerified,
+       killedRelayCount,
++      endedRelayCount,
+       options
+     })
 -    return { cleaned: true, killedCount, killedRelayCount }
 +    return { cleaned: true, killedCount, killedRelayCount, ...withEnded(endedRelayCount) }
    }
  
-   try {
-@@ -123,7 +150,16 @@ export async function cleanupDaemonForProtocol(
-     // PID cleanup must not turn successful shutdown into failure.
+   // killStaleDaemon already performs identity-checked PID cleanup; only remove proven pre-v24 records after death.
+@@ -304,5 +322,14 @@ export async function cleanupDaemonForProtocol(
+   if (didRequestShutdown) {
+     probes.safeCallback(() => options?.onTargetStopped?.({ killedRelayCount }))
    }
- 
--  return { cleaned: didRequestShutdown || didKillStaleDaemon, killedCount, killedRelayCount }
+-  return { cleaned: didRequestShutdown, killedCount, killedRelayCount }
 +  return {
-+    cleaned: didRequestShutdown || didKillStaleDaemon,
++    cleaned: didRequestShutdown,
 +    killedCount,
 +    killedRelayCount,
 +    ...withEnded(endedRelayCount)
@@ -297,53 +332,39 @@ index 8223da00f45..67f255eac59 100644
 +function withEnded(endedRelayCount: number | undefined): { endedRelayCount?: number } {
 +  return endedRelayCount === undefined ? {} : { endedRelayCount }
  }
+diff --git a/src/main/daemon/launch/daemon-spawner-types.ts b/src/main/daemon/launch/daemon-spawner-types.ts
+index b136e0ac029..756f62aff22 100644
+--- a/src/main/daemon/launch/daemon-spawner-types.ts
++++ b/src/main/daemon/launch/daemon-spawner-types.ts
+@@ -117,6 +117,8 @@ export type OrphanedDaemonCleanupResult = {
+   killedRelayCount?: number
+   /** Distinguishes acknowledged retirement timeouts from busy daemons during idle-only cleanup. */
+   idleOutcome?: IdleDaemonCleanupOutcome
++  /** `unlessRunning` only: ended relays the stop discarded along with their uncollected output. */
++  endedRelayCount?: number
+ }
  
- async function waitForDaemonEndpointExit(socketPath: string): Promise<boolean> {
-diff --git a/src/main/daemon/launch/daemon-replacement-preflight.ts b/src/main/daemon/launch/daemon-replacement-preflight.ts
-index b11627a51f9..5d9b7e071a2 100644
---- a/src/main/daemon/launch/daemon-replacement-preflight.ts
-+++ b/src/main/daemon/launch/daemon-replacement-preflight.ts
-@@ -17,6 +17,7 @@ import { trackDaemonReplaced } from '../observability/daemon-lifecycle-event'
- import { getDaemonLaunchIdentity } from '../endpoint/identity/daemon-pid-identity'
- import { readDaemonPidRecord } from '../endpoint/identity/daemon-endpoint-incarnation'
- import { cleanupDaemonForProtocol } from './daemon-protocol-cleanup'
-+import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
- import { getDaemonPidPath, type DaemonProcessHandle } from './daemon-spawner'
- import { killStaleDaemon } from './daemon-stale-kill'
- import { getMacDaemonTccAttributionHealth } from '../permissions/daemon-tcc-attribution'
-@@ -178,14 +179,19 @@ export async function prepareDaemonReplacement(
-           if (handedOver) {
-             return handedOver
-           }
--          console.warn(
--            `[daemon] Preserving daemon ${replacementLabel} because it is not idle or could not retire cleanly`
--          )
--          return preserveDaemon()
-+          if (
-+            !stalePackagedBundle ||
-+            !(await stopStaleDaemonRunningNothing(runtimeDir, pidRecord))
-+          ) {
-+            console.warn(
-+              `[daemon] Preserving daemon ${replacementLabel} because it is not idle or could not retire cleanly`
-+            )
-+            return preserveDaemon()
-+          }
-         }
-         console.warn(
-           stalePackagedBundle
--            ? '[daemon] Replaced idle daemon launched before the current app bundle was installed'
-+            ? '[daemon] Replaced daemon launched before the current app bundle was installed'
-             : '[daemon] Replaced idle daemon launched from a different app path'
-         )
-         pendingReplacement = {
+ export type CleanupDaemonForProtocolOptions = {
+@@ -129,6 +131,8 @@ export type CleanupDaemonForProtocolOptions = {
+   onShutdownRequested?: () => void
+   /** Atomically retire via `shutdownIfIdle`; never kill live sessions or fall back to PID kill. */
+   idleOnly?: boolean
++  /** Stop only when no PTY or agent still runs; ended relays' uncollected output goes with it. */
++  unlessRunning?: boolean
+   /** Reuse an already-connected adoption client so disconnecting it does not race idle self-retirement. */
+   existingClient?: DaemonClient
+   /** Leave a reused adoption client connected when shutdownIfIdle declines (busy) so handover/preservation has no zero-client gap. */
 diff --git a/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
 new file mode 100644
-index 00000000000..fae158ba42f
+index 00000000000..664821562e2
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,68 @@
 +import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
-+import { probeDaemonSocket } from './daemon-launch-paths'
++import {
++  endpointIsProvenDead,
++  probeSocketConnect
++} from '../endpoint/publication/daemon-endpoint-probe'
 +import {
 +  cleanupDaemonForProtocol,
 +  DAEMON_SELF_SHUTDOWN_WAIT_MS,
@@ -354,19 +375,15 @@ index 00000000000..fae158ba42f
 +const ENDPOINT_GONE_RECHECK_MS = 500
 +
 +/**
-+ * A probe that times out also reads false, so a daemon slow to answer while it exits can look gone.
-+ * Gone means absent on two probes 500 ms apart; a probe that throws counts as still up.
++ * Gone means positively refused or missing on two probes 500 ms apart. A timed-out probe reads
++ * 'unknown' and proves nothing, so a daemon slow to answer while it exits is kept.
 + */
 +async function isEndpointGone(socketPath: string): Promise<boolean> {
-+  try {
-+    if (await probeDaemonSocket(socketPath)) {
-+      return false
-+    }
-+    await new Promise((resolve) => setTimeout(resolve, ENDPOINT_GONE_RECHECK_MS))
-+    return !(await probeDaemonSocket(socketPath))
-+  } catch {
++  if (!endpointIsProvenDead(await probeSocketConnect(socketPath))) {
 +    return false
 +  }
++  await new Promise((resolve) => setTimeout(resolve, ENDPOINT_GONE_RECHECK_MS))
++  return endpointIsProvenDead(await probeSocketConnect(socketPath))
 +}
 +
 +/**
@@ -377,15 +394,17 @@ index 00000000000..fae158ba42f
 + */
 +export async function stopStaleDaemonRunningNothing(
 +  runtimeDir: string,
-+  pidRecord: { pid: number } | null
++  pidRecord: { pid: number } | null,
++  isCanceled?: () => boolean
 +): Promise<boolean> {
-+  if (!pidRecord) {
++  if (!pidRecord || isCanceled?.()) {
 +    return false
 +  }
 +  let endedRelayCount: number | undefined
 +  try {
 +    const result = await cleanupDaemonForProtocol(runtimeDir, PROTOCOL_VERSION, pidRecord.pid, {
-+      unlessRunning: true
++      unlessRunning: true,
++      isCanceled
 +    })
 +    if (!result.cleaned) {
 +      return false
@@ -409,6 +428,43 @@ index 00000000000..fae158ba42f
 +  )
 +  return true
 +}
+diff --git a/src/main/daemon/launch/daemon-stale-replacement.ts b/src/main/daemon/launch/daemon-stale-replacement.ts
+index 690cf6c99d5..811fca0c385 100644
+--- a/src/main/daemon/launch/daemon-stale-replacement.ts
++++ b/src/main/daemon/launch/daemon-stale-replacement.ts
+@@ -22,6 +22,7 @@ import type { cleanupDaemonForProtocol } from './daemon-protocol-cleanup'
+ import type { DaemonProcessHandle } from './daemon-spawner'
+ import type { OnIncumbentReplacedCallback } from './daemon-spawner-types'
+ import type { StaleDaemonKillOutcome } from './daemon-stale-kill'
++import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
+ 
+ export type StaleDaemonReplacementDeps = {
+   cleanupIdleDaemon: typeof cleanupDaemonForProtocol
+@@ -121,6 +122,24 @@ export async function replaceStaleOrMismatchedDaemon(
+       if (handover?.status === 'incumbent-exited') {
+         return null
+       }
++      // A stale bundle daemon holding only ended agents: its old code never retires them, so stop it.
++      if (
++        params.stalePackagedBundle &&
++        (await stopStaleDaemonRunningNothing(
++          params.runtimeDir,
++          incumbentPid === undefined ? null : { pid: incumbentPid },
++          params.isCanceled
++        ))
++      ) {
++        if (params.expectedOwner) {
++          params.onIncumbentReplaced?.(params.expectedOwner, { confirmedAbsentOnly: true })
++        }
++        trackDaemonReplaced('stale_bundle', 0)
++        console.warn(
++          '[daemon] Replaced daemon launched before the current app bundle was installed'
++        )
++        return null
++      }
+       console.warn(
+         `[daemon] Preserving daemon ${replacementLabel} because it is not idle or could not retire cleanly`
+       )
 diff --git a/src/main/daemon/protocol/daemon-running-work.ts b/src/main/daemon/protocol/daemon-running-work.ts
 new file mode 100644
 index 00000000000..314fbd691bf
@@ -537,10 +593,10 @@ index 824b662d7e8..da8ef8c1874 100644
 +  })
 +})
 diff --git a/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts b/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts
-index d09c76db45f..3e75b5439d9 100644
+index ff60e924e63..7bffebd0de4 100644
 --- a/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts
 +++ b/src/main/daemon/providers/adapter/daemon-pty-daemon-recovery.ts
-@@ -14,6 +14,7 @@ import {
+@@ -17,6 +17,7 @@ import {
    countLiveDaemonSessions,
    type ListSessionsResult
  } from '../../protocol/daemon-rpc-contract'
@@ -548,35 +604,43 @@ index d09c76db45f..3e75b5439d9 100644
  import type { PtyBackgroundStreamEvent } from '../../../providers/pty/events'
  import type {
    TerminalLimitStatus,
-@@ -234,7 +235,8 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
-       return
+@@ -180,7 +181,10 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
+     reason: DaemonRespawnReason,
+     liveSuffix = ''
+   ): Promise<boolean> {
+-    const count = this.respawnAdoptionClosed ? null : await this.getDaemonLiveSessionCount()
++    // A stale bundle daemon holding only ended agents must be replaced: its old code never settles them (#57828).
++    const count = this.respawnAdoptionClosed
++      ? null
++      : await this.getDaemonLiveSessionCount(reason === 'stale_bundle')
+     if (this.respawnAdoptionClosed) {
+       return false
      }
- 
--    const daemonLiveSessionCount = await this.getDaemonLiveSessionCount()
-+    // Ended agents don't hold it: old code may never settle them, so it would never drain (#57828).
-+    const daemonLiveSessionCount = await this.getDaemonLiveSessionCount(true)
-     const liveSessionCount = Math.max(this.activeSessionIds.size, daemonLiveSessionCount ?? 0)
-     if (daemonLiveSessionCount === null || liveSessionCount > 0) {
-       console.warn(
-@@ -298,11 +300,11 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
-     await this.respawnPromise
+@@ -257,7 +261,7 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
+     )
    }
  
 -  protected async getDaemonLiveSessionCount(): Promise<number | null> {
 +  protected async getDaemonLiveSessionCount(runningOnly = false): Promise<number | null> {
-     try {
-       await this.client.ensureConnected()
-       const result = await this.client.request<ListSessionsResult>('listSessions', undefined)
--      return countLiveDaemonSessions(result)
-+      return (runningOnly ? countRunningDaemonWork : countLiveDaemonSessions)(result)
+     if (this.respawnAdoptionClosed || this.clientDisconnectedForTeardown) {
+       return null
+     }
+@@ -272,7 +276,9 @@ export abstract class DaemonPtyDaemonRecovery extends DaemonPtyCheckpointPersist
+         this.client.disconnect()
+         return null
+       }
+-      return this.respawnAdoptionClosed || !result ? null : countLiveDaemonSessions(result)
++      return this.respawnAdoptionClosed || !result
++        ? null
++        : (runningOnly ? countRunningDaemonWork : countLiveDaemonSessions)(result)
      } catch {
        return null
      }
 diff --git a/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts b/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts
-index c95c186c138..309c53fa399 100644
+index 7cbb397c470..97cf715f647 100644
 --- a/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts
 +++ b/src/main/daemon/providers/adapter/daemon-pty-stale-bundle-recheck.test.ts
-@@ -10,7 +10,7 @@ vi.mock('../../launch/daemon-bundle-staleness', () => ({
+@@ -11,7 +11,7 @@ import { DaemonConnectionLostError } from '../../protocol/daemon-errors'
  import { DaemonPtyAdapter } from './daemon-pty-adapter'
  import { STALE_BUNDLE_RECHECK_MS } from './stale-bundle-recheck'
  
@@ -585,7 +649,7 @@ index c95c186c138..309c53fa399 100644
  
  function staleAdapter(): { adapter: DaemonPtyAdapter; respawns: string[] } {
    const respawns: string[] = []
-@@ -37,7 +37,8 @@ function staleAdapter(): { adapter: DaemonPtyAdapter; respawns: string[] } {
+@@ -38,7 +38,8 @@ function staleAdapter(): { adapter: DaemonPtyAdapter; respawns: string[] } {
              sessionId: `s-${index}`,
              isAlive: true
            })),
@@ -595,7 +659,7 @@ index c95c186c138..309c53fa399 100644
          }
        }
      }
-@@ -48,7 +49,7 @@ function staleAdapter(): { adapter: DaemonPtyAdapter; respawns: string[] } {
+@@ -49,7 +50,7 @@ function staleAdapter(): { adapter: DaemonPtyAdapter; respawns: string[] } {
  beforeEach(() => {
    vi.useFakeTimers()
    stale.value = true
@@ -604,7 +668,7 @@ index c95c186c138..309c53fa399 100644
    vi.spyOn(console, 'warn').mockImplementation(() => {})
  })
  
-@@ -65,7 +66,7 @@ it('keeps re-checking a busy stale daemon and replaces it at its first idle chec
+@@ -66,7 +67,7 @@ it('keeps re-checking a busy stale daemon and replaces it at its first idle chec
    await vi.advanceTimersByTimeAsync(STALE_BUNDLE_RECHECK_MS)
    expect(respawns).toEqual([])
    // Terminals gone, an agent still kept: the agent alone keeps it too.
@@ -613,7 +677,7 @@ index c95c186c138..309c53fa399 100644
    await vi.advanceTimersByTimeAsync(STALE_BUNDLE_RECHECK_MS)
    expect(respawns).toEqual([])
  
-@@ -75,6 +76,22 @@ it('keeps re-checking a busy stale daemon and replaces it at its first idle chec
+@@ -76,6 +77,22 @@ it('keeps re-checking a busy stale daemon and replaces it at its first idle chec
    adapter.dispose()
  })
  
@@ -636,3 +700,6 @@ index c95c186c138..309c53fa399 100644
  it('stops once the daemon is current, and never fires after dispose', async () => {
    const current = staleAdapter()
    stale.value = false
+-- 
+2.56.1.windows.2
+
