@@ -8,6 +8,7 @@ import {
   type RefObject
 } from 'react'
 import { useAppStore } from '@/store/index'
+import { useOrcaWindowForegroundFocused } from '@/attention/use-orca-window-foreground-focused'
 import {
   consumeBrowserFocusRequest,
   queueBrowserFocusRequest,
@@ -20,6 +21,7 @@ import type { BrowserPageGuestFocus } from './browser-page-guest-focus'
 import { useBrowserHistoryShortcut } from '../../history/use-browser-history-shortcut'
 import { useBrowserAddressBarShortcut } from '../address-bar/use-browser-address-bar-shortcut'
 import { useWebviewDragPassthroughActive } from '../../host-guest/drag/use-webview-drag-passthrough-active'
+import { appStoreActions } from '@/store/actions'
 
 /** Frames an address-bar grab keeps retrying before it lets the guest have focus back. */
 const ADDRESS_BAR_FOCUS_FRAMES = 6
@@ -53,7 +55,7 @@ export function useBrowserPageChromeFocus({
   keepAddressBarFocusRef: MutableRefObject<boolean>
 } {
   useBrowserHistoryShortcut({ browserTabId, workspaceId, isActive, chromeShortcutScope })
-  const consumeAddressBarFocusRequest = useAppStore((s) => s.consumeAddressBarFocusRequest)
+  const consumeAddressBarFocusRequest = appStoreActions.consumeAddressBarFocusRequest
   const keepAddressBarFocusRef = useRef(false)
   const addressBarFocusGrabRef = useRef<(() => void) | null>(null)
   // Why a layout effect: it lands before the previous render's passive cleanups read it.
@@ -291,44 +293,56 @@ export function useBrowserPageChromeFocus({
     startGuestFocusRetry
   ])
 
-  // Why an effect event: a split focused mid-retry must not re-run the effect and cancel it.
-  const isSplitFocused = useEffectEvent(
-    () => chromeShortcutScope === 'focused' || chromeShortcutScope === 'owned-target-focused'
-  )
+  const splitFocused =
+    chromeShortcutScope === 'focused' || chromeShortcutScope === 'owned-target-focused'
+  const windowForegroundFocused = useOrcaWindowForegroundFocused(isActive && splitFocused)
+  // Why an effect event: keep an in-flight retry's scope predicate current.
+  const isSplitFocused = useEffectEvent(() => splitFocused)
   const dragPassthroughActive = useWebviewDragPassthroughActive(isActive)
-  const focusedForActivationRef = useRef(false)
   // Why: a restarted activation keeps the focus it began from, so a user choice made before the restart still wins.
-  const activationFocusAtRequestRef = useRef<{ element: Element | null } | null>(null)
+  const activationRef = useRef<{ origin: Element | null; started?: boolean } | null>(null)
   // Why: switching to a page hands it the keyboard, as for terminals (#20533); declared after the
   // address-bar effects so a new blank tab's grab has already raised the latch.
   useEffect(() => {
-    if (!isActive) {
-      focusedForActivationRef.current = false
-      activationFocusAtRequestRef.current = null
+    if (!isActive || !splitFocused) {
+      activationRef.current = null
+      return
+    }
+    if (!windowForegroundFocused) {
       return
     }
     // Why before the drag guard: a page activated mid-drag still yields to focus the user picks during it.
-    if (activationFocusAtRequestRef.current === null) {
-      activationFocusAtRequestRef.current = { element: document.activeElement }
-    }
+    const activation =
+      activationRef.current ?? (activationRef.current = { origin: document.activeElement })
     // Why defer, not consume: focusing a guest mid-drag reads as an aborted drag.
-    if (focusedForActivationRef.current || dragPassthroughActive) {
+    if (activation.started || dragPassthroughActive) {
       return
     }
-    focusedForActivationRef.current = true
     // Why the focused split only: never pull the keyboard across splits.
+    activation.started = true
     const cancelGuestFocus = startGuestFocusRetry({
       firstAttempt: 'now',
-      focusAtRequest: activationFocusAtRequestRef.current.element,
-      stillWanted: () => !inputLocked && isSplitFocused() && !keepAddressBarFocusRef.current
+      focusAtRequest: activation.origin,
+      stillWanted: () =>
+        !inputLocked &&
+        windowForegroundFocused &&
+        isSplitFocused() &&
+        !keepAddressBarFocusRef.current
     })
     return () => {
       // Why: no requeue, since leaving the tab drops an activation; but a re-run that cancels it while waiting for the guest to attach (StrictMode remount as Settings closes) must retry.
       if (!cancelGuestFocus({ requeue: false })) {
-        focusedForActivationRef.current = false
+        activation.started = false
       }
     }
-  }, [dragPassthroughActive, inputLocked, isActive, startGuestFocusRetry])
+  }, [
+    dragPassthroughActive,
+    inputLocked,
+    isActive,
+    splitFocused,
+    startGuestFocusRetry,
+    windowForegroundFocused
+  ])
 
   return { focusAddressBarNow, focusGuestNow, startAddressBarFocusGrab, keepAddressBarFocusRef }
 }

@@ -39,7 +39,8 @@ export const WORKSPACE_CLEANUP_KEEP_CAUSE_LABELS: Record<WorkspaceCleanupKeepCau
   'archive-unavailable': 'archive not available',
   'archive-script': 'has an archive script',
   removing: 'already being removed',
-  'folder-workspace-sibling': 'another repository in this workspace is still in use'
+  'folder-workspace-sibling': 'another repository in this workspace is still in use',
+  'unattended-deletion-off': 'automatic deletion is off'
 }
 
 // A newer host can send a value this build has no label for; show it raw rather than nothing.
@@ -52,6 +53,6 @@ export function formatWorkspaceCleanupKeepCause(
   waiting?: WorkspaceCleanupWaiting
 ): string {
   return cause === 'waiting' && waiting
-    ? `waiting ${waiting.elapsedDays} of ${waiting.afterDays} days`
+    ? `waiting ${waiting.elapsedDays} of ${waiting.afterDays} ${waiting.afterDays === 1 ? 'day' : 'days'}`
     : (WORKSPACE_CLEANUP_KEEP_CAUSE_LABELS[cause] ?? cause)
 }

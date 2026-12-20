@@ -1,13 +1,21 @@
+import { useEffect } from 'react'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { AgentSessionCancelResult } from '../../../../../shared/agent-session/agent-session-wire'
 import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 import type { StructuredSessionBackgroundTasksView } from '../../../../../shared/agent-session/view/structured-session-background-tasks-view'
 import type { StructuredPromptItem } from '../../../../../shared/agent-session/view/structured-agent-session-message-projection'
+import { agentSessionContextFloorSequence } from '../../../../../shared/agent-session/conversation-context/agent-session-context-clear'
+import type { AgentJournalCursor } from '../../../../../shared/agent-session/journal/agent-session-journal-identity'
 import { NativeChatStructuredSessionStatus } from '../tools/tasks/NativeChatStructuredSessionStatus'
 import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-session-task-stop'
 import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
 import { NativeChatStructuredDock } from './NativeChatStructuredDock'
 import { useNativeChatOpenSubagent } from './native-chat-open-subagent'
+import {
+  noteNativeChatSubagentWork,
+  publishNativeChatSubagentPanelFeed,
+  retractNativeChatSubagentPanelFeed
+} from './native-chat-subagent-panel-feed'
 import { NativeChatStructuredSubagentStop } from './NativeChatStructuredSubagentStop'
 import { NativeChatSubagentSheetPromptSlot } from './NativeChatSubagentSheetLayer'
 import { nativeChatWorkerApprovalParty } from '../worker-approvals/NativeChatWorkerApprovals'
@@ -30,13 +38,35 @@ export function useStructuredNativeChatSubagents({
     stopBackgroundTask: (taskId?: string) => Promise<AgentSessionCancelResult | null>
     prompts: readonly StructuredPromptItem[]
     epoch: string | null
-    contextClear: { clears: number }
+    contextClear: { clears: number; floor?: number }
+    /** The host's own /clear floor, which holds even when the loaded page lacks the divider. */
+    contextFloor?: AgentJournalCursor
   }
 }) {
   const openId = useNativeChatOpenSubagent(paneKey)?.agentId ?? null
   const stop = useStructuredSessionTaskStop(sessionId, controller)
   const prompt = controller.prompts[0]
   const background = controller.backgroundTasks
+  const roster = controller.subagentRoster
+  // The latest /clear's sequence: the roster still names agents from before it, which the panel leaves out.
+  const clearFloor = Math.max(
+    controller.contextClear.floor ?? 0,
+    agentSessionContextFloorSequence(controller.contextFloor, controller.epoch)
+  )
+  useEffect(() => {
+    const feed = { roster, clearFloor, backgroundTasks: background, stop }
+    publishNativeChatSubagentPanelFeed(paneKey, feed)
+    return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
+  }, [paneKey, roster, clearFloor, background, stop])
+  // The listed work, not the view object, which a transcript row alone rebuilds.
+  const { tasks, settledTasks, children } = background
+  // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work. The floor, unlike
+  // the live clear count, names the same conversation after a remount.
+  const epoch = controller.epoch
+  useEffect(() => {
+    const conversation = epoch === null ? null : { epoch, floor: clearFloor }
+    noteNativeChatSubagentWork(paneKey, conversation, { tasks, settledTasks, children }, Date.now())
+  }, [paneKey, epoch, clearFloor, tasks, settledTasks, children])
   useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
   const hasWork = Boolean(
     background.workerDock?.open ||

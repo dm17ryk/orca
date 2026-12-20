@@ -158,11 +158,22 @@ export function useNativeChatComposerMentions(
   )
 
   const chosen = useBotChatPillChecks(draft, chatPicker)
+  // Keep the toolbar stable while the audience label stays the same.
+  const replies = room?.replies
+  const label = useMemo(() => replies?.label(draft), [replies, draft])
+  const replyControl = useMemo(
+    () => (label === undefined ? null : replies?.render(label)),
+    [replies, label]
+  )
+  const chats = useMemo(
+    () => (drillPicker ? { picker: drillPicker, drill } : undefined),
+    [drillPicker, drill]
+  )
   const roomContext = useMemo<ContextType<typeof NativeChatRoomContext>>(
     () =>
       room
         ? {
-            replies: room.replies?.(draft) ?? null,
+            replies: replyControl,
             mentions: room.mentions,
             withFiles: room.withFiles === true,
             unavailable:
@@ -171,14 +182,14 @@ export function useNativeChatComposerMentions(
             matches: ranked?.matches,
             recentCount: ranked?.recentCount ?? 0,
             query: query ?? '',
-            ...(drillPicker ? { chats: { picker: drillPicker, drill } } : {})
+            ...(chats ? { chats } : {})
           }
         : null,
-    [room, draft, ranked, query, drillPicker, drill]
+    [room, replyControl, ranked, query, chats]
   )
 
   const handleKey = useCallback(
-    (event: KeyboardEvent<HTMLElement>, activeSuggestion: number): boolean => {
+    (event: KeyboardEvent<HTMLElement>, activeSuggestion: number, shift: boolean): boolean => {
       // Alt+↓ opens the chat list of the bot pill beside the caret.
       if (event.key === 'ArrowDown' && event.altKey && !event.metaKey && !event.ctrlKey) {
         const index = chosen.pills.findIndex(
@@ -197,7 +208,7 @@ export function useNativeChatComposerMentions(
         query !== null && files.length > 0
           ? botIdOf(files[Math.min(activeSuggestion, files.length - 1)] ?? '')
           : null
-      return drill.onKey(event, highlighted)
+      return drill.onKey(event, highlighted, shift)
     },
     [botIdOf, caret, chatPicker, chosen, drill, mentionFiles.files, query]
   )
@@ -251,6 +262,19 @@ export function useNativeChatComposerMentions(
   )
   const allNotices = useMemo(() => (notice ? [...notices, notice] : notices), [notices, notice])
 
+  const sendHeldReason = useMemo(() => {
+    const held = chosen.held
+    if (!held) {
+      return undefined
+    }
+    if (held.pick.state === 'unavailable') {
+      return typeof held.pick.why === 'string' && held.pick.why.trim() !== ''
+        ? held.pick.why
+        : t('components.native-chat.composer.mentionUnavailable', "Can't send to this chat")
+    }
+    return t('components.native-chat.composer.mentionChecking', "Checking the bot's chat…")
+  }, [chosen.held, t])
+
   return {
     autocomplete,
     notices: allNotices,
@@ -265,6 +289,10 @@ export function useNativeChatComposerMentions(
     handleKey,
     /** A picked chat Send can't carry yet: still being checked, or unavailable. */
     sendHeld: chosen.held !== null,
+    /** Hover reason when a picked bot chat holds Send. */
+    sendHeldReason,
+    sendHold: { mentionHold: chosen.held !== null, mentionHoldReason: sendHeldReason },
+    submitHold: { held: chosen.held !== null, heldReason: sendHeldReason },
     chooser: chosen.chooser
   }
 }

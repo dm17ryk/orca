@@ -32,8 +32,13 @@ export type NativeChatMentionChatDrill = {
   enter: (botId: string) => void
   back: () => void
   pick: (chat: NativeChatMentionChat) => void
-  /** Keys while the `@` list is open; true when the key was the list's. */
-  onKey: (event: KeyboardEvent<HTMLElement>, highlightedBotId: string | null) => boolean
+  /** Keys while the `@` list is open; true when the key was the list's. `shift` is the Shift the
+   *  key means here, which the swapped send keys clear on Shift+Enter. */
+  onKey: (
+    event: KeyboardEvent<HTMLElement>,
+    highlightedBotId: string | null,
+    shift?: boolean
+  ) => boolean
 }
 
 export function useNativeChatMentionChatDrill({
@@ -127,8 +132,12 @@ export function useNativeChatMentionChatDrill({
   )
 
   const onKey = useCallback(
-    (event: KeyboardEvent<HTMLElement>, highlightedBotId: string | null): boolean => {
-      const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+    (
+      event: KeyboardEvent<HTMLElement>,
+      highlightedBotId: string | null,
+      shift = event.shiftKey
+    ): boolean => {
+      const plain = !shift && !event.altKey && !event.metaKey && !event.ctrlKey
       if (!picker) {
         return false
       }
@@ -147,7 +156,7 @@ export function useNativeChatMentionChatDrill({
           (event.key === 'ArrowRight' && plain && atEnd) ||
           // The chat's own bot alone would be this chat's own bot: its row opens its chats.
           ((event.key === 'Enter' || event.key === 'Tab') &&
-            !event.shiftKey &&
+            !shift &&
             highlightedBotId === picker.selfId)
         if (!opens) {
           return false
@@ -168,7 +177,7 @@ export function useNativeChatMentionChatDrill({
           return true
         case 'Enter':
         case 'Tab': {
-          if (event.shiftKey) {
+          if (shift) {
             return false
           }
           // Nothing to pick (still loading, or nothing matches) is no send either.

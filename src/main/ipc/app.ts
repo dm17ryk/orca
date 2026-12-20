@@ -2,24 +2,40 @@ import { getSystemLanguageDetection } from '../i18n/system-language'
 import { setMainUiLanguage } from '../i18n/main-i18n'
 import { rebuildAppMenu } from '../menu/register-app-menu'
 import { existsSync } from 'node:fs'
+import { hostname } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
+import type { GpuPreferenceStatus } from '../../shared/settings/gpu-preference'
+// Static: the launch choice lives in this module's state, recorded during preflight.
+import { getLaunchedGpuPreference } from '../startup/gpu-preference/gpu-preference-marker'
+import { drainGpuPreferenceRegistrySync } from '../startup/gpu-preference/windows-gpu-preference-sync-queue'
 import type { MarkdownDocument } from '../../shared/file-listing/file-document'
 import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
 import {
   announceRuntimeRelaunch,
   relaunchApp,
-  runBeforeRelaunchCleanup
+  runBeforeRelaunchCleanup,
+  scheduleAppRelaunchExit,
+  setBeforeRelaunchHook
 } from '../startup/quit/app-relaunch'
+import {
+  isInstalledBundleReplaced,
+  recordLaunchBundleIdentity
+} from '../startup/quit/installed-bundle-replacement'
 import { setWindowMaterialSuppressed } from '../window/presentation/window-material-suppression'
-import { isTrustedUIRenderer } from './ui'
+import { resolveSenderWindow } from '../window/app-window-routing'
+import { isFullTrustUIRenderer } from './ui'
 import { handleAppQuitRequest } from './renderer-requests/app-quit-request'
+import {
+  isOrcaAppWindowRenderer,
+  routeAppRestartRequest
+} from './renderer-requests/app-restart-request'
 import { quitProcess } from '../startup/quit/process-quit-request'
 import type { Store } from '../persistence/loading-store/store'
 import { getDevInstanceIdentity } from '../startup/profile-startup/dev-instance-identity'
-import { setUnreadDockBadgeCount } from '../dock/unread-badge'
+import { reportUnreadDockBadgeCount } from '../dock/unread-dock-badge-coordinator'
 import {
   destroySystemTray,
   inspectSystemTrayForQA,
@@ -35,6 +51,7 @@ import { readCommandStdout } from './keyboard/macos-keyboard-input-source'
 type RegisterAppHandlersOptions = {
   rendererCheckpoint: RendererShutdownCheckpointService
   onBeforeRelaunch?: () => void | Promise<void>
+  onRelaunchCommitted?: () => void
   /** Only for app:relaunch, whose app.exit(0) is committed and skips will-quit. */
   onBeforeRelaunchExit?: () => void | Promise<void>
   /** Ordinary user quit, the same path as the app menu and tray Quit. */
@@ -57,7 +74,7 @@ async function pickFloatingMarkdownDocument(
     properties: ['openFile'],
     filters: [{ name: 'Markdown', extensions: ['md', 'mdx', 'markdown'] }]
   } satisfies Electron.OpenDialogOptions
-  const parentWindow = BrowserWindow.fromWebContents(event.sender)
+  const parentWindow = resolveSenderWindow(event.sender)
   const result = parentWindow
     ? await dialog.showOpenDialog(parentWindow, options)
     : await dialog.showOpenDialog(options)
@@ -75,7 +92,7 @@ async function pickFloatingWorkspaceDirectory(
   event: IpcMainInvokeEvent,
   store: Store
 ): Promise<string | null> {
-  const parentWindow = BrowserWindow.fromWebContents(event.sender)
+  const parentWindow = resolveSenderWindow(event.sender)
   const options = {
     // Creation belongs to explicit file actions; this picker selects existing directories.
     properties: ['openDirectory']
@@ -122,10 +139,12 @@ function resolveDevFeatureWallAssetDir(): string {
 }
 
 export function registerAppHandlers(store: Store, options: RegisterAppHandlersOptions): void {
+  setBeforeRelaunchHook(options.onBeforeRelaunch)
+  recordLaunchBundleIdentity()
   if (process.env.ORCA_E2E_MENU_BAR === '1' && process.env.ORCA_E2E_USER_DATA_DIR) {
     ipcMain.handle('e2e:menuBar', (event, command: unknown) => {
       if (
-        !isTrustedUIRenderer(event.sender) ||
+        !isFullTrustUIRenderer(event.sender) ||
         !command ||
         typeof command !== 'object' ||
         !('operation' in command)
@@ -174,6 +193,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
       await import('../windows/windows-administrator-status')
     return getWindowsAdministratorStatus()
   })
+  ipcMain.handle('app:getGpuPreferenceStatus', async (): Promise<GpuPreferenceStatus> => {
+    const { activeGpuDisplayName } =
+      await import('../crash-reporting/capture/gpu-crash-diagnostics')
+    let activeGpuName: string | null = null
+    try {
+      // Windows basic info often lacks the device name; complete info adds it.
+      activeGpuName =
+        activeGpuDisplayName(await app.getGPUInfo('basic')) ??
+        activeGpuDisplayName(await app.getGPUInfo('complete'))
+    } catch {
+      // The GPU process may be gone; the launch choice is still known.
+    }
+    return { launchedWith: getLaunchedGpuPreference(), activeGpuName }
+  })
   ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
     const { getMacosUpgradeSupport } =
       await import('../macos-update-requirement/macos-upgrade-support')
@@ -181,6 +214,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
   })
 
   ipcMain.handle('app:getFeatureWallAssetBaseUrl', (): string => getFeatureWallAssetBaseUrl())
+  ipcMain.handle('app:getLocalHostname', (): string => hostname())
 
   ipcMain.handle('app:getIdentity', (): AppIdentity => {
     const identity = getDevInstanceIdentity(!app.isPackaged)
@@ -208,7 +242,8 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
     'wsl:resolveMappedDrivePath',
     async (_event, mappedPath: unknown): Promise<string | null> => {
       const { resolveWslMappedDrivePath } = await import('../wsl/filesystem/wsl-mapped-drive-share')
-      return resolveWslMappedDrivePath(mappedPath)
+      // Only a user's add, drop or move asks here; the background menu reads saved answers instead.
+      return resolveWslMappedDrivePath(mappedPath, undefined, { userAct: true })
     }
   )
   ipcMain.handle('pwsh:isAvailable', async (): Promise<boolean> => {
@@ -217,8 +252,8 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
     return isWindowsPwshInstalledAsync()
   })
   ipcMain.handle('gitBash:isAvailable', async (): Promise<boolean> => {
-    const { isGitBashAvailable } = await import('../pty/shell-startup/git-bash')
-    return isGitBashAvailable()
+    const { refreshGitBashAvailabilityAsync } = await import('../pty/shell-startup/git-bash')
+    return refreshGitBashAvailabilityAsync()
   })
 
   // The selected IME identity must win over its US-shaped backing keyboard layout.
@@ -245,55 +280,60 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
   })
 
   ipcMain.handle('app:setWindowMaterialSuppressed', (event, suppressed: unknown) => {
-    const window = isTrustedUIRenderer(event.sender)
-      ? BrowserWindow.fromWebContents(event.sender)
-      : null
+    const window = isFullTrustUIRenderer(event.sender) ? resolveSenderWindow(event.sender) : null
     if (window && typeof suppressed === 'boolean') {
       setWindowMaterialSuppressed(window, suppressed)
     }
   })
 
   ipcMain.handle('app:relaunch', async () => {
+    // Register first: a failure rejects the renderer before cleanup closes anything.
+    relaunchApp('renderer-request')
+    await drainGpuPreferenceRegistrySync()
     // Delay teardown so the renderer can paint Restarting after cleanup.
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
     await announceRuntimeRelaunch()
     await runBeforeRelaunchCleanup(options.onBeforeRelaunchExit)
-    setTimeout(() => {
-      // app.exit skips before-quit; remove the Windows tray to avoid a stale icon.
+    scheduleAppRelaunchExit(store, () => {
+      // app.exit skips both quit hooks.
+      options.onRelaunchCommitted?.()
       destroySystemTray()
-      relaunchApp('renderer-request')
-      app.exit(0)
-    }, 150)
+    })
   })
+
+  ipcMain.handle(
+    'app:isInstalledBundleReplaced',
+    (event) => isOrcaAppWindowRenderer(event.sender) && isInstalledBundleReplaced()
+  )
 
   ipcMain.handle('app:quit', (event) => handleAppQuitRequest(event, () => options.onQuit?.()))
 
-  ipcMain.handle('app:restart', async () => {
-    // Normal quit flushes daemon checkpoints and telemetry.
+  ipcMain.handle('app:restart', async (event) => {
+    if (routeAppRestartRequest(event.sender) === 'handed-to-main-window') {
+      return
+    }
+    relaunchApp('admin-restart')
+    await drainGpuPreferenceRegistrySync()
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
     await announceRuntimeRelaunch()
-    setTimeout(() => {
-      relaunchApp('admin-restart')
-      quitProcess()
-    }, 150)
+    // Normal quit flushes daemon checkpoints and telemetry.
+    setTimeout(quitProcess, 150)
   })
 
   ipcMain.handle('app:restartAsAdministrator', async () => {
     const { prepareWindowsAdministratorRestart } =
       await import('../windows/windows-administrator-restart')
-    const relaunchOptions = prepareWindowsAdministratorRestart()
+    relaunchApp('windows-administrator', undefined, prepareWindowsAdministratorRestart())
+    await drainGpuPreferenceRegistrySync()
     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
     await announceRuntimeRelaunch()
-    setTimeout(() => {
-      relaunchApp('windows-administrator', undefined, relaunchOptions)
-      quitProcess()
-    }, 150)
+    setTimeout(quitProcess, 150)
   })
 
   registerMacSymbolicHotkeysProbeHandler(readCommandStdout)
 
-  ipcMain.handle('app:setUnreadDockBadgeCount', (_event, count: number) => {
-    setUnreadDockBadgeCount(Number.isFinite(count) ? count : 0)
+  ipcMain.handle('app:setUnreadDockBadgeCount', (event, count: number) => {
+    reportUnreadDockBadgeCount(event.sender.id, count)
   })
 
   ipcMain.handle(

@@ -16,10 +16,7 @@ import type {
   GoogleAccountView,
   GoogleStatusView
 } from '../../../../../shared/google/google-connect-types'
-import {
-  GOOGLE_SERVICE_INFO,
-  type GoogleServiceChoice
-} from '../../../../../shared/google/google-scopes'
+import type { GoogleServiceChoice } from '../../../../../shared/google/google-scopes'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { joinSentences } from '../../../../../shared/text/sentence-joining'
 import { STATUS_DOT_CLASSES } from '../bot-connector-row-parts'
@@ -27,6 +24,7 @@ import {
   googleAccountChoices,
   googleSignInChoices,
   googleReadinessFixer,
+  useGoogleAdminCopy,
   useRecheckWhileBroken
 } from './google-account-readiness'
 import { GoogleAddServiceDialog } from './GoogleAddServiceDialog'
@@ -37,7 +35,8 @@ import {
   googleFixLabel,
   googleProblems,
   googleReadinessFace,
-  googleRowProblem
+  googleRowProblem,
+  googleServiceLabel
 } from './google-copy'
 
 function errorText(error: unknown): string {
@@ -88,10 +87,12 @@ export function GoogleAccountRow({
     problems[0] ??
     null
   useRecheckWhileBroken(target, connected && problem?.readiness.state === 'api-disabled')
+  const admin = useGoogleAdminCopy(app.clientId)
   const fix = googleReadinessFixer({
     target,
     account,
-    ...app,
+    projectId: app.projectId,
+    onCopyForAdmin: admin.copyForAdmin,
     onAllowAgain: (services) => signIn?.(services, account.email)
   })
   const face = problem ? googleReadinessFace(problem.readiness) : null
@@ -103,7 +104,7 @@ export function GoogleAccountRow({
   const servicesLine = new Intl.ListFormat(intlLocale, { type: 'conjunction' }).format(
     (['gmail', 'calendar', 'drive'] as const)
       .filter((service) => ready.has(service))
-      .map((service) => GOOGLE_SERVICE_INFO[service].label)
+      .map((service) => googleServiceLabel(service))
   )
 
   const disconnect = async (revoke: boolean): Promise<void> => {
@@ -168,6 +169,7 @@ export function GoogleAccountRow({
         ) : (
           <p className="truncate text-xs text-muted-foreground">{servicesLine}</p>
         )}
+        {admin.statusRegion}
         {!connected && account.googleError ? (
           <p className="text-xs break-words text-muted-foreground">{account.googleError}</p>
         ) : null}
@@ -179,8 +181,15 @@ export function GoogleAccountRow({
           </Button>
         ) : null
       ) : problem && fixLabel ? (
-        <Button size="sm" variant="outline" onClick={() => fix(problem.readiness)}>
-          {googleFixLabel(fixLabel)}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={fixLabel === 'copy-for-admin' && !app.clientId}
+          onClick={() => fix(problem.readiness)}
+        >
+          {fixLabel === 'copy-for-admin' && admin.copiedLabel
+            ? admin.copiedLabel
+            : googleFixLabel(fixLabel)}
         </Button>
       ) : null}
       {canSetDefault && !isDefault ? (

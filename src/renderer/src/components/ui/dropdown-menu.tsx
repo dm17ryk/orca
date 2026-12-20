@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { cva } from 'class-variance-authority'
-import { CheckIcon, ChevronRightIcon, CircleIcon } from 'lucide-react'
+import { CheckIcon, ChevronRightIcon, CircleIcon, MinusIcon } from 'lucide-react'
 import * as DropdownMenuPrimitive from 'radix-ui/dropdown-menu'
 import { useControllableState } from 'radix-ui/internal'
 
@@ -8,7 +8,7 @@ import { cn } from '@/lib/class-names'
 import { handleOverlayCloseAutoFocus } from '@/lib/overlay-interaction/overlay-focus-ownership'
 import { OverlayFocusScope, useOverlayFocusScope } from './use-overlay-focus-scope'
 import { handleImeOverlayEscape } from '@/lib/text-input/ime/ime-overlay-escape'
-import { keepFocusWhileMenuCloses } from './menu-item-closing-focus'
+import { keepItemFromStealingFocus } from './menu-item-focus-guard'
 import { useMenuPointerHighlight } from './menu-pointer-highlight'
 import { MENU_SURFACE_CLASS } from './menu-surface'
 import { SECURITY_SURFACE_CLASS } from './security-surface'
@@ -71,6 +71,7 @@ function DropdownMenuTrigger({
 }
 
 function DropdownMenuContent({
+  children,
   className,
   sideOffset = 4,
   portalContainer,
@@ -118,7 +119,9 @@ function DropdownMenuContent({
               {...pointerHighlight}
               ref={focusScopeRef}
               onEscapeKeyDown={(event) => handleImeOverlayEscape(event, props.onEscapeKeyDown)}
-            />
+            >
+              {children}
+            </DropdownMenuPrimitive.Content>
           </MenuDensityProvider>
         </OverlayFocusScope>
       </DropdownMenuPrimitive.Portal>
@@ -139,7 +142,8 @@ function DropdownMenuItem({
   /** `launch`: rows in the shared agent menu; at least 36px tall in either density.
    *  `combobox`: 32px rows matching the Project combobox menu (e.g. cascaded Add project flyout).
    *  `sortable`: compact drag-handle rows that lift while `data-dragging` is set.
-   *  `account-row` / `account-row-action`: an account row and its inline action; the row's wrapper draws one fill for both. */
+   *  `account-row` / `account-row-action`: an account row and its inline action; the row's wrapper draws one fill for both.
+   *  `grid-cell`: a square in a size picker; `data-current` fills the squares the picked size covers. */
   variant?:
     | 'default'
     | 'destructive'
@@ -149,6 +153,7 @@ function DropdownMenuItem({
     | 'create'
     | 'account-row'
     | 'account-row-action'
+    | 'grid-cell'
   density?: MenuDensity
 }) {
   const rowDensity = useMenuDensity(density)
@@ -163,10 +168,11 @@ function DropdownMenuItem({
         'data-[variant=create]:rounded-[7px] data-[variant=create]:px-2 data-[variant=create]:py-1.5 data-[variant=create]:text-[12px] data-[variant=create]:leading-5 data-[variant=create]:font-medium',
         'data-[variant=account-row]:min-h-9 data-[variant=account-row]:rounded-[8px] data-[variant=account-row]:focus:bg-transparent data-[variant=account-row]:data-[current=true]:bg-transparent dark:data-[variant=account-row]:focus:bg-transparent',
         'data-[variant=account-row-action]:gap-1 data-[variant=account-row-action]:px-2.5 data-[variant=account-row-action]:text-xs data-[variant=account-row-action]:font-medium data-[variant=account-row-action]:focus:bg-transparent dark:data-[variant=account-row-action]:focus:bg-transparent',
+        'data-[variant=grid-cell]:size-5 data-[variant=grid-cell]:min-h-0 data-[variant=grid-cell]:rounded-sm data-[variant=grid-cell]:border data-[variant=grid-cell]:border-border data-[variant=grid-cell]:p-0 data-[variant=grid-cell]:data-[current=true]:border-primary data-[variant=grid-cell]:data-[current=true]:bg-primary/40 data-[variant=grid-cell]:data-[current=true]:focus:bg-primary/60',
         className
       )}
-      onPointerMove={keepFocusWhileMenuCloses(onPointerMove)}
-      onPointerLeave={keepFocusWhileMenuCloses(onPointerLeave)}
+      onPointerMove={keepItemFromStealingFocus(onPointerMove)}
+      onPointerLeave={keepItemFromStealingFocus(onPointerLeave)}
       {...props}
     />
   )
@@ -191,7 +197,11 @@ function DropdownMenuCheckboxItem({
     >
       <span className={MENU_ITEM_INDICATOR_CLASS}>
         <DropdownMenuPrimitive.ItemIndicator>
-          <CheckIcon className="size-3.5" />
+          {checked === 'indeterminate' ? (
+            <MinusIcon className="size-3.5" />
+          ) : (
+            <CheckIcon className="size-3.5" />
+          )}
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}
@@ -243,15 +253,19 @@ function DropdownMenuLabel({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
   inset?: boolean
-  variant?: 'title'
+  /** `create`: muted caption aligned to the `variant="create"` item rail. */
+  variant?: 'title' | 'create'
 }) {
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
       data-inset={inset}
+      data-variant={variant}
       className={cn(
         MENU_LABEL_CLASS,
         variant === 'title' && 'pb-0 text-sm text-foreground',
+        variant === 'create' &&
+          'flex min-w-0 items-baseline gap-1 px-2 pt-1 pb-[3px] leading-[15px] font-normal',
         className
       )}
       {...props}
@@ -297,6 +311,8 @@ function DropdownMenuSubTrigger({
   hideChevron,
   variant = 'default',
   density,
+  onPointerMove,
+  onPointerLeave,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean
@@ -319,6 +335,8 @@ function DropdownMenuSubTrigger({
         }),
         className
       )}
+      onPointerMove={keepItemFromStealingFocus(onPointerMove)}
+      onPointerLeave={keepItemFromStealingFocus(onPointerLeave)}
       {...props}
     >
       {hideChevron ? (
@@ -347,6 +365,7 @@ function DropdownMenuSubContent({
   style,
   alignOffset,
   scrollable = false,
+  skipOpenAnimation = false,
   variant = 'default',
   density,
   ...props
@@ -355,6 +374,7 @@ function DropdownMenuSubContent({
   /** Defaults to the parent menu's density. */
   density?: MenuDensity
   scrollable?: boolean
+  skipOpenAnimation?: boolean
   variant?: 'default' | 'picker'
 }) {
   const container = usePortalContainer(portalContainer)
@@ -376,6 +396,7 @@ function DropdownMenuSubContent({
                 'z-[70] min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden',
                 MENU_SURFACE_CLASS,
                 'data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none data-[state=open]:fade-in-0 data-[state=open]:duration-150 data-[state=open]:zoom-in-[0.98]',
+                skipOpenAnimation && 'data-[state=open]:animate-none',
                 dropdownMenuContentVariants({ density: subDensity, variant }),
                 scrollable &&
                   'max-h-(--radix-dropdown-menu-content-available-height) overflow-x-hidden overflow-y-auto scrollbar-sleek',

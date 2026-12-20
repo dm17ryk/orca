@@ -3,13 +3,16 @@ import { LOCAL_EXECUTION_HOST_ID } from '../../../src/shared/execution-host/exec
 import type { ConnectorCloudStatus } from '../../../src/shared/bots/connector-cloud-status'
 import {
   BOTS_CREATE_RUNTIME_CAPABILITY,
+  BOTS_GROUPS_RUNTIME_CAPABILITY,
   BOTS_MOBILE_RUNTIME_CAPABILITY,
   BOTS_SESSION_LINKS_RUNTIME_CAPABILITY,
   BOTS_TEMPLATES_RUNTIME_CAPABILITY
 } from '../../../src/shared/bot-runtime-capabilities'
 import { folderWorkspaceKey } from '../../../src/shared/workspace/identity/workspace-scope'
 import { readProbedHostCapabilities } from '../transport/connection/host-status-probe-operations'
-import { readHostStatusReply } from '../query/host-status-query'
+import type { MobileRelayHost } from '../../../src/shared/remote-runtime/relay/mobile-relay-hosts-contract'
+import type { RelayHostsFeed } from '../worktree/execution-hosts/relay-hosts-feed'
+import { hostConnectionEpoch, readHostStatusReply } from '../query/host-status-query'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
 import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -20,6 +23,7 @@ import { publishHostBots } from './host-bot-store'
 import { botsListRead, type PhoneBot } from './host-bots-operations'
 import { mobileAgentSessionRefusalText } from '../session/native-chat/agent-session/mobile-agent-session-refusal-text'
 import { readAgentSessionErrorRefusal } from '../../../src/shared/agent-session/failures/agent-session-write-failure'
+import type { BotFolderMirror } from '../../../src/shared/bots/bot-folder-mirror'
 import type { BotSidebarView } from '../../../src/shared/bots/bot-sidebar-view'
 import type { BotListWaits } from '../../../src/shared/bots/bot-list-waits'
 import { translate } from '../i18n/mobile-i18n'
@@ -39,10 +43,13 @@ export type HostBotsRead =
       bots: PhoneBot[]
       hideBotCreated: boolean
       view: BotSidebarView
+      folders?: BotFolderMirror
       /** The host's Bots switch: off, it lists none and takes no new bot. */
       enabled: boolean
       /** The host is new enough to take bots.create from a phone. */
       takesCreate: boolean
+      /** The host makes group rooms; not kept, so only a live read offers New group. */
+      takesGroups?: true
       sessionItemLinks?: true
       /** The host makes bots from template packages; older ones take only the five seed-only templates. */
       takesTemplates: boolean
@@ -74,8 +81,23 @@ export function pairedHostIdOfBotsKey(key: string): string | undefined {
   return newline === -1 ? undefined : key.slice(0, newline)
 }
 
-// Readers that ask while a list is out join it instead of sending their own.
+// Scoped views share a client across relay returns. Detail readers need the listing's generation too.
+export const botRelayFeeds = new WeakMap<RpcClient, RelayHostsFeed>()
 const botListFlights = new WeakMap<RpcClient, Map<string, Promise<RpcResponse>>>()
+
+const installs = new WeakMap<readonly MobileRelayHost[], Map<string, string | null>>()
+export function relayInstall(feed: RelayHostsFeed | undefined, exec: string) {
+  const hosts = feed?.getAllSnapshot()
+  if (!hosts) {
+    return undefined
+  }
+  let index = installs.get(hosts)
+  if (!index) {
+    index = new Map(hosts.map((h) => [h.hostId, h.installationId ?? null]))
+    installs.set(hosts, index)
+  }
+  return index.get(exec)
+}
 
 function joinBotsList(client: RpcClient, key: string): Promise<RpcResponse> {
   const flights = botListFlights.get(client) ?? new Map<string, Promise<RpcResponse>>()
@@ -97,21 +119,31 @@ export async function readHostBots(
   options?: SendRequestOptions
 ): Promise<HostBotsRead> {
   try {
+    const exec = key.slice(key.indexOf('\n') + 1)
+    const generation = () => {
+      const feed = botRelayFeeds.get(client)
+      const install = relayInstall(feed, exec)
+      const returns = feed?.getServerReturns(exec)?.count
+      return JSON.stringify([key, hostConnectionEpoch(client), install, returns])
+    }
+    const started = generation()
     const capabilities = readProbedHostCapabilities(await readHostStatusReply(client, options))
     if (options?.signal?.aborted) {
       return { kind: 'unreadable' }
     }
     options?.beforeSend?.()
-    if (capabilities === null) {
+    if (capabilities === null || started !== generation()) {
       return { kind: 'unreadable' }
     }
     if (!capabilities.includes(BOTS_MOBILE_RUNTIME_CAPABILITY)) {
       return { kind: 'no-capability' }
     }
     const reply = botsListRead.interpret(
-      await (options ? botsListRead.request(client, undefined, options) : joinBotsList(client, key))
+      await (options && Object.keys(options).some((field) => field !== 'beforeSend')
+        ? botsListRead.request(client, undefined, options)
+        : joinBotsList(client, started))
     )
-    if (!reply.accepted) {
+    if (!reply.accepted || started !== generation()) {
       return { kind: 'unreadable' }
     }
     const read: HostBotsRead = {
@@ -121,6 +153,9 @@ export async function readHostBots(
         ? { sessionItemLinks: true as const }
         : {}),
       takesCreate: capabilities.includes(BOTS_CREATE_RUNTIME_CAPABILITY),
+      ...(capabilities.includes(BOTS_GROUPS_RUNTIME_CAPABILITY)
+        ? { takesGroups: true as const }
+        : {}),
       takesTemplates: capabilities.includes(BOTS_TEMPLATES_RUNTIME_CAPABILITY)
     }
     if (options?.signal?.aborted) {
