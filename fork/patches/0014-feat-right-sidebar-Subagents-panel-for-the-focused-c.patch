@@ -1,4 +1,4 @@
-From 02fe1fc955cf41f44f55ed553a12ba2d841e7b07 Mon Sep 17 00:00:00 2001
+From f038dbcebebcf672ac44c9b4de34ba09e2a96f33 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
 Subject: [PATCH 14/15] feat(right-sidebar): Subagents panel for the focused

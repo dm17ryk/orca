@@ -1,4 +1,4 @@
-From fe8db3efa05fb4bea4d4eb0fe9a35f345b06e85b Mon Sep 17 00:00:00 2001
+From 7ecaeb70e94c3415df51215e51ba19916efe6638 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:45 +0200
 Subject: [PATCH 08/15] Restore split browser focus without raising background

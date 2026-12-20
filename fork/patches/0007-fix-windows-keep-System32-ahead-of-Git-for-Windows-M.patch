@@ -1,4 +1,4 @@
-From 25f39a83820e79d908879866b8842a2ea84690d3 Mon Sep 17 00:00:00 2001
+From 31f93ad76deefe185fb8ae4b702cd38db9945244 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:44 +0200
 Subject: [PATCH 07/15] fix(windows): keep System32 ahead of Git for Windows'

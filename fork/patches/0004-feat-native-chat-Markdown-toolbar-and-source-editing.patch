@@ -1,4 +1,4 @@
-From 1bb5e171c57b8acf4e1ae8be190ea043388e4aa0 Mon Sep 17 00:00:00 2001
+From 78c1dfc885a0cb97fb9a3129b64088fd36c35e5e Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH 04/15] feat(native-chat): Markdown toolbar and source editing
@@ -47,13 +47,13 @@ Subject: [PATCH 04/15] feat(native-chat): Markdown toolbar and source editing
  .../native-chat-markdown-line-edits.test.ts   | 228 +++++-
  .../native-chat-markdown-line-edits.ts        | 291 +++++--
  .../composer/native-chat-markdown-lines.ts    | 174 +++-
- .../native-chat-markdown-list-items.ts        |  37 +-
+ .../native-chat-markdown-list-items.ts        |  39 +-
  .../native-chat-markdown-quote-lines.ts       |  75 ++
  .../native-chat-markdown-structure.ts         |  50 ++
  .../native-chat-markdown-tables.test.ts       | 179 +++++
  .../composer/native-chat-markdown-tables.ts   | 161 ++++
  .../composer/native-chat-markdown-tree.ts     | 109 +++
- 48 files changed, 6133 insertions(+), 210 deletions(-)
+ 48 files changed, 6134 insertions(+), 211 deletions(-)
  create mode 100644 src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
  create mode 100644 src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
  create mode 100644 src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
@@ -6576,7 +6576,7 @@ index c57ecd1a701..1bcdf5fa15f 100644
        starts.add(line.start)
      }
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
-index b68ab22a84f..49af949e2ff 100644
+index b68ab22a84f..6ca97deba89 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 @@ -1,3 +1,4 @@
@@ -6608,7 +6608,14 @@ index b68ab22a84f..49af949e2ff 100644
      const shifted = indentDelta === 0 ? sibling.indent : shiftIndent(below, indentDelta).text
      const { change, contentColumn } = rewriteMarker(below, sibling, shifted, number)
      if (change.text !== text.slice(change.from, change.to)) {
-@@ -105,18 +114,20 @@ function renumberFollowing(
+@@ -99,24 +108,26 @@ function renumberFollowing(
+     }
+     // 9 to 10 moves the item's text a column, and what is nested under it with it.
+     changes.push(
+-      ...shiftChildren(text, below, sibling.width, contentColumn - sibling.contentColumn)
++      ...shiftChildren(text, below, sibling, contentColumn - sibling.contentColumn)
+     )
+   }
    return changes
  }
  
