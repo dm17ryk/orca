@@ -1,4 +1,4 @@
-From 78c1dfc885a0cb97fb9a3129b64088fd36c35e5e Mon Sep 17 00:00:00 2001
+From 5ccc62557a18c47cdbbbc0688c4b4017ced96acd Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH 04/15] feat(native-chat): Markdown toolbar and source editing
@@ -47,13 +47,13 @@ Subject: [PATCH 04/15] feat(native-chat): Markdown toolbar and source editing
  .../native-chat-markdown-line-edits.test.ts   | 228 +++++-
  .../native-chat-markdown-line-edits.ts        | 291 +++++--
  .../composer/native-chat-markdown-lines.ts    | 174 +++-
- .../native-chat-markdown-list-items.ts        |  39 +-
+ .../native-chat-markdown-list-items.ts        |  38 +-
  .../native-chat-markdown-quote-lines.ts       |  75 ++
  .../native-chat-markdown-structure.ts         |  50 ++
  .../native-chat-markdown-tables.test.ts       | 179 +++++
  .../composer/native-chat-markdown-tables.ts   | 161 ++++
  .../composer/native-chat-markdown-tree.ts     | 109 +++
- 48 files changed, 6134 insertions(+), 211 deletions(-)
+ 48 files changed, 6133 insertions(+), 211 deletions(-)
  create mode 100644 src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
  create mode 100644 src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
  create mode 100644 src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
@@ -6576,7 +6576,7 @@ index c57ecd1a701..1bcdf5fa15f 100644
        starts.add(line.start)
      }
 diff --git a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
-index b68ab22a84f..6ca97deba89 100644
+index b68ab22a84f..879bd5d3d2d 100644
 --- a/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 +++ b/src/shared/native-chat/input/composer/native-chat-markdown-list-items.ts
 @@ -1,3 +1,4 @@
@@ -6584,15 +6584,7 @@ index b68ab22a84f..6ca97deba89 100644
  import {
    columns,
    fencedLines,
-@@ -5,6 +6,7 @@ import {
-   leadingSpace,
-   lineAt,
-   parseListItem,
-+  reindent,
-   type Line,
-   type ListItem,
-   type MarkdownTextChange
-@@ -91,7 +93,14 @@ function renumberFollowing(
+@@ -91,7 +92,14 @@ function renumberFollowing(
      if (sibling?.ordered?.delimiter !== delimiter) {
        break
      }
@@ -6608,7 +6600,7 @@ index b68ab22a84f..6ca97deba89 100644
      const shifted = indentDelta === 0 ? sibling.indent : shiftIndent(below, indentDelta).text
      const { change, contentColumn } = rewriteMarker(below, sibling, shifted, number)
      if (change.text !== text.slice(change.from, change.to)) {
-@@ -99,24 +108,26 @@ function renumberFollowing(
+@@ -99,24 +107,26 @@ function renumberFollowing(
      }
      // 9 to 10 moves the item's text a column, and what is nested under it with it.
      changes.push(
@@ -6639,7 +6631,7 @@ index b68ab22a84f..6ca97deba89 100644
    return moved.map(([below]) => shiftIndent(below, delta))
  }
  
-@@ -154,7 +165,12 @@ export function listLineBreak(text: string, caret: number): MarkdownTextChange[]
+@@ -154,7 +164,12 @@ export function listLineBreak(text: string, caret: number): MarkdownTextChange[]
    if (!item || caret < line.start + item.contentStart) {
      return null
    }
@@ -6653,7 +6645,7 @@ index b68ab22a84f..6ca97deba89 100644
      return [
        { from: caret, to: caret, text: `\n${nextMarker(item)}` },
        ...renumberFollowing(text, line, item)
-@@ -186,7 +202,7 @@ export function indentListItem(
+@@ -186,7 +201,7 @@ export function indentListItem(
    return [
      change,
      // Nested lines follow the item's text, which a wider or narrower number also moves.
@@ -6662,7 +6654,7 @@ index b68ab22a84f..6ca97deba89 100644
      ...move.renumbered
    ]
  }
-@@ -235,3 +251,12 @@ function outdentItem(text: string, line: Line, item: ListItem): Move | null {
+@@ -235,3 +250,12 @@ function outdentItem(text: string, line: Line, item: ListItem): Move | null {
      ]
    }
  }
