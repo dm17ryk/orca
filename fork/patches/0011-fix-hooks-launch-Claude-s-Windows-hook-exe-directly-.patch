@@ -1,9 +1,22 @@
-From fc440026ce88949121246a02527f35c3613ca132 Mon Sep 17 00:00:00 2001
+From b87d2c1ecde7ae974201578b2edad3d1c4de9e4c Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH 11/14] fix(hooks): launch Claude's Windows hook exe directly
+Subject: [PATCH 11/15] fix(hooks): launch Claude's Windows hook exe directly
  in exec form (stablyai/orca#59672)
 
+---
+ .../claude/hook-service-registration.test.ts  |  34 ++++
+ src/main/claude/hook-service.ts               |  33 +--
+ .../hooks/claude-managed-event-hook.test.ts   |  35 +++-
+ .../claude/hooks/claude-managed-event-hook.ts |  62 +++++-
+ .../hooks/claude-profile-hook-target.ts       |   5 +-
+ src/main/claude/hooks/hook-settings.test.ts   | 125 +++++++++++-
+ src/main/claude/hooks/hook-settings.ts        |  11 +-
+ .../claude/hooks/windows-hook-files.test.ts   | 192 ++++++++++++++++++
+ src/main/claude/hooks/windows-hook-files.ts   |  71 ++++++-
+ 9 files changed, 532 insertions(+), 36 deletions(-)
+ create mode 100644 src/main/claude/hook-service-registration.test.ts
+ create mode 100644 src/main/claude/hooks/windows-hook-files.test.ts
 
 diff --git a/src/main/claude/hook-service-registration.test.ts b/src/main/claude/hook-service-registration.test.ts
 new file mode 100644
@@ -46,7 +59,7 @@ index 00000000000..3cd655f9259
 +  })
 +})
 diff --git a/src/main/claude/hook-service.ts b/src/main/claude/hook-service.ts
-index 18800767c58..5f74584e823 100644
+index c5ce5a1a05f..0b4f3d36e76 100644
 --- a/src/main/claude/hook-service.ts
 +++ b/src/main/claude/hook-service.ts
 @@ -28,6 +28,7 @@ import {
@@ -69,7 +82,7 @@ index 18800767c58..5f74584e823 100644
    getPosixManagedEventHook
  } from './hooks/claude-managed-event-hook'
  import {
-@@ -166,20 +166,23 @@ export class ClaudeHookService {
+@@ -164,20 +164,23 @@ export class ClaudeHookService {
    }
  
    async refreshManagedScripts(): Promise<void> {
@@ -103,7 +116,7 @@ index 18800767c58..5f74584e823 100644
        : refreshManagedScriptIfPresent(scriptPath, payload))
      // Refresh existing statusline scripts without creating new installs.
      await refreshManagedScriptIfPresent(
-@@ -202,11 +205,11 @@ export class ClaudeHookService {
+@@ -200,11 +203,11 @@ export class ClaudeHookService {
  
      const plan = this.managedHookPlan(options)
      const exePath = this.usesWindowsEntry ? installWindowsClaudeHookExecutable(scriptPath) : null
@@ -759,3 +772,6 @@ index 696db50fa84..4045755a179 100644
      return
    }
    // Publish payload first so a failed migration preserves the old single-file hook.
+-- 
+2.56.1.windows.2
+

@@ -1,7 +1,7 @@
-From e09ab3c3bb59c67b90019503a61b530edc6eabc5 Mon Sep 17 00:00:00 2001
+From 45a4c84d37afb8586ac936da149e40bb24d02913 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sat, 5 Dec 2026 23:30:38 +0200
-Subject: [PATCH 03/14] fix(fork): read -dm.N release tags as their upstream
+Subject: [PATCH 03/15] fix(fork): read -dm.N release tags as their upstream
  version
 
 Fork releases are tagged v<upstream version>-dm.<n>, but the app inside
@@ -13,12 +13,18 @@ Release-notes links keep a fork tag's suffix, and a plain stable version
 links its first fork build, v<version>-dm.1, so the link exists.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../updater-daemon-protocol-guard.test.ts     | 30 +++++++++++++++++++
+ .../releases/updater-prerelease-feed.ts       |  8 ++---
+ src/shared/updater/release-channel.test.ts    | 17 +++++++++++
+ src/shared/updater/release-channel.ts         | 15 ++++++++--
+ 4 files changed, 64 insertions(+), 6 deletions(-)
 
 diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
-index 7f0bcc84b99..17fc839dca3 100644
+index 9ecca542a96..8f6f5980e39 100644
 --- a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 +++ b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
-@@ -161,4 +161,34 @@ describe.each(LEGS)('daemon protocol guard on $platform $arch', ({ platform, arc
+@@ -164,4 +164,34 @@ describe.each(LEGS)('daemon protocol guard on $platform $arch', ({ platform, arc
        })
      ).resolves.toEqual({ tags: ['v1.4.281'], state: 'ready' })
    })
@@ -54,25 +60,29 @@ index 7f0bcc84b99..17fc839dca3 100644
 +  })
  })
 diff --git a/src/main/updater/releases/updater-prerelease-feed.ts b/src/main/updater/releases/updater-prerelease-feed.ts
-index 9f1c24d1275..6e62cbba503 100644
+index 905298c4192..1f9895b738f 100644
 --- a/src/main/updater/releases/updater-prerelease-feed.ts
 +++ b/src/main/updater/releases/updater-prerelease-feed.ts
-@@ -14,11 +14,11 @@ import {
+@@ -14,15 +14,15 @@ import {
    type ReleaseDelayResult
  } from './updater-release-delay'
  
--const MAX_MANIFEST_PROBE_CANDIDATES = 6
 +import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
++
++export { normalizeTagToVersion }
++
+ const MAX_MANIFEST_PROBE_CANDIDATES = 6
+ // Well above a release cut's build and publish time. Atom <updated> follows release activity,
+ // so a tag that is still unpublished after this long was abandoned.
+ const ABANDONED_RELEASE_AGE_MS = 24 * 60 * 60 * 1000
  
 -export function normalizeTagToVersion(tag: string): string {
 -  return tag.replace(/^v/i, '')
 -}
-+export { normalizeTagToVersion }
-+
-+const MAX_MANIFEST_PROBE_CANDIDATES = 6
- 
+-
  type ReleaseFeedTag = DatedReleaseTag
  
+ export function isPerfPrereleaseTag(tag: string): boolean {
 diff --git a/src/shared/updater/release-channel.test.ts b/src/shared/updater/release-channel.test.ts
 index 24bf261212b..9d24e588ba7 100644
 --- a/src/shared/updater/release-channel.test.ts
@@ -147,3 +157,6 @@ index 85ce0bb7dcc..1a29bc945ce 100644
  /** Require each platform’s updater manifest: missing/in-progress platform legs must not offer picker entries whose downloads 404. */
  const PLATFORM_UPDATE_MANIFESTS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
    darwin: ['latest-mac.yml'],
+-- 
+2.56.1.windows.2
+

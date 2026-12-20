@@ -75,6 +75,7 @@ commit of the PR's head on its merge base with upstream `main`:
 | 0012  | stablyai/orca#59676 | A stale terminal daemon holding only ended agents is replaced after an update (#57828)                                                  |
 | 0013  | stablyai/orca#59802 | Setting to choose the graphics processor (GPU): Chromium switch plus the Windows per-app GPU preference                                 |
 | 0014  | none (fork only)    | Subagents tab in the right sidebar: the focused chat's subagents and background work as a tree, with elapsed time and Stop              |
+| 0015  | none (fork only)    | Emoji picker in the chat Markdown toolbar: Unicode category tabs (data from emojibase-data 18.0.0) and search across all categories     |
 
 0009-0014 come from this fork's branches (`feat/native-chat-swap-enter`, `feat/workspace-cleanup-guard`,
 `fix/agent-hooks-exec-form`, `fix/stale-daemon-after-update`, `feat/gpu-preference`, `feat/subagents-panel`), refreshed the same way with the branch in

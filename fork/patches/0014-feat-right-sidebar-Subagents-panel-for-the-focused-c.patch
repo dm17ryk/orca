@@ -1,23 +1,45 @@
-From b5addf57b61c523fb2835af04456b3c570193aa7 Mon Sep 17 00:00:00 2001
+From 26e9ad8e0accd01ad770b5a535c2c4d388465229 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
-Subject: [PATCH 14/14] feat(right-sidebar): Subagents panel for the focused
+Subject: [PATCH 14/15] feat(right-sidebar): Subagents panel for the focused
  chat
 
 Lists the focused native chat's subagents and background work as a nested tree, split into Active and Done, with elapsed time, Stop and click-to-open transcript.
+---
+ .../use-native-chat-context-clear-floor.ts    |   3 +
+ .../NativeChatSubagentStatusIcon.tsx          |   4 +-
+ .../native-chat-subagent-panel-feed.ts        | 164 ++++++++++++++
+ .../native-chat-subagent-panel-history.ts     |  98 +++++++++
+ .../native-chat-subagents-panel-model.test.ts | 193 +++++++++++++++++
+ .../native-chat-subagents-panel-model.ts      | 189 +++++++++++++++++
+ .../use-structured-native-chat-subagents.tsx  |  32 ++-
+ .../activity-bar-arrangement.test.ts          |  34 ---
+ .../right-sidebar-default-activity-items.ts   |   7 +
+ .../right-sidebar-panel-content.tsx           |   2 +
+ .../right-sidebar-panel-loaders.ts            |   4 +
+ .../subagents/SubagentsPanel.fixture.tsx      | 113 ++++++++++
+ .../subagents/SubagentsPanel.tsx              | 200 ++++++++++++++++++
+ src/renderer/src/i18n/locales/de.json         |  11 +-
+ src/renderer/src/i18n/locales/en.json         |  11 +-
+ src/renderer/src/i18n/locales/es.json         |  11 +-
+ src/renderer/src/i18n/locales/fr.json         |  11 +-
+ src/renderer/src/i18n/locales/ja.json         |  11 +-
+ src/renderer/src/i18n/locales/ko.json         |  11 +-
+ src/renderer/src/i18n/locales/pt.json         |  11 +-
+ src/renderer/src/i18n/locales/ru.json         |  11 +-
+ src/renderer/src/i18n/locales/tr.json         |  11 +-
+ src/renderer/src/i18n/locales/zh-Hant.json    |  11 +-
+ src/renderer/src/i18n/locales/zh.json         |  11 +-
+ .../right-sidebar/right-sidebar-route.ts      |   1 +
+ src/shared/ui-chrome/ui-chrome-types.ts       |   1 +
+ 26 files changed, 1107 insertions(+), 59 deletions(-)
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
+ create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
+ create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
+ create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
 
-diff --git a/src/main/persistence/applying-settings/ui-selection-normalization.ts b/src/main/persistence/applying-settings/ui-selection-normalization.ts
-index 45b35204784..32fff731e76 100644
---- a/src/main/persistence/applying-settings/ui-selection-normalization.ts
-+++ b/src/main/persistence/applying-settings/ui-selection-normalization.ts
-@@ -75,6 +75,7 @@ export function normalizeRightSidebarTab(tab: unknown): PersistedState['ui']['ri
-     tab === 'explorer' ||
-     tab === 'search' ||
-     tab === 'vault' ||
-+    tab === 'subagents' ||
-     tab === 'workspaces' ||
-     tab === 'pr-checks' ||
-     tab === 'source-control' ||
 diff --git a/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts b/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts
 index c6821c988af..7f22c9cd196 100644
 --- a/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts
@@ -40,11 +62,11 @@ index c6821c988af..7f22c9cd196 100644
      onClearSent
    }
 diff --git a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
-index 1290336f7e1..f64efb6e9a4 100644
+index 17c6ed1fd66..b695318d926 100644
 --- a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
 +++ b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
-@@ -1,7 +1,7 @@
- import { AgentStateDot, type AgentDotState } from '@/components/agent/status/AgentStateDot'
+@@ -6,7 +6,7 @@ import {
+ import { useTranslate } from '@/i18n/use-translate'
  import type { NativeChatSubagentState } from '../../../../../shared/native-chat/native-chat-types'
  
 -const DOT_STATE: Record<NativeChatSubagentState, AgentDotState> = {
@@ -52,9 +74,9 @@ index 1290336f7e1..f64efb6e9a4 100644
    working: 'working',
    idle: 'idle',
    completed: 'done',
-@@ -17,5 +17,5 @@ export function NativeChatSubagentStatusIcon({
-   state: NativeChatSubagentState
- }): React.JSX.Element {
+@@ -35,5 +35,5 @@ export function NativeChatSubagentStatusIcon({
+     )
+   }
    // The words beside it say the state; the glyph adds no tooltip of its own.
 -  return <AgentStateDot state={DOT_STATE[state]} size="sm" title={null} />
 +  return <AgentStateDot state={SUBAGENT_DOT_STATE[state]} size="sm" title={null} />
@@ -861,25 +883,47 @@ index 2a5b214d538..e01675964c9 100644
        id: 'workspaces',
        icon: Workflow,
 diff --git a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
-index efa6e073e58..afd3bc8727c 100644
+index 98dae2166e3..c3ee8792ac7 100644
 --- a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
 +++ b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
-@@ -13,6 +13,7 @@ const SourceControl = lazy(() => import('./source-control/panel/SourceControl'))
- const ChecksPanel = lazy(() => import('./checks-panel/ChecksPanel'))
- const PortsPanel = lazy(() => import('./ports/PortsPanel'))
- const AiVaultSidebarPanel = lazy(() => import('./ai-vault/panel/AiVaultSidebarPanel'))
-+const SubagentsPanel = lazy(() => import('./subagents/SubagentsPanel'))
- const FolderWorkspaceWorktreesPanel = lazy(
-   () => import('./folder-workspaces/FolderWorkspaceWorktreesPanel')
- )
-@@ -67,6 +68,7 @@ export function RightSidebarPanelContent({
-             onFocusSearchHandled={onVaultSearchFocusHandled}
-           />
-         )}
-+        {effectiveTab === 'subagents' && <SubagentsPanel />}
-         {effectiveTab === 'workspaces' && <FolderWorkspaceWorktreesPanel />}
-         {effectiveTab === 'pr-checks' && (
-           <FolderWorkspacePrChecksPanel
+@@ -12,6 +12,7 @@ const SourceControl = lazy(rightSidebarPanelLoaders.sourceControl)
+ const ChecksPanel = lazy(rightSidebarPanelLoaders.checks)
+ const PortsPanel = lazy(rightSidebarPanelLoaders.ports)
+ const AiVaultSidebarPanel = lazy(rightSidebarPanelLoaders.vault)
++const SubagentsPanel = lazy(rightSidebarPanelLoaders.subagents)
+ const FolderWorkspaceWorktreesPanel = lazy(rightSidebarPanelLoaders.workspaces)
+ const FolderWorkspacePrChecksPanel = lazy(rightSidebarPanelLoaders.prChecks)
+ const BotActivityPanel = lazy(rightSidebarPanelLoaders.botActivity)
+@@ -91,6 +92,7 @@ export function RightSidebarPanelContent({
+           onFocusSearchHandled={onVaultSearchFocusHandled}
+         />
+       )}
++      {effectiveTab === 'subagents' && <SubagentsPanel.WithFallback {...loading} />}
+       {effectiveTab === 'workspaces' && <FolderWorkspaceWorktreesPanel.WithFallback {...loading} />}
+       {effectiveTab === 'pr-checks' && (
+         <FolderWorkspacePrChecksPanel.WithFallback
+diff --git a/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts b/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts
+index 70779e8d861..d04592848dc 100644
+--- a/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts
++++ b/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts
+@@ -8,6 +8,7 @@ export const rightSidebarPanelLoaders = {
+   checks: () => import('./checks-panel/ChecksPanel'),
+   ports: () => import('./ports/PortsPanel'),
+   vault: () => import('./ai-vault/panel/AiVaultSidebarPanel'),
++  subagents: () => import('./subagents/SubagentsPanel'),
+   workspaces: () => import('./folder-workspaces/FolderWorkspaceWorktreesPanel'),
+   prChecks: () => import('./hosted-review/folder-checks/FolderWorkspacePrChecksPanel'),
+   botActivity: () => import('../bots/BotActivityPanel'),
+@@ -44,6 +45,9 @@ export function preloadRightSidebarPanel(
+     case 'vault':
+       void rightSidebarPanelLoaders.vault().catch(ignore)
+       break
++    case 'subagents':
++      void rightSidebarPanelLoaders.subagents().catch(ignore)
++      break
+     case 'workspaces':
+       void rightSidebarPanelLoaders.workspaces().catch(ignore)
+       break
 diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
 new file mode 100644
 index 00000000000..c3fc83457b9
@@ -1206,15 +1250,15 @@ index 00000000000..fadbaa4993b
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 833a52ac99f..48ff6869e9c 100644
+index eb24307528c..1ec6ff387e9 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -34215,5 +34215,16 @@
-       "switchedTitle": "Profil gewechselt",
-       "movedTitle": "Projekt verschoben"
+@@ -36004,8 +36004,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "{{panel}} wird geladen…",
+-    "loadingPanel": "Panel wird geladen…"
 +    "subagents": {
 +      "tab": "Subagenten",
 +      "active": "Aktiv",
@@ -1224,18 +1268,19 @@ index 833a52ac99f..48ff6869e9c 100644
 +      "noChat": "Fokussiere einen Chat, um seine Subagenten zu sehen.",
 +      "empty": "Dieser Chat hat noch keine Subagenten gestartet."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "Projektpfad muss ein absoluter Pfad sein",
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 98daaa98fba..7ae1ea12333 100644
+index 97c1ee105d2..8efd9938136 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -34817,5 +34817,16 @@
-     "runtime": {
-       "pairServerFirst": "Pair this web client with an Orca server first."
+@@ -36050,8 +36050,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "Loading {{panel}}…",
+-    "loadingPanel": "Loading panel…"
 +    "subagents": {
 +      "tab": "Subagents",
 +      "active": "Active",
@@ -1245,18 +1290,19 @@ index 98daaa98fba..7ae1ea12333 100644
 +      "noChat": "Focus a chat to see its subagents.",
 +      "empty": "This chat has not started any subagents."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "Project path must be an absolute path",
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index baf875c3f71..1c2797563a3 100644
+index c1cab2e9846..caf82af7eeb 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -34806,5 +34806,16 @@
-       "switchedTitle": "Perfil cambiado",
-       "movedTitle": "Proyecto movido"
+@@ -36670,8 +36670,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "Cargando {{panel}}…",
+-    "loadingPanel": "Cargando panel…"
 +    "subagents": {
 +      "tab": "Subagentes",
 +      "active": "Activos",
@@ -1266,18 +1312,19 @@ index baf875c3f71..1c2797563a3 100644
 +      "noChat": "Enfoca un chat para ver sus subagentes.",
 +      "empty": "Este chat no ha iniciado ningún subagente."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "La ruta del proyecto debe ser una ruta absoluta",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 6c26fe93759..0ef0915d757 100644
+index 24a35b9de70..84729910405 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -34806,5 +34806,16 @@
-       "switchedTitle": "Profil changé",
-       "movedTitle": "Projet déplacé"
+@@ -36670,8 +36670,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "Chargement de {{panel}}…",
+-    "loadingPanel": "Chargement du panneau…"
 +    "subagents": {
 +      "tab": "Sous-agents",
 +      "active": "Actifs",
@@ -1287,18 +1334,19 @@ index 6c26fe93759..0ef0915d757 100644
 +      "noChat": "Sélectionnez un chat pour voir ses sous-agents.",
 +      "empty": "Ce chat n'a lancé aucun sous-agent."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "Le chemin du projet doit être un chemin absolu",
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 59830126a84..21421b15790 100644
+index 1fb1b678733..a501f15c93a 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -34211,5 +34211,16 @@
-       "switchedTitle": "プロファイルを切り替えました",
-       "movedTitle": "プロジェクトを移動しました"
+@@ -35993,8 +35993,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "{{panel}} を読み込み中…",
+-    "loadingPanel": "パネルを読み込み中…"
 +    "subagents": {
 +      "tab": "サブエージェント",
 +      "active": "実行中",
@@ -1308,18 +1356,19 @@ index 59830126a84..21421b15790 100644
 +      "noChat": "チャットにフォーカスするとサブエージェントが表示されます。",
 +      "empty": "このチャットはまだサブエージェントを開始していません。"
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "プロジェクトのパスは絶対パスである必要があります",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index fe1e10117b7..1ad2ae8b4b9 100644
+index 3f1585b481b..9f533f66207 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -34211,5 +34211,16 @@
-       "switchedTitle": "프로필 전환됨",
-       "movedTitle": "프로젝트 이동됨"
+@@ -35993,8 +35993,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "{{panel}} 로드 중…",
+-    "loadingPanel": "패널 로드 중…"
 +    "subagents": {
 +      "tab": "하위 에이전트",
 +      "active": "활성",
@@ -1329,18 +1378,19 @@ index fe1e10117b7..1ad2ae8b4b9 100644
 +      "noChat": "채팅에 포커스하면 하위 에이전트가 표시됩니다.",
 +      "empty": "이 채팅은 아직 하위 에이전트를 시작하지 않았습니다."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "프로젝트 경로는 절대 경로여야 합니다",
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 3a588bea107..86e582a554b 100644
+index e558b354a5b..49afec90cdb 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -34806,5 +34806,16 @@
-       "switchedTitle": "Perfil alterado",
-       "movedTitle": "Projeto movido"
+@@ -36680,8 +36680,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "Carregando {{panel}}…",
+-    "loadingPanel": "Carregando painel…"
 +    "subagents": {
 +      "tab": "Subagentes",
 +      "active": "Ativos",
@@ -1350,18 +1400,19 @@ index 3a588bea107..86e582a554b 100644
 +      "noChat": "Foque um chat para ver seus subagentes.",
 +      "empty": "Este chat ainda não iniciou nenhum subagente."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "O caminho do projeto deve ser um caminho absoluto",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 5719490ccdd..685d520d56e 100644
+index 48032154ac8..273546b1959 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -35394,5 +35394,16 @@
-       "switchedTitle": "Профиль переключён",
-       "movedTitle": "Проект перемещён"
+@@ -37333,8 +37333,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "Загрузка: {{panel}}…",
+-    "loadingPanel": "Загрузка панели…"
 +    "subagents": {
 +      "tab": "Субагенты",
 +      "active": "Активные",
@@ -1371,18 +1422,19 @@ index 5719490ccdd..685d520d56e 100644
 +      "noChat": "Откройте чат, чтобы увидеть его субагентов.",
 +      "empty": "Этот чат ещё не запускал субагентов."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "Путь к проекту должен быть абсолютным",
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 9cf21147683..0ef7f78376c 100644
+index 72befd48b8a..4fa7b06f68a 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -34223,5 +34223,16 @@
-       "switchedTitle": "Profil değiştirildi",
-       "movedTitle": "Proje taşındı"
+@@ -36007,8 +36007,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "{{panel}} yükleniyor…",
+-    "loadingPanel": "Panel yükleniyor…"
 +    "subagents": {
 +      "tab": "Alt ajanlar",
 +      "active": "Etkin",
@@ -1392,18 +1444,19 @@ index 9cf21147683..0ef7f78376c 100644
 +      "noChat": "Alt ajanlarını görmek için bir sohbete odaklanın.",
 +      "empty": "Bu sohbet henüz alt ajan başlatmadı."
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "Proje yolu mutlak bir yol olmalıdır",
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 3fb6f081499..1fb5d2db261 100644
+index f5340170c61..0b84492f73d 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -34687,5 +34687,16 @@
-     "runtime": {
-       "pairServerFirst": "請先將此網頁用戶端與 Orca 伺服器配對。"
+@@ -35993,8 +35993,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "正在載入「{{panel}}」…",
+-    "loadingPanel": "正在載入面板…"
 +    "subagents": {
 +      "tab": "子代理",
 +      "active": "執行中",
@@ -1413,18 +1466,19 @@ index 3fb6f081499..1fb5d2db261 100644
 +      "noChat": "聚焦一個聊天以查看其子代理。",
 +      "empty": "此聊天尚未啟動任何子代理。"
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "專案路徑必須是絕對路徑",
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index c7c20e006c5..1b8a79ce94f 100644
+index 66e7915b4f8..76bb0aaeddf 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -34227,5 +34227,16 @@
-       "switchedTitle": "已切换配置文件",
-       "movedTitle": "已移动项目"
+@@ -35993,8 +35993,15 @@
      }
-+  },
-+  "rightSidebar": {
+   },
+   "rightSidebar": {
+-    "loadingNamedPanel": "正在加载 {{panel}}…",
+-    "loadingPanel": "正在加载面板…"
 +    "subagents": {
 +      "tab": "子代理",
 +      "active": "运行中",
@@ -1434,8 +1488,9 @@ index c7c20e006c5..1b8a79ce94f 100644
 +      "noChat": "聚焦一个聊天以查看其子代理。",
 +      "empty": "此聊天尚未启动任何子代理。"
 +    }
-   }
- }
+   },
+   "projectSetup": {
+     "absolutePath": "项目路径必须为绝对路径",
 diff --git a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts b/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
 index ff92d297c55..954c2198de2 100644
 --- a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
@@ -1460,3 +1515,6 @@ index 06ba5f3abaf..4188c22bfa9 100644
    'workspaces',
    'pr-checks',
    'source-control',
+-- 
+2.56.1.windows.2
+
