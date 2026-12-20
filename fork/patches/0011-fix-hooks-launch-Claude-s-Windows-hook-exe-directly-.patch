@@ -1,4 +1,4 @@
-From b87d2c1ecde7ae974201578b2edad3d1c4de9e4c Mon Sep 17 00:00:00 2001
+From 51de180680937bf328e9cd777441eb319b25c1c0 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH 11/15] fix(hooks): launch Claude's Windows hook exe directly

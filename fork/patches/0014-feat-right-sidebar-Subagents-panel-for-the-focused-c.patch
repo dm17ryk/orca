@@ -1,4 +1,4 @@
-From 26e9ad8e0accd01ad770b5a535c2c4d388465229 Mon Sep 17 00:00:00 2001
+From 02fe1fc955cf41f44f55ed553a12ba2d841e7b07 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
 Subject: [PATCH 14/15] feat(right-sidebar): Subagents panel for the focused
@@ -19,20 +19,20 @@ Lists the focused native chat's subagents and background work as a nested tree, 
  .../right-sidebar-panel-loaders.ts            |   4 +
  .../subagents/SubagentsPanel.fixture.tsx      | 113 ++++++++++
  .../subagents/SubagentsPanel.tsx              | 200 ++++++++++++++++++
- src/renderer/src/i18n/locales/de.json         |  11 +-
- src/renderer/src/i18n/locales/en.json         |  11 +-
- src/renderer/src/i18n/locales/es.json         |  11 +-
- src/renderer/src/i18n/locales/fr.json         |  11 +-
- src/renderer/src/i18n/locales/ja.json         |  11 +-
- src/renderer/src/i18n/locales/ko.json         |  11 +-
- src/renderer/src/i18n/locales/pt.json         |  11 +-
- src/renderer/src/i18n/locales/ru.json         |  11 +-
- src/renderer/src/i18n/locales/tr.json         |  11 +-
- src/renderer/src/i18n/locales/zh-Hant.json    |  11 +-
- src/renderer/src/i18n/locales/zh.json         |  11 +-
+ src/renderer/src/i18n/locales/de.json         |   9 +
+ src/renderer/src/i18n/locales/en.json         |   9 +
+ src/renderer/src/i18n/locales/es.json         |   9 +
+ src/renderer/src/i18n/locales/fr.json         |   9 +
+ src/renderer/src/i18n/locales/ja.json         |   9 +
+ src/renderer/src/i18n/locales/ko.json         |   9 +
+ src/renderer/src/i18n/locales/pt.json         |   9 +
+ src/renderer/src/i18n/locales/ru.json         |   9 +
+ src/renderer/src/i18n/locales/tr.json         |   9 +
+ src/renderer/src/i18n/locales/zh-Hant.json    |   9 +
+ src/renderer/src/i18n/locales/zh.json         |   9 +
  .../right-sidebar/right-sidebar-route.ts      |   1 +
  src/shared/ui-chrome/ui-chrome-types.ts       |   1 +
- 26 files changed, 1107 insertions(+), 59 deletions(-)
+ 26 files changed, 1107 insertions(+), 37 deletions(-)
  create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
  create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
  create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
@@ -1250,15 +1250,13 @@ index 00000000000..fadbaa4993b
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index eb24307528c..1ec6ff387e9 100644
+index eb24307528c..284157ad4c9 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -36004,8 +36004,15 @@
+@@ -36004,6 +36004,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "{{panel}} wird geladen…",
--    "loadingPanel": "Panel wird geladen…"
 +    "subagents": {
 +      "tab": "Subagenten",
 +      "active": "Aktiv",
@@ -1267,20 +1265,18 @@ index eb24307528c..1ec6ff387e9 100644
 +      "unnamed": "Subagent",
 +      "noChat": "Fokussiere einen Chat, um seine Subagenten zu sehen.",
 +      "empty": "Dieser Chat hat noch keine Subagenten gestartet."
-+    }
++    },
+     "loadingNamedPanel": "{{panel}} wird geladen…",
+     "loadingPanel": "Panel wird geladen…"
    },
-   "projectSetup": {
-     "absolutePath": "Projektpfad muss ein absoluter Pfad sein",
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 97c1ee105d2..8efd9938136 100644
+index 97c1ee105d2..7b10ae5db5d 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -36050,8 +36050,15 @@
+@@ -36050,6 +36050,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "Loading {{panel}}…",
--    "loadingPanel": "Loading panel…"
 +    "subagents": {
 +      "tab": "Subagents",
 +      "active": "Active",
@@ -1289,20 +1285,18 @@ index 97c1ee105d2..8efd9938136 100644
 +      "unnamed": "Subagent",
 +      "noChat": "Focus a chat to see its subagents.",
 +      "empty": "This chat has not started any subagents."
-+    }
++    },
+     "loadingNamedPanel": "Loading {{panel}}…",
+     "loadingPanel": "Loading panel…"
    },
-   "projectSetup": {
-     "absolutePath": "Project path must be an absolute path",
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index c1cab2e9846..caf82af7eeb 100644
+index c1cab2e9846..f3540ba4128 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -36670,8 +36670,15 @@
+@@ -36670,6 +36670,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "Cargando {{panel}}…",
--    "loadingPanel": "Cargando panel…"
 +    "subagents": {
 +      "tab": "Subagentes",
 +      "active": "Activos",
@@ -1311,20 +1305,18 @@ index c1cab2e9846..caf82af7eeb 100644
 +      "unnamed": "Subagente",
 +      "noChat": "Enfoca un chat para ver sus subagentes.",
 +      "empty": "Este chat no ha iniciado ningún subagente."
-+    }
++    },
+     "loadingNamedPanel": "Cargando {{panel}}…",
+     "loadingPanel": "Cargando panel…"
    },
-   "projectSetup": {
-     "absolutePath": "La ruta del proyecto debe ser una ruta absoluta",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 24a35b9de70..84729910405 100644
+index 24a35b9de70..202f3c0abe4 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -36670,8 +36670,15 @@
+@@ -36670,6 +36670,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "Chargement de {{panel}}…",
--    "loadingPanel": "Chargement du panneau…"
 +    "subagents": {
 +      "tab": "Sous-agents",
 +      "active": "Actifs",
@@ -1333,20 +1325,18 @@ index 24a35b9de70..84729910405 100644
 +      "unnamed": "Sous-agent",
 +      "noChat": "Sélectionnez un chat pour voir ses sous-agents.",
 +      "empty": "Ce chat n'a lancé aucun sous-agent."
-+    }
++    },
+     "loadingNamedPanel": "Chargement de {{panel}}…",
+     "loadingPanel": "Chargement du panneau…"
    },
-   "projectSetup": {
-     "absolutePath": "Le chemin du projet doit être un chemin absolu",
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 1fb1b678733..a501f15c93a 100644
+index 1fb1b678733..f9dc3aca67a 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -35993,8 +35993,15 @@
+@@ -35993,6 +35993,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "{{panel}} を読み込み中…",
--    "loadingPanel": "パネルを読み込み中…"
 +    "subagents": {
 +      "tab": "サブエージェント",
 +      "active": "実行中",
@@ -1355,20 +1345,18 @@ index 1fb1b678733..a501f15c93a 100644
 +      "unnamed": "サブエージェント",
 +      "noChat": "チャットにフォーカスするとサブエージェントが表示されます。",
 +      "empty": "このチャットはまだサブエージェントを開始していません。"
-+    }
++    },
+     "loadingNamedPanel": "{{panel}} を読み込み中…",
+     "loadingPanel": "パネルを読み込み中…"
    },
-   "projectSetup": {
-     "absolutePath": "プロジェクトのパスは絶対パスである必要があります",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 3f1585b481b..9f533f66207 100644
+index 3f1585b481b..02534e4a09a 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -35993,8 +35993,15 @@
+@@ -35993,6 +35993,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "{{panel}} 로드 중…",
--    "loadingPanel": "패널 로드 중…"
 +    "subagents": {
 +      "tab": "하위 에이전트",
 +      "active": "활성",
@@ -1377,20 +1365,18 @@ index 3f1585b481b..9f533f66207 100644
 +      "unnamed": "하위 에이전트",
 +      "noChat": "채팅에 포커스하면 하위 에이전트가 표시됩니다.",
 +      "empty": "이 채팅은 아직 하위 에이전트를 시작하지 않았습니다."
-+    }
++    },
+     "loadingNamedPanel": "{{panel}} 로드 중…",
+     "loadingPanel": "패널 로드 중…"
    },
-   "projectSetup": {
-     "absolutePath": "프로젝트 경로는 절대 경로여야 합니다",
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index e558b354a5b..49afec90cdb 100644
+index e558b354a5b..5ed182dcbea 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -36680,8 +36680,15 @@
+@@ -36680,6 +36680,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "Carregando {{panel}}…",
--    "loadingPanel": "Carregando painel…"
 +    "subagents": {
 +      "tab": "Subagentes",
 +      "active": "Ativos",
@@ -1399,20 +1385,18 @@ index e558b354a5b..49afec90cdb 100644
 +      "unnamed": "Subagente",
 +      "noChat": "Foque um chat para ver seus subagentes.",
 +      "empty": "Este chat ainda não iniciou nenhum subagente."
-+    }
++    },
+     "loadingNamedPanel": "Carregando {{panel}}…",
+     "loadingPanel": "Carregando painel…"
    },
-   "projectSetup": {
-     "absolutePath": "O caminho do projeto deve ser um caminho absoluto",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 48032154ac8..273546b1959 100644
+index 48032154ac8..98ad4b0fea8 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -37333,8 +37333,15 @@
+@@ -37333,6 +37333,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "Загрузка: {{panel}}…",
--    "loadingPanel": "Загрузка панели…"
 +    "subagents": {
 +      "tab": "Субагенты",
 +      "active": "Активные",
@@ -1421,20 +1405,18 @@ index 48032154ac8..273546b1959 100644
 +      "unnamed": "Субагент",
 +      "noChat": "Откройте чат, чтобы увидеть его субагентов.",
 +      "empty": "Этот чат ещё не запускал субагентов."
-+    }
++    },
+     "loadingNamedPanel": "Загрузка: {{panel}}…",
+     "loadingPanel": "Загрузка панели…"
    },
-   "projectSetup": {
-     "absolutePath": "Путь к проекту должен быть абсолютным",
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 72befd48b8a..4fa7b06f68a 100644
+index 72befd48b8a..bd2619e5114 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -36007,8 +36007,15 @@
+@@ -36007,6 +36007,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "{{panel}} yükleniyor…",
--    "loadingPanel": "Panel yükleniyor…"
 +    "subagents": {
 +      "tab": "Alt ajanlar",
 +      "active": "Etkin",
@@ -1443,20 +1425,18 @@ index 72befd48b8a..4fa7b06f68a 100644
 +      "unnamed": "Alt ajan",
 +      "noChat": "Alt ajanlarını görmek için bir sohbete odaklanın.",
 +      "empty": "Bu sohbet henüz alt ajan başlatmadı."
-+    }
++    },
+     "loadingNamedPanel": "{{panel}} yükleniyor…",
+     "loadingPanel": "Panel yükleniyor…"
    },
-   "projectSetup": {
-     "absolutePath": "Proje yolu mutlak bir yol olmalıdır",
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index f5340170c61..0b84492f73d 100644
+index f5340170c61..e44c1eda57c 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -35993,8 +35993,15 @@
+@@ -35993,6 +35993,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "正在載入「{{panel}}」…",
--    "loadingPanel": "正在載入面板…"
 +    "subagents": {
 +      "tab": "子代理",
 +      "active": "執行中",
@@ -1465,20 +1445,18 @@ index f5340170c61..0b84492f73d 100644
 +      "unnamed": "子代理",
 +      "noChat": "聚焦一個聊天以查看其子代理。",
 +      "empty": "此聊天尚未啟動任何子代理。"
-+    }
++    },
+     "loadingNamedPanel": "正在載入「{{panel}}」…",
+     "loadingPanel": "正在載入面板…"
    },
-   "projectSetup": {
-     "absolutePath": "專案路徑必須是絕對路徑",
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 66e7915b4f8..76bb0aaeddf 100644
+index 66e7915b4f8..f4020adb5c9 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -35993,8 +35993,15 @@
+@@ -35993,6 +35993,15 @@
      }
    },
    "rightSidebar": {
--    "loadingNamedPanel": "正在加载 {{panel}}…",
--    "loadingPanel": "正在加载面板…"
 +    "subagents": {
 +      "tab": "子代理",
 +      "active": "运行中",
@@ -1487,10 +1465,10 @@ index 66e7915b4f8..76bb0aaeddf 100644
 +      "unnamed": "子代理",
 +      "noChat": "聚焦一个聊天以查看其子代理。",
 +      "empty": "此聊天尚未启动任何子代理。"
-+    }
++    },
+     "loadingNamedPanel": "正在加载 {{panel}}…",
+     "loadingPanel": "正在加载面板…"
    },
-   "projectSetup": {
-     "absolutePath": "项目路径必须为绝对路径",
 diff --git a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts b/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts
 index ff92d297c55..954c2198de2 100644
 --- a/src/renderer/src/store/slices/right-sidebar/right-sidebar-route.ts

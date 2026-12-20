@@ -1,4 +1,4 @@
-From 9c075cbd7cf5e72fe0c53a0cbb4e65fce1bf15c7 Mon Sep 17 00:00:00 2001
+From 21d585a6c934fcf20cb6e10322828c4d8f85ed48 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH 12/15] fix(daemon): replace a stale daemon that holds only
@@ -10,12 +10,12 @@ Subject: [PATCH 12/15] fix(daemon): replace a stale daemon that holds only
  .../daemon/launch/daemon-protocol-cleanup.ts  |  35 +++-
  .../daemon/launch/daemon-spawner-types.ts     |   4 +
  .../launch/daemon-stale-ended-agents-stop.ts  |  67 +++++++
- .../daemon/launch/daemon-stale-replacement.ts |  18 ++
+ .../daemon/launch/daemon-stale-replacement.ts |  19 ++
  .../daemon/protocol/daemon-running-work.ts    |  42 ++++
  .../testing/daemon-live-session-count.test.ts |  66 ++++++-
  .../adapter/daemon-pty-daemon-recovery.ts     |  12 +-
  .../daemon-pty-stale-bundle-recheck.test.ts   |  25 ++-
- 10 files changed, 455 insertions(+), 13 deletions(-)
+ 10 files changed, 456 insertions(+), 13 deletions(-)
  create mode 100644 src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
  create mode 100644 src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
  create mode 100644 src/main/daemon/protocol/daemon-running-work.ts
@@ -62,7 +62,7 @@ index fa76d8e2be5..4ce741e65e7 100644
    if (params.shutdownAccepted) {
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 00000000000..36ee666062a
+index 00000000000..05f19cf7396
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 @@ -0,0 +1,184 @@
@@ -83,6 +83,9 @@ index 00000000000..36ee666062a
 +vi.mock('../transport/client/daemon-client', () => ({
 +  DaemonClient: class {
 +    async ensureConnected(): Promise<void> {}
++    isConnected(): boolean {
++      return true
++    }
 +    getDaemonIdentity() {
 +      return daemon.identified ? { pid: daemon.pid } : null
 +    }
@@ -108,18 +111,15 @@ index 00000000000..36ee666062a
 +const exit = vi.hoisted(() => ({
 +  shutdownAt: Number.POSITIVE_INFINITY,
 +  lateProbes: 0,
-+  reprobes: [] as (boolean | Error)[]
++  reprobes: [] as string[]
 +}))
-+vi.mock('./daemon-launch-paths', () => ({
-+  probeDaemonSocket: async () => {
++vi.mock('../endpoint/publication/daemon-endpoint-probe', () => ({
++  endpointIsProvenDead: (outcome: string) => outcome === 'refused' || outcome === 'missing',
++  probeSocketConnect: async () => {
 +    if (Date.now() >= exit.shutdownAt + 5_000 && ++exit.lateProbes > 1 && exit.reprobes.length) {
-+      const answer = exit.reprobes.shift()
-+      if (answer instanceof Error) {
-+        throw answer
-+      }
-+      return answer
++      return exit.reprobes.shift()
 +    }
-+    return daemon.alive
++    return daemon.alive ? 'connected' : 'missing'
 +  }
 +}))
 +
@@ -233,9 +233,9 @@ index 00000000000..36ee666062a
 +})
 +
 +it.each([
-+  { name: 'a re-probe that throws keeps it', reprobes: [new Error('probe failed')], gone: false },
-+  { name: 'absent then back keeps it', reprobes: [false, true], gone: false },
-+  { name: 'absent on two probes counts as stopped', reprobes: [false, false], gone: true }
++  { name: 'a timed-out re-probe keeps it', reprobes: ['unknown'], gone: false },
++  { name: 'refused then back keeps it', reprobes: ['missing', 'connected'], gone: false },
++  { name: 'refused on two probes counts as stopped', reprobes: ['missing', 'refused'], gone: true }
 +])('after a shutdown exit timeout, $name', async ({ reprobes, gone }) => {
 +  vi.useFakeTimers()
 +  vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -356,12 +356,15 @@ index b136e0ac029..756f62aff22 100644
    /** Leave a reused adoption client connected when shutdownIfIdle declines (busy) so handover/preservation has no zero-client gap. */
 diff --git a/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
 new file mode 100644
-index 00000000000..fae158ba42f
+index 00000000000..df8f9454865
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
 @@ -0,0 +1,67 @@
 +import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
-+import { probeDaemonSocket } from './daemon-launch-paths'
++import {
++  endpointIsProvenDead,
++  probeSocketConnect
++} from '../endpoint/publication/daemon-endpoint-probe'
 +import {
 +  cleanupDaemonForProtocol,
 +  DAEMON_SELF_SHUTDOWN_WAIT_MS,
@@ -372,19 +375,15 @@ index 00000000000..fae158ba42f
 +const ENDPOINT_GONE_RECHECK_MS = 500
 +
 +/**
-+ * A probe that times out also reads false, so a daemon slow to answer while it exits can look gone.
-+ * Gone means absent on two probes 500 ms apart; a probe that throws counts as still up.
++ * Gone means positively refused or missing on two probes 500 ms apart. A timed-out probe reads
++ * 'unknown' and proves nothing, so a daemon slow to answer while it exits is kept.
 + */
 +async function isEndpointGone(socketPath: string): Promise<boolean> {
-+  try {
-+    if (await probeDaemonSocket(socketPath)) {
-+      return false
-+    }
-+    await new Promise((resolve) => setTimeout(resolve, ENDPOINT_GONE_RECHECK_MS))
-+    return !(await probeDaemonSocket(socketPath))
-+  } catch {
++  if (!endpointIsProvenDead(await probeSocketConnect(socketPath))) {
 +    return false
 +  }
++  await new Promise((resolve) => setTimeout(resolve, ENDPOINT_GONE_RECHECK_MS))
++  return endpointIsProvenDead(await probeSocketConnect(socketPath))
 +}
 +
 +/**
@@ -395,9 +394,10 @@ index 00000000000..fae158ba42f
 + */
 +export async function stopStaleDaemonRunningNothing(
 +  runtimeDir: string,
-+  pidRecord: { pid: number } | null
++  pidRecord: { pid: number } | null,
++  isCanceled?: () => boolean
 +): Promise<boolean> {
-+  if (!pidRecord) {
++  if (!pidRecord || isCanceled?.()) {
 +    return false
 +  }
 +  let endedRelayCount: number | undefined
@@ -428,7 +428,7 @@ index 00000000000..fae158ba42f
 +  return true
 +}
 diff --git a/src/main/daemon/launch/daemon-stale-replacement.ts b/src/main/daemon/launch/daemon-stale-replacement.ts
-index 690cf6c99d5..7f517c827ea 100644
+index 690cf6c99d5..811fca0c385 100644
 --- a/src/main/daemon/launch/daemon-stale-replacement.ts
 +++ b/src/main/daemon/launch/daemon-stale-replacement.ts
 @@ -22,6 +22,7 @@ import type { cleanupDaemonForProtocol } from './daemon-protocol-cleanup'
@@ -439,7 +439,7 @@ index 690cf6c99d5..7f517c827ea 100644
  
  export type StaleDaemonReplacementDeps = {
    cleanupIdleDaemon: typeof cleanupDaemonForProtocol
-@@ -121,6 +122,23 @@ export async function replaceStaleOrMismatchedDaemon(
+@@ -121,6 +122,24 @@ export async function replaceStaleOrMismatchedDaemon(
        if (handover?.status === 'incumbent-exited') {
          return null
        }
@@ -448,7 +448,8 @@ index 690cf6c99d5..7f517c827ea 100644
 +        params.stalePackagedBundle &&
 +        (await stopStaleDaemonRunningNothing(
 +          params.runtimeDir,
-+          incumbentPid === undefined ? null : { pid: incumbentPid }
++          incumbentPid === undefined ? null : { pid: incumbentPid },
++          params.isCanceled
 +        ))
 +      ) {
 +        if (params.expectedOwner) {
