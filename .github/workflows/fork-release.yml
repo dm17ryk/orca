@@ -287,6 +287,12 @@ jobs:
           RELEASE: ${{ steps.plan.outputs.release }}
         run: |
           set -euo pipefail
+          # The updater offers the newest release, so a build that left out a fork patch must not become one.
+          if [ -s "$RUNNER_TEMP/skipped-patches.txt" ]; then
+            echo "::error::Not publishing ${RELEASE}: these fork patches were left out of the build (see fork/README.md, then rerun):"
+            sed 's/^/::error::- /' "$RUNNER_TEMP/skipped-patches.txt"
+            exit 1
+          fi
           # GITHUB_TOKEN may not push upstream's workflow changes, which a branch grown from the
           # upstream tag carries. So the build's sources go up as one commit on main, with main's
           # workflows, and the release targets that.
@@ -309,7 +315,7 @@ jobs:
             dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml dist/stable.yml
 
       - name: Open an issue for patches left out of the build
-        if: steps.patches.outputs.skipped == 'true' && env.DRY_RUN != 'true'
+        if: always() && steps.patches.outputs.skipped == 'true' && env.DRY_RUN != 'true'
         shell: bash
         env:
           TAG: ${{ steps.plan.outputs.tag }}
