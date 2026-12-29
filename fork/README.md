@@ -62,24 +62,23 @@ markers and code-pill edges, and adds the PR's link and table styles.
 Open upstream PRs the fork carries until a release includes them. Each one is a single squashed
 commit of the PR's head on its merge base with upstream `main`:
 
-| Patch | Upstream PR         | What it fixes                                                                                                                           |
-| ----- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 0004  | stablyai/orca#57368 | Markdown toolbar and source editing in the chat composer                                                                                |
-| 0005  | stablyai/orca#54802 | Windows: an error on an agent's stderr pipe no longer crashes the daemon and every terminal and chat                                    |
-| 0006  | stablyai/orca#59183 | Claude chats start a new conversation when the stored transcript is gone                                                                |
-| 0007  | stablyai/orca#57329 | Windows: System32 stays ahead of Git for Windows' MSYS directories in PATH                                                              |
-| 0008  | stablyai/orca#54738 | The browser pane no longer steals focus or raises background windows                                                                    |
-| 0009  | none (fork only)    | Option to swap Enter and Shift+Enter in the chat composer (branch `feat/native-chat-swap-enter`; upstream has #43600 for the same idea) |
-| 0010  | stablyai/orca#59655 | Scheduled workspace cleanup deletes only when "Let scheduled cleanup delete workspaces" is on (#56504)                                  |
-| 0011  | stablyai/orca#59672 | Windows: Claude hooks start Orca's hook exe directly, without cmd.exe (#56781)                                                          |
-| 0012  | stablyai/orca#59676 | A stale terminal daemon holding only ended agents is replaced after an update (#57828)                                                  |
-| 0013  | stablyai/orca#59802 | Setting to choose the graphics processor (GPU): Chromium switch plus the Windows per-app GPU preference                                 |
-| 0014  | none (fork only)    | Subagents tab in the right sidebar: the focused chat's subagents and background work as a tree, with elapsed time and Stop              |
-| 0015  | none (fork only)    | Emoji picker in the chat Markdown toolbar: Unicode category tabs (data from emojibase-data 18.0.0) and search across all categories     |
+| Patch | Upstream PR         | What it fixes                                                                                                                       |
+| ----- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 0004  | stablyai/orca#57368 | Markdown toolbar and source editing in the chat composer                                                                            |
+| 0005  | stablyai/orca#54802 | Windows: an error on an agent's stderr pipe no longer crashes the daemon and every terminal and chat                                |
+| 0006  | stablyai/orca#59183 | Claude chats start a new conversation when the stored transcript is gone                                                            |
+| 0007  | stablyai/orca#57329 | Windows: System32 stays ahead of Git for Windows' MSYS directories in PATH                                                          |
+| 0008  | stablyai/orca#54738 | The browser pane no longer steals focus or raises background windows                                                                |
+| 0009  | none (fork only)    | Profiles that used the fork's Enter swap keep Shift+Enter to send; the setting itself is upstream's now                             |
+| 0010  | stablyai/orca#59655 | Scheduled workspace cleanup deletes only when "Let scheduled cleanup delete workspaces" is on (#56504)                              |
+| 0011  | stablyai/orca#59676 | A stale terminal daemon holding only ended agents is replaced after an update (#57828)                                              |
+| 0012  | stablyai/orca#59802 | Setting to choose the graphics processor (GPU): Chromium switch plus the Windows per-app GPU preference                             |
+| 0013  | none (fork only)    | Subagents tab in the right sidebar: the focused chat's subagents and background work as a tree, with elapsed time and Stop          |
+| 0014  | none (fork only)    | Emoji picker in the chat Markdown toolbar: Unicode category tabs (data from emojibase-data 18.0.0) and search across all categories |
 
-0009-0014 come from this fork's branches (`feat/native-chat-swap-enter`, `feat/workspace-cleanup-guard`,
-`fix/agent-hooks-exec-form`, `fix/stale-daemon-after-update`, `feat/gpu-preference`, `feat/subagents-panel`), refreshed the same way with the branch in
-place of `upstream-pr/N`.
+0010-0013 come from this fork's branches (`feat/workspace-cleanup-guard`, `fix/stale-daemon-after-update`,
+`feat/gpu-preference`, `feat/subagents-panel`), refreshed the same way with the branch in place of
+`upstream-pr/N`.
 
 Refresh one from its PR (`N` is the PR number, `K` its patch number):
 
@@ -112,6 +111,19 @@ seeds last. 0010 checks the unattended-deletion switch inside upstream's `before
 too. 0013 waits for the GPU registry write after `relaunchApp` registers the relaunch, and the WSL
 drive conversion uses `relaunchAppIfPossible`.
 
+For v1.4.326 the whole series is rebased on the tag again, and the numbers after 0010 moved down by
+one. The numbers in the notes above are the ones of their time.
+
+- The old 0011 (stablyai/orca#59672) is gone: upstream starts Orca's hook exe directly itself.
+- 0009 shrank to a settings migration, since upstream has its own send-shortcut setting. It no
+  longer needs 0004.
+- 0006, 0007 and 0008 stay although upstream closed their PRs.
+- 0004 puts the formatting buttons in the composer's bottom row; a narrow composer folds them into
+  its "More chat controls" menu. Its Markdown preview has its own parser with setext underlines on,
+  because upstream's composer parser has them off, and it sorts its decorations: prosemirror-view
+  1.42.9 drops node decorations added out of order.
+- 0014 has a Hands category and leaves out Unicode 18 emoji, which Windows fonts cannot draw yet.
+
 ## Regenerating the patches
 
 Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the
@@ -141,9 +153,9 @@ git -C ../orca-patch-test am --3way "$PWD"/fork/patches/*.patch
 When the next upstream stable tag comes out, the release job applies the series one patch at a
 time with `git am --3way`. 0001-0003 are required: if one of them no longer applies, the job
 fails before anything is built. A carried-PR patch (0004 and later) that no longer applies is
-skipped: the release is still built and published, its notes list the skipped patches, and the
-job opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
-names patches cut on top of another one (`0009 0004`): such a patch is skipped together with the
+skipped: the installer is still built, but only kept as a workflow artifact. Nothing is published, the
+job fails, and it opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
+names patches cut on top of another one (`0014 0004`): such a patch is skipped together with the
 patch it needs, so it never applies half a feature. Add a line there when a new patch is cut on top
 of another carried patch. A failed scheduled run
 opens a "Fork release failed" issue. Either way, rebase the patches by hand on the new tag,
