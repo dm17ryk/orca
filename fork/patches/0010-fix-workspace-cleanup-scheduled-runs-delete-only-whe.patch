@@ -1,4 +1,4 @@
-From 4c787473a9178a9cdce29fafdf1faf1c1ca2aa2b Mon Sep 17 00:00:00 2001
+From 77eb84f8b62f3f13843921ac6287de6f53eaa1a9 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH] fix(workspace-cleanup): scheduled runs delete only when the
@@ -73,10 +73,10 @@ index 6236b88ae57..76eb361342a 100644
  /** The Windows desktop's sync list for one laptop, seen from a browser tab and from its app. */
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
 new file mode 100644
-index 00000000000..306e971498b
+index 00000000000..74c164219c4
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,139 @@
 +import { describe, expect, it } from 'vitest'
 +import type { WorkspaceCleanupRunTrigger } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 +import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
@@ -179,22 +179,32 @@ index 00000000000..306e971498b
 +    }
 +  }
 +
-+  it('keeps the first answer for a folder key', () => {
-+    const guardFor = createFolderDeletionGuards()
++  it('lets the rest of a folder follow once a member is gone', () => {
++    const { guardFor, memberRemoved } = createFolderDeletionGuards()
 +    const live = liveSwitch(true)
-+    const first = guardFor('folder-1', live.guard)
-+    const second = guardFor('folder-1', live.guard)
-+    expect(first?.()).toBe(true)
++    expect(guardFor('folder-1', live.guard)?.()).toBe(true)
++    memberRemoved('folder-1')
 +    live.set(false)
-+    expect(second?.()).toBe(true)
-+    expect(first?.()).toBe(true)
++    expect(guardFor('folder-1', live.guard)?.()).toBe(true)
 +    // Another folder reads the switch afresh.
 +    expect(guardFor('folder-2', live.guard)?.()).toBe(false)
 +  })
 +
++  it('holds the whole folder when the switch goes off between the checks of its first removal', () => {
++    const { guardFor } = createFolderDeletionGuards()
++    const live = liveSwitch(true)
++    const first = guardFor('folder-1', live.guard)
++    expect(first?.()).toBe(true)
++    live.set(false)
++    expect(first?.()).toBe(false)
++    // Turning it back on must not remove the others beside the member that was held.
++    live.set(true)
++    expect(guardFor('folder-1', live.guard)?.()).toBe(false)
++  })
++
 +  it('re-reads the switch each time for a workspace outside a folder', () => {
 +    for (const key of [null, undefined, '']) {
-+      const guardFor = createFolderDeletionGuards()
++      const { guardFor } = createFolderDeletionGuards()
 +      const live = liveSwitch(true)
 +      expect(guardFor(key, live.guard)?.(), String(key)).toBe(true)
 +      live.set(false)
@@ -203,7 +213,7 @@ index 00000000000..306e971498b
 +  })
 +
 +  it('leaves a missing guard missing', () => {
-+    expect(createFolderDeletionGuards()('folder-1', undefined)).toBeUndefined()
++    expect(createFolderDeletionGuards().guardFor('folder-1', undefined)).toBeUndefined()
 +  })
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
@@ -460,7 +470,7 @@ index e50d2ac91ff..b559964a092 100644
      getWorkspaceSession: () => ({
        ...getDefaultWorkspaceSession(),
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts b/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
-index 82888763572..c591a41e98f 100644
+index 82888763572..88a45414367 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
 @@ -31,6 +31,7 @@ import {
@@ -484,7 +494,7 @@ index 82888763572..c591a41e98f 100644
        }
      }
      const folderRechecks = new Map<string, FolderRecheckResult>()
-+    const deletionGuardFor = createFolderDeletionGuards()
++    const folderDeletionGuards = createFolderDeletionGuards()
      const results: {
        ref: TRef
        reason: NonNullable<WorkspaceCleanupRunRow['reason']>
@@ -495,16 +505,25 @@ index 82888763572..c591a41e98f 100644
        if (signal?.aborted) {
          break
        }
-@@ -297,7 +301,8 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
+@@ -297,10 +301,15 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
          ...args,
          workspace: entry.workspace,
          recheck: entry.evaluation,
 -        readAutomationIndex
 +        readAutomationIndex,
-+        mayDelete: deletionGuardFor(folderKey, mayDelete)
++        mayDelete: folderDeletionGuards.guardFor(folderKey, mayDelete)
        })
-       if (folderKey && outcome.outcome !== 'removed' && outcome.outcome !== 'archived') {
-         folderRechecks.delete(folderKey)
+-      if (folderKey && outcome.outcome !== 'removed' && outcome.outcome !== 'archived') {
+-        folderRechecks.delete(folderKey)
++      if (folderKey) {
++        if (outcome.outcome === 'removed' || outcome.outcome === 'archived') {
++          folderDeletionGuards.memberRemoved(folderKey)
++        } else {
++          folderRechecks.delete(folderKey)
++        }
+       }
+       results.push({ ref, reason, outcome })
+     }
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts b/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
 index 0a168e00550..d192e4d5f79 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
@@ -534,10 +553,10 @@ index 0a168e00550..d192e4d5f79 100644
        rows.push(...keptRows)
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
 new file mode 100644
-index 00000000000..332512970b8
+index 00000000000..4048f8411db
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,249 @@
 +import { mkdtempSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -553,6 +572,7 @@ index 00000000000..332512970b8
 +import { WorkspaceLifecycleQueue } from '../../runtime/workspaces/lifecycle/workspace-lifecycle-queue'
 +import type { DecidedCleanupWorkspace } from './workspace-cleanup-enabled-rules'
 +import type * as RunEvidence from './workspace-cleanup-run-evidence'
++import type * as GitEvidence from './scan/workspace-cleanup-git-evidence'
 +import type * as TerminalActivity from './workspace-cleanup-terminal-activity'
 +import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
 +import { WorkspaceCleanupRunner } from './workspace-cleanup-runner'
@@ -565,7 +585,12 @@ index 00000000000..332512970b8
 +}))
 +vi.mock('./workspace-cleanup-terminal-activity', async (importOriginal) => ({
 +  ...(await importOriginal<typeof TerminalActivity>()),
-+  readWorkspaceCleanupTerminalActivity: async () => 'idle'
++  readWorkspaceCleanupTerminalActivity: async () => 'idle',
++  readWorkspaceCleanupRemovalEvidence: async () => null
++}))
++vi.mock('./scan/workspace-cleanup-git-evidence', async (importOriginal) => ({
++  ...(await importOriginal<typeof GitEvidence>()),
++  checkCleanupHiddenEdits: async () => null
 +}))
 +// The made-up repo path has no checkout to read, which would hold every unattended removal.
 +vi.mock('../../git/worktrees/catalog/worktree-list-from-records', async (importOriginal) => ({
@@ -624,8 +649,9 @@ index 00000000000..332512970b8
 +}
 +
 +/** When the person turns the switch off: never, during the checked deletion's own evidence reads
-+ * (after the re-check passed, so only the final guard can refuse), or right after the first removal. */
-+type SwitchOff = 'never' | 'before-first-removal' | 'after-first-removal'
++ * (after the re-check passed, so only the final guard can refuse), while the first removal waits its
++ * turn (after its first guard read), or right after the first removal. */
++type SwitchOff = 'never' | 'before-first-removal' | 'while-queued' | 'after-first-removal'
 +
 +/** Runs one pass over `workspaces`, all selected for deletion while the switch is `optedIn`. */
 +async function runPass(
@@ -673,7 +699,14 @@ index 00000000000..332512970b8
 +        },
 +        workspaces: {
 +          workspaceLifecycle: new WorkspaceLifecycleQueue(),
-+          removeManagedWorktree: async (selector: string) => {
++          removeManagedWorktree: async (
++            selector: string,
++            removal: { beforePtyStop: () => Promise<void> }
++          ) => {
++            if (options.switchOff === 'while-queued') {
++              turnOff('while-queued')
++              await removal.beforePtyStop()
++            }
 +            deleted.push(selector)
 +            turnOff('after-first-removal')
 +            return {}
@@ -740,16 +773,15 @@ index 00000000000..332512970b8
 +  expect(finished.deleted).toHaveLength(2)
 +  expect(finished.run.counts).toEqual({ removed: 2, archived: 0, kept: 0, failed: 0 })
 +
-+  const held = await runPass('hourly', members, {
-+    optedIn: true,
-+    switchOff: 'before-first-removal'
-+  })
-+  expect(held.deleted).toEqual([])
-+  expect(held.run.rows.map((row) => row.keepCause)).toEqual([
-+    'unattended-deletion-off',
-+    'unattended-deletion-off'
-+  ])
-+  expect(held.run.counts).toEqual({ removed: 0, archived: 0, kept: 2, failed: 0 })
++  for (const switchOff of ['before-first-removal', 'while-queued'] as const) {
++    const held = await runPass('hourly', members, { optedIn: true, switchOff })
++    expect(held.deleted, switchOff).toEqual([])
++    expect(
++      held.run.rows.map((row) => row.keepCause),
++      switchOff
++    ).toEqual(['unattended-deletion-off', 'unattended-deletion-off'])
++    expect(held.run.counts, switchOff).toEqual({ removed: 0, archived: 0, kept: 2, failed: 0 })
++  }
 +})
 +
 +it('still deletes when the switch stays on, and on a run the person started', async () => {
@@ -910,10 +942,10 @@ index 00000000000..dfb6fbf3b03
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts
 new file mode 100644
-index 00000000000..c5eb409da3a
+index 00000000000..b32dd5f25cb
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,64 @@
 +import { resolveHostOwnedSetting } from '../../../shared/settings/host-owned-settings'
 +import type { WorkspaceCleanupRunTrigger } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 +
@@ -932,27 +964,38 @@ index 00000000000..c5eb409da3a
 +type DeletionGuard = () => boolean
 +
 +/**
-+ * A folder workspace's worktrees go together or not at all, so its members share one answer: the
-+ * switch is read right before the group's first removal, and the rest follow it. A standalone
-+ * workspace keeps reading the switch before its own removal.
++ * A folder workspace's worktrees go together or not at all. Until its first member is gone, every
++ * check reads the switch, so turning it off while a removal waits its turn still holds the group.
++ * Once one is gone the rest follow, and once one is held the rest are held. A standalone workspace
++ * always reads the switch.
 + */
-+export function createFolderDeletionGuards(): (
-+  folderKey: string | null | undefined,
-+  mayDelete: DeletionGuard | undefined
-+) => DeletionGuard | undefined {
-+  const answers = new Map<string, boolean>()
-+  return (folderKey, mayDelete) => {
-+    if (!folderKey || !mayDelete) {
-+      return mayDelete
-+    }
-+    return () => {
-+      const known = answers.get(folderKey)
-+      if (known !== undefined) {
-+        return known
++export function createFolderDeletionGuards(): {
++  guardFor: (
++    folderKey: string | null | undefined,
++    mayDelete: DeletionGuard | undefined
++  ) => DeletionGuard | undefined
++  memberRemoved: (folderKey: string) => void
++} {
++  const settled = new Map<string, boolean>()
++  return {
++    guardFor: (folderKey, mayDelete) => {
++      if (!folderKey || !mayDelete) {
++        return mayDelete
 +      }
-+      const answer = mayDelete()
-+      answers.set(folderKey, answer)
-+      return answer
++      return () => {
++        const known = settled.get(folderKey)
++        if (known !== undefined) {
++          return known
++        }
++        const answer = mayDelete()
++        if (!answer) {
++          settled.set(folderKey, false)
++        }
++        return answer
++      }
++    },
++    memberRemoved: (folderKey) => {
++      settled.set(folderKey, true)
 +    }
 +  }
 +}

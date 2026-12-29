@@ -1,4 +1,4 @@
-From bf59c07673253ad6fecf89fe0661fb57c4a35d0a Mon Sep 17 00:00:00 2001
+From 4ccf86b54108eb5cf77edf1a6e3b50e94c6b2b0b Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -745,10 +745,10 @@ index 00000000000..7e6e79f246a
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
 new file mode 100644
-index 00000000000..f6185d044e8
+index 00000000000..8e5985d2880
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,204 @@
 +import { describe, expect, it } from 'vitest'
 +import {
 +  parseWindowsGpuPreferenceState,
@@ -822,12 +822,42 @@ index 00000000000..f6185d044e8
 +    // The user picked high performance in Windows after Orca wrote power saving.
 +    expect(planWindowsGpuPreference('high-performance', PERF, owned)).toEqual({
 +      action: { kind: 'none' },
-+      ownership: null
++      ownership: { previous: PERF, written: PERF, userOwned: true }
 +    })
 +    expect(planWindowsGpuPreference('auto', PERF, owned)).toEqual({
 +      action: { kind: 'none' },
 +      ownership: null
 +    })
++  })
++
++  it('leaves a choice made in Windows alone at every startup until the user picks one in Orca', () => {
++    const atStartup = (
++      current: string | null,
++      owned: Parameters<typeof planWindowsGpuPreference>[2]
++    ) => planWindowsGpuPreference('low-power', current, owned, 'startup')
++    // Picked high performance in Windows, or removed the entry there, after Orca wrote power saving.
++    for (const current of [PERF, null]) {
++      const first = atStartup(current, { previous: null, written: POWER })
++      expect(first.action).toEqual({ kind: 'none' })
++      expect(atStartup(current, first.ownership)).toEqual(first)
++      expect(planWindowsGpuPreference('low-power', current, first.ownership)).toEqual({
++        action: { kind: 'set', data: POWER },
++        ownership: { previous: current, written: POWER }
++      })
++    }
++    // Windows already held the value picked in Orca, then the user changed it there.
++    const matching = planWindowsGpuPreference('low-power', POWER, null)
++    expect(atStartup(PERF, matching.ownership).action).toEqual({ kind: 'none' })
++  })
++
++  it('still writes at startup for an exe with no entry yet, and retries an interrupted write', () => {
++    const written = {
++      action: { kind: 'set', data: PERF },
++      ownership: { previous: null, written: PERF }
++    }
++    expect(planWindowsGpuPreference('high-performance', null, null, 'startup')).toEqual(written)
++    const interim = { previous: null, written: '', pendingWritten: PERF }
++    expect(planWindowsGpuPreference('high-performance', null, interim, 'startup')).toEqual(written)
 +  })
 +
 +  it('keeps ownership of a value that still matches, refreshing what it wrote', () => {
@@ -889,7 +919,7 @@ index 00000000000..f6185d044e8
 +  it('does not claim a matching value it did not write', () => {
 +    expect(planWindowsGpuPreference('high-performance', `${SWAP}${PERF}`, null)).toEqual({
 +      action: { kind: 'none' },
-+      ownership: null
++      ownership: { previous: `${SWAP}${PERF}`, written: `${SWAP}${PERF}`, userOwned: true }
 +    })
 +  })
 +})
@@ -898,7 +928,8 @@ index 00000000000..f6185d044e8
 +  it('round-trips ownership and refuses unreadable files', () => {
 +    const entries = {
 +      'c:\\orca\\orca.exe': { previous: null, written: PERF },
-+      'c:\\old\\orca.exe': { previous: SWAP, written: SWAP, pendingWritten: `${SWAP}${POWER}` }
++      'c:\\old\\orca.exe': { previous: SWAP, written: SWAP, pendingWritten: `${SWAP}${POWER}` },
++      'c:\\mine\\orca.exe': { previous: PERF, written: PERF, userOwned: true as const }
 +    }
 +    expect(parseWindowsGpuPreferenceState(serializeWindowsGpuPreferenceState(entries))).toEqual(
 +      entries
@@ -924,10 +955,10 @@ index 00000000000..f6185d044e8
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts b/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
 new file mode 100644
-index 00000000000..d881ea141a9
+index 00000000000..8ec54b70d95
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,204 @@
 +import type { GpuPreference } from '../../../shared/settings/gpu-preference'
 +
 +/** The full value before Orca first changed it (null = absent), and the full value Orca wrote. */
@@ -936,7 +967,12 @@ index 00000000000..d881ea141a9
 +  written: string
 +  /** Value reg.exe was asked to write; set only until that write is confirmed. */
 +  pendingWritten?: string
++  /** The choice is the user's own: startup leaves it alone until they pick one in Orca again. */
++  userOwned?: true
 +}
++
++/** `startup` only refreshes what Orca wrote; `change` is a choice the user just made in Orca. */
++export type WindowsGpuPreferenceTrigger = 'startup' | 'change'
 +
 +export type WindowsGpuPreferenceRegistryAction =
 +  | { kind: 'none' }
@@ -1020,17 +1056,23 @@ index 00000000000..d881ea141a9
 +export function planWindowsGpuPreference(
 +  preference: GpuPreference,
 +  current: string | null,
-+  owned: WindowsGpuPreferenceOwnership | null
++  owned: WindowsGpuPreferenceOwnership | null,
++  trigger: WindowsGpuPreferenceTrigger = 'change'
 +): WindowsGpuPreferencePlan {
 +  const desiredFlag = windowsGpuPreferenceFlag(preference)
 +  const currentFlag = readGpuPreferenceFlag(current)
 +  // A GpuPreference changed in Windows Settings since Orca wrote it belongs to the user again.
-+  const stillOurs = owned !== null && isOrcaFlag(currentFlag, owned)
++  const stillOurs = owned !== null && !owned.userOwned && isOrcaFlag(currentFlag, owned)
 +  if (desiredFlag !== null) {
++    if (trigger === 'startup' && owned !== null && !stillOurs) {
++      return { action: { kind: 'none' }, ownership: userOwnership(current) }
++    }
 +    if (currentFlag === desiredFlag && current !== null) {
 +      return {
 +        action: { kind: 'none' },
-+        ownership: stillOurs ? { previous: owned.previous, written: current } : null
++        ownership: stillOurs
++          ? { previous: owned.previous, written: current }
++          : userOwnership(current)
 +      }
 +    }
 +    const next = withGpuPreferenceFlag(current, desiredFlag) ?? ''
@@ -1054,6 +1096,10 @@ index 00000000000..d881ea141a9
 +    action: restored === null ? { kind: 'delete' } : { kind: 'set', data: restored },
 +    ownership: null
 +  }
++}
++
++function userOwnership(current: string | null): WindowsGpuPreferenceOwnership {
++  return { previous: current, written: current ?? '', userOwned: true }
 +}
 +
 +/** Orca's value is the one it confirmed or, after an interrupted sync, the one it was writing. */
@@ -1094,12 +1140,14 @@ index 00000000000..d881ea141a9
 +      isRecord(entry) &&
 +      (entry.previous === null || typeof entry.previous === 'string') &&
 +      typeof entry.written === 'string' &&
-+      (entry.pendingWritten === undefined || typeof entry.pendingWritten === 'string')
++      (entry.pendingWritten === undefined || typeof entry.pendingWritten === 'string') &&
++      (entry.userOwned === undefined || entry.userOwned === true)
 +    ) {
 +      entries[windowsGpuPreferenceStateKey(exePath)] = {
 +        previous: entry.previous,
 +        written: entry.written,
-+        ...(entry.pendingWritten === undefined ? {} : { pendingWritten: entry.pendingWritten })
++        ...(entry.pendingWritten === undefined ? {} : { pendingWritten: entry.pendingWritten }),
++        ...(entry.userOwned === undefined ? {} : { userOwned: true })
 +      }
 +    }
 +  }
@@ -1117,10 +1165,10 @@ index 00000000000..d881ea141a9
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
 new file mode 100644
-index 00000000000..526c38be5b7
+index 00000000000..2eeccb1f479
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,116 @@
 +import { mkdtemp, rm } from 'node:fs/promises'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -1128,11 +1176,16 @@ index 00000000000..526c38be5b7
 +
 +// An in-memory UserGpuPreferences key that reg.exe reads and writes.
 +const { registry, runReg } = vi.hoisted(() => {
++  const GPU_KEY = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
 +  const registry = { values: new Map<string, string>(), readable: true }
 +  const result = (code: number, stdout = '') => ({ code, stdout, stderr: '' })
 +  const runReg = async ({ args }: { args: string[] }) => {
 +    const [verb, key] = args
 +    const name = args[args.indexOf('/v') + 1]
++    // A write to another key fails; without /f reg.exe would wait for an answer.
++    if (verb !== 'query' && (key !== GPU_KEY || !args.includes('/f'))) {
++      return result(1)
++    }
 +    if (verb === 'add') {
 +      registry.values.set(name, args[args.indexOf('/d') + 1])
 +      return result(0)
@@ -1173,8 +1226,11 @@ index 00000000000..526c38be5b7
 +const realPlatform = process.platform
 +let userDataPath: string
 +
-+function sync(preference: 'auto' | 'high-performance'): Promise<void> {
-+  return syncWindowsGpuPreferenceRegistry({ preference, exePath: EXE, userDataPath })
++function sync(
++  preference: 'auto' | 'high-performance',
++  trigger: 'startup' | 'change' = 'change'
++): Promise<void> {
++  return syncWindowsGpuPreferenceRegistry({ preference, trigger, exePath: EXE, userDataPath })
 +}
 +
 +describe('syncWindowsGpuPreferenceRegistry when the shared key cannot be read whole', () => {
@@ -1209,6 +1265,18 @@ index 00000000000..526c38be5b7
 +    expect([...registry.values]).toEqual([[OTHER_EXE, 'GpuPreference=1;']])
 +  })
 +
++  it('does not take back a choice the user made in Windows, across restarts', async () => {
++    await sync('high-performance')
++    registry.values.set(EXE, 'GpuPreference=1;')
++
++    await sync('high-performance', 'startup')
++    await sync('high-performance', 'startup')
++    expect(registry.values.get(EXE)).toBe('GpuPreference=1;')
++
++    await sync('high-performance')
++    expect(registry.values.get(EXE)).toBe('GpuPreference=2;')
++  })
++
 +  it('leaves the entry alone when reg.exe cannot read the key either', async () => {
 +    registry.values.set(EXE, 'AutoHDREnable=2097;')
 +    registry.readable = false
@@ -1219,10 +1287,10 @@ index 00000000000..526c38be5b7
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
 new file mode 100644
-index 00000000000..2d0c4f6950e
+index 00000000000..99eb709d29d
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,168 @@
 +import { readFileSync } from 'node:fs'
 +import { join } from 'node:path'
 +import { runProcess } from '@orca/process-host'
@@ -1236,7 +1304,8 @@ index 00000000000..2d0c4f6950e
 +  serializeWindowsGpuPreferenceState,
 +  windowsGpuPreferenceStateKey,
 +  type WindowsGpuPreferenceOwnership,
-+  type WindowsGpuPreferenceRegistryAction
++  type WindowsGpuPreferenceRegistryAction,
++  type WindowsGpuPreferenceTrigger
 +} from './windows-gpu-preference-plan'
 +
 +const USER_GPU_PREFERENCES_KEY = 'Software\\Microsoft\\DirectX\\UserGpuPreferences'
@@ -1247,6 +1316,7 @@ index 00000000000..2d0c4f6950e
 +
 +type SyncOptions = {
 +  preference: GpuPreference
++  trigger: WindowsGpuPreferenceTrigger
 +  exePath: string
 +  userDataPath: string
 +}
@@ -1259,7 +1329,12 @@ index 00000000000..2d0c4f6950e
 +  return syncOnce(options)
 +}
 +
-+async function syncOnce({ preference, exePath, userDataPath }: SyncOptions): Promise<void> {
++async function syncOnce({
++  preference,
++  trigger,
++  exePath,
++  userDataPath
++}: SyncOptions): Promise<void> {
 +  const current = await readCurrentValue(exePath)
 +  if (current === undefined) {
 +    // Without the original value a later restore could not be honest, so change nothing.
@@ -1271,7 +1346,7 @@ index 00000000000..2d0c4f6950e
 +    return
 +  }
 +  const stateKey = windowsGpuPreferenceStateKey(exePath)
-+  const plan = planWindowsGpuPreference(preference, current, entries[stateKey] ?? null)
++  const plan = planWindowsGpuPreference(preference, current, entries[stateKey] ?? null, trigger)
 +  if (plan.ownership !== null && plan.action.kind !== 'none') {
 +    // Record the original and both the value in the registry and the one being written,
 +    // so a failed reg.exe or a crash on either side of it still recognises Orca's value.
@@ -1499,7 +1574,7 @@ index 00000000000..6295a34b520
 +  return waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
 +}
 diff --git a/src/main/startup/native-setting-subscriptions.ts b/src/main/startup/native-setting-subscriptions.ts
-index 8c825ca26ee..8e8e347c2f7 100644
+index 8c825ca26ee..0df2cc53d8c 100644
 --- a/src/main/startup/native-setting-subscriptions.ts
 +++ b/src/main/startup/native-setting-subscriptions.ts
 @@ -1,3 +1,4 @@
@@ -1507,18 +1582,19 @@ index 8c825ca26ee..8e8e347c2f7 100644
  import type { NativeSettingsProjection } from '../core-desktop/native-settings-projection'
  import type { MainThreadHangWatchdogHandle } from '../hang-watchdog/main-thread-hang-watchdog'
  import { writeHttp1CompatibilityMarker } from './network-compatibility/http1-compatibility-marker'
-@@ -6,6 +7,10 @@ import { isTeamBrowserExtensionsBlocked } from '../browser/browser-team-policy'
+@@ -6,6 +7,11 @@ import { isTeamBrowserExtensionsBlocked } from '../browser/browser-team-policy'
  import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
  import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
  import { loadBrowserHub } from '../browser/hub/browser-hub-loader'
 +import { writeGpuPreferenceMarker } from './gpu-preference/gpu-preference-marker'
 +import { normalizeGpuPreference } from '../../shared/settings/gpu-preference'
 +import { mainProcessState } from './main-process-state'
++import type { WindowsGpuPreferenceTrigger } from './gpu-preference/windows-gpu-preference-plan'
 +import { enqueueGpuPreferenceRegistrySync } from './gpu-preference/windows-gpu-preference-sync-queue'
  
  function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection): void {
    // Extension sessions attach to the hub's browser profiles.
-@@ -21,7 +26,35 @@ function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection):
+@@ -21,7 +27,37 @@ function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection):
      )
  }
  
@@ -1526,6 +1602,7 @@ index 8c825ca26ee..8e8e347c2f7 100644
 +/** Startup GPU choice: the pre-ready marker for Chromium and, on Windows, the per-app graphics registry value. */
 +function applyGpuPreferenceSetting(
 +  value: unknown,
++  trigger: WindowsGpuPreferenceTrigger,
 +  options: { canonicalUserDataPath: string; profileId: string }
 +): void {
 +  const preference = normalizeGpuPreference(value)
@@ -1543,6 +1620,7 @@ index 8c825ca26ee..8e8e347c2f7 100644
 +        ({ syncWindowsGpuPreferenceRegistry }) =>
 +          syncWindowsGpuPreferenceRegistry({
 +            preference,
++            trigger,
 +            exePath: process.execPath,
 +            userDataPath: options.canonicalUserDataPath
 +          })
@@ -1555,21 +1633,21 @@ index 8c825ca26ee..8e8e347c2f7 100644
  export function followNativeSettingChanges(
    nativeSettings: NativeSettingsProjection,
    options: {
-@@ -33,6 +66,8 @@ export function followNativeSettingChanges(
+@@ -33,6 +69,8 @@ export function followNativeSettingChanges(
    onTeamFeatureBlockChanged(ORCA_CLOUD_TEAM_POLICY_FLAGS.browserExtensions, () =>
      syncBrowserExtensionSupport(nativeSettings)
    )
 +  // Refresh at startup too: the marker may be missing and an update can move the exe path.
-+  applyGpuPreferenceSetting(nativeSettings.getSettings().gpuPreference, options)
++  applyGpuPreferenceSetting(nativeSettings.getSettings().gpuPreference, 'startup', options)
    nativeSettings.onSettingsChanged((updates, settings) => {
      if ('electronHttp1CompatibilityMode' in updates) {
        writeHttp1CompatibilityMarker(
-@@ -41,6 +76,9 @@ export function followNativeSettingChanges(
+@@ -41,6 +79,9 @@ export function followNativeSettingChanges(
          options.profileId
        )
      }
 +    if ('gpuPreference' in updates) {
-+      applyGpuPreferenceSetting(settings.gpuPreference, options)
++      applyGpuPreferenceSetting(settings.gpuPreference, 'change', options)
 +    }
      if ('browserExtensionsEnabled' in updates) {
        syncBrowserExtensionSupport(nativeSettings)
@@ -1685,7 +1763,7 @@ index 9575da249b4..31f20268ec1 100644
        <SettingsGroup
 diff --git a/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 new file mode 100644
-index 00000000000..5a35582c67b
+index 00000000000..46253a00fba
 --- /dev/null
 +++ b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 @@ -0,0 +1,162 @@
@@ -1700,7 +1778,7 @@ index 00000000000..5a35582c67b
 +} from '../../../../../shared/settings/gpu-preference'
 +import { useMountedRef } from '@/hooks/useMountedRef'
 +import { useTranslate } from '@/i18n/use-translate'
-+import { Button } from '../../ui/button'
++import { Button } from '@/components/ui/button'
 +import {
 +  Select,
 +  SelectContent,

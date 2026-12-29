@@ -132,6 +132,11 @@ For v1.4.327 0004, 0005, 0010 and 0012 are rebased on the tag. 0005 adds its std
 upstream's moved stderr reader. The runtime stubs in 0010's tests follow upstream's `runtime.parts`, and
 0011's test moves its fake clock until the work settles instead of by a fixed amount.
 
+From v1.4.327-dm.2 on, 0010-0012 carry the review fixes from their upstream pull requests: a queued folder
+follows the unattended-deletion switch until one of its worktrees is gone (0010), a stale daemon is stopped only
+when its pid, start time and launch nonce all match (0011), and a GPU choice made in Windows is kept until the
+user picks one in Orca again (0012).
+
 ## Regenerating the patches
 
 Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the
