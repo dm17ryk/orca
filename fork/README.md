@@ -119,12 +119,18 @@ one. The numbers in the notes above are the ones of their time.
   longer needs 0004.
 - 0006, 0007 and 0008 stay although upstream closed their PRs.
 - 0004 puts the formatting buttons in the composer's bottom row; a narrow composer folds them into
-  its "More chat controls" menu. Its Markdown preview has its own parser with setext underlines on,
+  the "More formatting" menu (into "More chat controls" up to v1.4.326-dm.2, which put two "…"
+  buttons side by side). Its Markdown preview has its own parser with setext underlines on,
   because upstream's composer parser has them off, and it sorts its decorations: prosemirror-view
   1.42.9 drops node decorations added out of order.
 - 0014 has a Hands category and leaves out Unicode 18 emoji, which Windows fonts cannot draw yet.
+  After v1.4.326-dm.2 it also has a Recent tab with the last 36 picked.
 - From v1.4.326-dm.2 on, 0012 reads Orca's own GPU entry through `reg.exe` when another app's value
   in the shared key is malformed. In v1.4.326-dm.1 the choice was silently not written then.
+
+For v1.4.327 0004, 0005, 0010 and 0012 are rebased on the tag. 0005 adds its stderr error listener after
+upstream's moved stderr reader. The runtime stubs in 0010's tests follow upstream's `runtime.parts`, and
+0011's test moves its fake clock until the work settles instead of by a fixed amount.
 
 ## Regenerating the patches
 

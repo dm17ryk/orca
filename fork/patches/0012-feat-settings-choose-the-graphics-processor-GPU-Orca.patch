@@ -1,4 +1,4 @@
-From 15dd217af3f2325f1c7f78b50364dc24776a66c9 Mon Sep 17 00:00:00 2001
+From bf59c07673253ad6fecf89fe0661fb57c4a35d0a Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -31,11 +31,11 @@ index a89acf6fe7b..723d437d469 100644
    const status = asPlainRecord(featureStatus)
    if (!status) {
 diff --git a/src/main/ipc/native-app-handlers.ts b/src/main/ipc/native-app-handlers.ts
-index 6b93b400555..0cebbd00750 100644
+index 3a90da08522..5227a0e3c9f 100644
 --- a/src/main/ipc/native-app-handlers.ts
 +++ b/src/main/ipc/native-app-handlers.ts
-@@ -4,11 +4,14 @@ import path from 'node:path'
- import { pathToFileURL } from 'node:url'
+@@ -1,11 +1,14 @@
+ import { hostname } from 'node:os'
  import { app, ipcMain } from 'electron'
  import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
 +import type { GpuPreferenceStatus } from '../../shared/settings/gpu-preference'
@@ -49,15 +49,15 @@ index 6b93b400555..0cebbd00750 100644
  import { getDevInstanceIdentity } from '../startup/profile-startup/dev-instance-identity'
  import { isProfileStateSaveDelayed } from '../startup/profile-startup/profile-state-save-delay'
  import { setBeforeRelaunchHook } from '../startup/quit/app-relaunch'
-@@ -38,6 +41,7 @@ const NATIVE_APP_IPC_CHANNELS = [
+@@ -35,6 +38,7 @@ const NATIVE_APP_IPC_CHANNELS = [
    'app:isProfileStateSaveDelayed',
    'app:getSystemLanguageDetection',
    'app:getWindowsAdministratorStatus',
 +  'app:getGpuPreferenceStatus',
    'app:getMacosUpgradeSupport',
-   'app:getFeatureWallAssetBaseUrl',
    'app:getLocalHostname',
-@@ -53,6 +57,20 @@ const NATIVE_APP_IPC_CHANNELS = [
+   'app:getIdentity',
+@@ -49,6 +53,20 @@ const NATIVE_APP_IPC_CHANNELS = [
    'app:getMacCapturedDigitRowChords'
  ] as const
  
@@ -75,10 +75,10 @@ index 6b93b400555..0cebbd00750 100644
 +  return { launchedWith: getLaunchedGpuPreference(), activeGpuName }
 +}
 +
- async function resolveDevFeatureWallAssetDir(): Promise<string> {
-   const relativeDir = path.join('resources', 'onboarding', 'feature-wall')
-   const candidates = [
-@@ -118,6 +136,7 @@ export function registerNativeAppHandlers(
+ /** Registers Store-free app, keyboard, and host-probe IPC channels shared by main and backend modes. */
+ export function registerNativeAppHandlers(
+   nativeSettings: NativeAppSettingsSource,
+@@ -81,6 +99,7 @@ export function registerNativeAppHandlers(
    ipcMain.handle('app:getWindowsAdministratorStatus', async () =>
      (await import('../windows/windows-administrator-status')).getWindowsAdministratorStatus()
    )
@@ -87,7 +87,7 @@ index 6b93b400555..0cebbd00750 100644
      (await import('../macos-update-requirement/macos-upgrade-support')).getMacosUpgradeSupport(
        minimumMacosVersion
 diff --git a/src/main/ipc/profiles/orca-profile-action-handlers.ts b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-index dbab1b6e405..e9de771e57f 100644
+index 85041f5f39e..aa744fe0bb6 100644
 --- a/src/main/ipc/profiles/orca-profile-action-handlers.ts
 +++ b/src/main/ipc/profiles/orca-profile-action-handlers.ts
 @@ -1,5 +1,6 @@
@@ -1617,7 +1617,7 @@ index ddc8f66552e..0fc834b33b9 100644
        return
      }
 diff --git a/src/preload/api/app-api.ts b/src/preload/api/app-api.ts
-index 98846141a75..92d58017f51 100644
+index 3a58ea0f35a..80bc0324255 100644
 --- a/src/preload/api/app-api.ts
 +++ b/src/preload/api/app-api.ts
 @@ -1,6 +1,7 @@
@@ -1638,7 +1638,7 @@ index 98846141a75..92d58017f51 100644
    getMacosUpgradeSupport?: (minimumMacosVersion: string) => Promise<MacosUpgradeSupport>
    /** Restarts the installed Windows desktop with administrator approval and replaces its local terminal host. */
 diff --git a/src/preload/api/app-bridge.ts b/src/preload/api/app-bridge.ts
-index 2cb3117ab44..08f3180de1c 100644
+index 86364f3d349..510236d2e40 100644
 --- a/src/preload/api/app-bridge.ts
 +++ b/src/preload/api/app-bridge.ts
 @@ -1,6 +1,7 @@
@@ -1685,11 +1685,11 @@ index 9575da249b4..31f20268ec1 100644
        <SettingsGroup
 diff --git a/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 new file mode 100644
-index 00000000000..c95d9a0649a
+index 00000000000..5a35582c67b
 --- /dev/null
 +++ b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 @@ -0,0 +1,162 @@
-+import { useEffect, useRef, useState } from 'react'
++import { useEffect, useState } from 'react'
 +import { Loader2, RotateCw } from 'lucide-react'
 +import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 +import {
@@ -1724,7 +1724,7 @@ index 00000000000..c95d9a0649a
 +  const t = useTranslate()
 +  const mountedRef = useMountedRef()
 +  const preference = normalizeGpuPreference(settings.gpuPreference)
-+  const initialPreferenceRef = useRef(preference)
++  const [initialPreference] = useState(preference)
 +  const [relaunching, setRelaunching] = useState(false)
 +  const [status, setStatus] = useState<GpuPreferenceStatus | null>(null)
 +  const activeGpuName = status?.activeGpuName ?? null
@@ -1732,7 +1732,7 @@ index 00000000000..c95d9a0649a
 +  // a safe-graphics launch (launchedWith null) ignores the setting, so a restart would not apply it.
 +  const restartRequired = status
 +    ? status.launchedWith !== null && preference !== status.launchedWith
-+    : preference !== initialPreferenceRef.current
++    : preference !== initialPreference
 +  const entry = getAdvancedSearchEntry().gpuPreference
 +
 +  useEffect(() => {
@@ -1905,10 +1905,10 @@ index 7848dfb9ee4..6a13b22102a 100644
      ...(options.includeDeleteAccount ? [getAdvancedSearchEntry().deleteAccount] : [])
    ]
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index d950f0137d2..1b26be270e1 100644
+index fa693cdf8f0..d713bcd9b23 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -3628,6 +3628,25 @@
+@@ -3652,6 +3652,25 @@
        "newChatsStartIn": "Neue Chats starten in",
        "newChatsStartInDescription": "„Letzter Arbeitsbereich“ öffnet dort, wo du zuletzt warst. „Neuer Arbeitsbereich“ startet immer mit einer eigenen Kopie.",
        "lastWorkspace": "Letzter Arbeitsbereich"
@@ -1935,10 +1935,10 @@ index d950f0137d2..1b26be270e1 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 79b1ff4c493..cd2aa4b9fcb 100644
+index 06edd453848..9d8fd4d6ff8 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -3642,6 +3642,25 @@
+@@ -3682,6 +3682,25 @@
        "newChatsStartIn": "New chats start in",
        "newChatsStartInDescription": "Last workspace opens where you were. New workspace always starts with its own copy.",
        "lastWorkspace": "Last workspace"
@@ -1965,10 +1965,10 @@ index 79b1ff4c493..cd2aa4b9fcb 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 993d2ee2be7..dd5dcec3723 100644
+index ffa59cfc2f8..ee84ea76994 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -2525,6 +2525,25 @@
+@@ -2549,6 +2549,25 @@
        "newChatsStartIn": "Los nuevos chats empiezan en",
        "newChatsStartInDescription": "Último espacio de trabajo abre donde estabas. Nuevo espacio de trabajo siempre empieza con su propia copia.",
        "lastWorkspace": "Último espacio de trabajo"
@@ -1995,10 +1995,10 @@ index 993d2ee2be7..dd5dcec3723 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index d9d8134724e..208073ca733 100644
+index aa554f2e380..85f42628792 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -3185,6 +3185,25 @@
+@@ -3209,6 +3209,25 @@
        "newChatsStartIn": "Les nouveaux chats démarrent dans",
        "newChatsStartInDescription": "Dernier espace de travail ouvre là où vous étiez. Nouvel espace de travail démarre toujours avec sa propre copie.",
        "lastWorkspace": "Dernier espace de travail"
@@ -2025,10 +2025,10 @@ index d9d8134724e..208073ca733 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 6d3c9a584ff..899baa3ef0e 100644
+index 82d2b453d7a..b2dc04fcdd8 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -2472,6 +2472,25 @@
+@@ -2496,6 +2496,25 @@
        "newChatsStartIn": "新しいチャットの開始先",
        "newChatsStartInDescription": "「前回のワークスペース」は直前にいた場所を開きます。「新規ワークスペース」は常に独自のコピーで開始します。",
        "lastWorkspace": "前回のワークスペース"
@@ -2055,10 +2055,10 @@ index 6d3c9a584ff..899baa3ef0e 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index c71be2968ac..27a4f69c0c3 100644
+index 1c73eed5f6c..75c14d11333 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -2472,6 +2472,25 @@
+@@ -2496,6 +2496,25 @@
        "newChatsStartIn": "새 채팅 시작 위치",
        "newChatsStartInDescription": "마지막 워크스페이스는 이전 위치에서 엽니다. 새 워크스페이스는 항상 자체 사본으로 시작합니다.",
        "lastWorkspace": "마지막 워크스페이스"
@@ -2085,10 +2085,10 @@ index c71be2968ac..27a4f69c0c3 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 1b5867e8f26..273b48e897d 100644
+index 04c9ef0919d..b0b2447324e 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -4727,6 +4727,25 @@
+@@ -4768,6 +4768,25 @@
        "newChatsStartIn": "Novos chats começam em",
        "newChatsStartInDescription": "Último espaço de trabalho abre onde você estava. Novo espaço de trabalho sempre começa com sua própria cópia.",
        "lastWorkspace": "Último espaço de trabalho"
@@ -2115,10 +2115,10 @@ index 1b5867e8f26..273b48e897d 100644
    },
    "auto": {
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index e51c98f42e8..4979ab48579 100644
+index ed746963836..dc6e1f056b3 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -3842,6 +3842,25 @@
+@@ -3866,6 +3866,25 @@
        "newChatsStartIn": "Новые чаты начинаются в",
        "newChatsStartInDescription": "«Последнее рабочее пространство» открывает там, где вы остановились. «Новое рабочее пространство» всегда начинается с собственной копии.",
        "lastWorkspace": "Последнее рабочее пространство"
@@ -2145,10 +2145,10 @@ index e51c98f42e8..4979ab48579 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 2fb34488b77..4426fbca63c 100644
+index 4aa321f3b0a..a557c769fc3 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -3628,6 +3628,25 @@
+@@ -3652,6 +3652,25 @@
        "newChatsStartIn": "Yeni sohbetler şurada başlasın",
        "newChatsStartInDescription": "Son çalışma alanı kaldığınız yerde açılır. Yeni çalışma alanı her zaman kendi kopyasıyla başlar.",
        "lastWorkspace": "Son çalışma alanı"
@@ -2175,10 +2175,10 @@ index 2fb34488b77..4426fbca63c 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index c0f1f63da09..bef0a17d9b6 100644
+index 0804a79b9ee..0a82355f82b 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -3627,6 +3627,25 @@
+@@ -3662,6 +3662,25 @@
        "newChatsStartIn": "新聊天啟動位置",
        "newChatsStartInDescription": "「上次的工作區」會開啟你上次所在的位置。「新工作區」一律使用自己的複本啟動。",
        "lastWorkspace": "上次的工作區"
@@ -2205,10 +2205,10 @@ index c0f1f63da09..bef0a17d9b6 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 5eec2bf9526..2f31531f924 100644
+index b48b6cb2902..63830ef3e8b 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -2472,6 +2472,25 @@
+@@ -2491,6 +2491,25 @@
        "newChatsStartIn": "新对话启动位置",
        "newChatsStartInDescription": "“上次工作区”会打开你上次所在的位置。“新工作区”始终使用独立副本启动。",
        "lastWorkspace": "上次工作区"
@@ -2235,7 +2235,7 @@ index 5eec2bf9526..2f31531f924 100644
    },
    "menu": {
 diff --git a/src/renderer/src/web/preload-api/app/web-app-api.ts b/src/renderer/src/web/preload-api/app/web-app-api.ts
-index 33800375dc8..303a82945c0 100644
+index 65f3804e07b..a2fd890b927 100644
 --- a/src/renderer/src/web/preload-api/app/web-app-api.ts
 +++ b/src/renderer/src/web/preload-api/app/web-app-api.ts
 @@ -10,6 +10,7 @@ export function createWebAppApi(): Partial<PreloadApi> {
@@ -2259,10 +2259,10 @@ index 922f6f16d22..edd80abb0f5 100644
      agentDefaultSurface: 'terminal',
      ...getDefaultNativeChatSettings(),
 diff --git a/src/shared/settings/global-settings-base.ts b/src/shared/settings/global-settings-base.ts
-index 976ab2f046d..fc037f0b72e 100644
+index ed1a233d152..ac755437fb7 100644
 --- a/src/shared/settings/global-settings-base.ts
 +++ b/src/shared/settings/global-settings-base.ts
-@@ -68,6 +68,7 @@ import type { WslMoveKeptEditsSetting } from '../wsl-move/wsl-move-kept-edit'
+@@ -69,6 +69,7 @@ import type { WslMoveKeptEditsSetting } from '../wsl-move/wsl-move-kept-edit'
  import type { WslDriveRuntimeAskSetting } from '../wsl-move/wsl-drive-runtime-ask'
  import type { DefaultWorktreeHostSettings } from '../execution-host/default-worktree-host'
  import type { PairingInterfaceSettings } from '../remote-runtime/pairing/pairing-interface-settings'
@@ -2270,7 +2270,7 @@ index 976ab2f046d..fc037f0b72e 100644
  
  type DesktopWindowSettings = {
    /** Windows/Linux: close (X) hides to tray instead of quitting; Linux falls back to minimizing if no tray host is confirmed. */
-@@ -118,6 +119,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
+@@ -119,6 +120,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
    TerminalColorOverrideGlobalSettings &
    WindowMaterialSettings &
    DesktopWindowSettings &

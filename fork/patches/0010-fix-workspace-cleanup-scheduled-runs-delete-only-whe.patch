@@ -1,12 +1,12 @@
-From edf6f0c9d27354debaf4c766f1b647c433137a3e Mon Sep 17 00:00:00 2001
+From 4c787473a9178a9cdce29fafdf1faf1c1ca2aa2b Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH 10/14] fix(workspace-cleanup): scheduled runs delete only when
- the person turns on unattended deletion (stablyai/orca#59655)
+Subject: [PATCH] fix(workspace-cleanup): scheduled runs delete only when the
+ person turns on unattended deletion (stablyai/orca#59655)
 
 
 diff --git a/src/main/providers/accounts/automatic-switch-reason.ts b/src/main/providers/accounts/automatic-switch-reason.ts
-index 5018c0ccc55..9d5762b470d 100644
+index 1aa6e9f26b4..b4ab86a05d6 100644
 --- a/src/main/providers/accounts/automatic-switch-reason.ts
 +++ b/src/main/providers/accounts/automatic-switch-reason.ts
 @@ -6,10 +6,10 @@ import {
@@ -22,7 +22,7 @@ index 5018c0ccc55..9d5762b470d 100644
  import type { AgentSessionRecord } from '#shared/agent-session/lifecycle/agent-session-record'
  import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 diff --git a/src/main/runtime/construction/runtime-store-contract.ts b/src/main/runtime/construction/runtime-store-contract.ts
-index a69c78441df..353240b4143 100644
+index cdc723b04a3..8a6dbb5be1a 100644
 --- a/src/main/runtime/construction/runtime-store-contract.ts
 +++ b/src/main/runtime/construction/runtime-store-contract.ts
 @@ -153,6 +153,7 @@ export type RuntimeStore = {
@@ -34,7 +34,7 @@ index a69c78441df..353240b4143 100644
      nestWorkspaces: boolean
      workspaceDirHistory?: GlobalSettings['workspaceDirHistory']
 diff --git a/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts b/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts
-index bcd4356c7e3..a8fbec9af63 100644
+index 8aacbd078cb..c707f88758c 100644
 --- a/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts
 +++ b/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts
 @@ -45,7 +45,8 @@ const before = {
@@ -73,10 +73,10 @@ index 6236b88ae57..76eb361342a 100644
  /** The Windows desktop's sync list for one laptop, seen from a browser tab and from its app. */
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
 new file mode 100644
-index 00000000000..911a8ca956d
+index 00000000000..306e971498b
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,129 @@
 +import { describe, expect, it } from 'vitest'
 +import type { WorkspaceCleanupRunTrigger } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 +import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
@@ -111,8 +111,9 @@ index 00000000000..911a8ca956d
 +  const archived: string[] = []
 +  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the checked deletion only calls these members here.
 +  const runtime = {
-+    getExistingOrchestrationDb: () => null,
 +    parts: {
++      bots: {},
++      orchestration: { getExistingOrchestrationDb: () => null },
 +      workspaces: {
 +        workspaceLifecycle: new WorkspaceLifecycleQueue(),
 +        archiveManagedWorktree: async (selector: string) => {
@@ -206,7 +207,7 @@ index 00000000000..911a8ca956d
 +  })
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
-index b7855d5b05c..c2f424c1b49 100644
+index c3167ee6eb6..d5ff74c54cc 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
 @@ -116,8 +116,10 @@ export async function deleteCheckedWorkspace(args: {
@@ -259,10 +260,10 @@ index b7855d5b05c..c2f424c1b49 100644
        { outcome: 'failed', error: describeRemovalError(error) },
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-confirmed-selection.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-confirmed-selection.test.ts
 new file mode 100644
-index 00000000000..d5e3ef9e68a
+index 00000000000..6281965a4d1
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-confirmed-selection.test.ts
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,95 @@
 +// Workspaces a person confirmed in the cleanup dialog are deleted even while scheduled runs may not.
 +import { mkdtempSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
@@ -338,7 +339,12 @@ index 00000000000..d5e3ef9e68a
 +  const runner = new WorkspaceCleanupRunner({
 +    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: evaluation and removal are stubbed, so only the finish event is used.
 +    runtime: {
-+      parts: { events: { notifyWorkspaceCleanupRunFinished: () => {} } }
++      parts: {
++        events: {
++          clientEvents: { on: () => () => {} },
++          notifyWorkspaceCleanupRunFinished: () => {}
++        }
++      }
 +    } as unknown as OrcaRuntimeService,
 +    store,
 +    historyDirectory: root
@@ -425,10 +431,10 @@ index 5ad06e3b0a8..b6b6a6fd395 100644
      }
      keptRows.push({ ...ref, ...keptRunOutcome(evaluation) })
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts
-index ac81fe6e522..84134597e43 100644
+index de69622c034..d1666d8766d 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts
-@@ -368,6 +368,7 @@ it('never removes a dirty workspace that a saved answer calls clean', async () =
+@@ -381,6 +381,7 @@ it('never removes a dirty workspace that a saved answer calls clean', async () =
          getProjects: () => [],
          getRepos: () => [repo],
          getSettings: () => ({
@@ -437,7 +443,7 @@ index ac81fe6e522..84134597e43 100644
              ...getDefaultWorkspaceCleanupRules(),
              merged: { enabled: true }
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts b/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts
-index 806f70e87eb..be7f45becd4 100644
+index e50d2ac91ff..b559964a092 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts
 @@ -210,7 +210,11 @@ export async function runCleanupScenario(args: {
@@ -500,7 +506,7 @@ index 82888763572..c591a41e98f 100644
        if (folderKey && outcome.outcome !== 'removed' && outcome.outcome !== 'archived') {
          folderRechecks.delete(folderKey)
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts b/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
-index 7352963bdd4..7cd0069d36f 100644
+index 0a168e00550..d192e4d5f79 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
 @@ -26,7 +26,7 @@ import {
@@ -528,10 +534,10 @@ index 7352963bdd4..7cd0069d36f 100644
        rows.push(...keptRows)
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
 new file mode 100644
-index 00000000000..effc6263d2e
+index 00000000000..332512970b8
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,236 @@
 +import { mkdtempSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -650,13 +656,18 @@ index 00000000000..effc6263d2e
 +  const runner = new WorkspaceCleanupRunner({
 +    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pass only reads these members.
 +    runtime: {
-+      onClientEvent: () => () => {},
-+      getExistingOrchestrationDb: () => {
-+        turnOff('before-first-removal')
-+        return null
-+      },
 +      parts: {
-+        events: { notifyWorkspaceCleanupRunFinished: () => {} },
++        events: {
++          clientEvents: { on: () => () => {} },
++          notifyWorkspaceCleanupRunFinished: () => {}
++        },
++        bots: {},
++        orchestration: {
++          getExistingOrchestrationDb: () => {
++            turnOff('before-first-removal')
++            return null
++          }
++        },
 +        queries: {
 +          listTerminals: async () => ({ terminals: [], totalCount: 0, truncated: false })
 +        },
@@ -765,10 +776,10 @@ index 00000000000..effc6263d2e
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts
 new file mode 100644
-index 00000000000..c5cdea3fdcf
+index 00000000000..dfb6fbf3b03
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,128 @@
 +import { mkdtempSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -832,8 +843,12 @@ index 00000000000..c5cdea3fdcf
 +  const runner = new WorkspaceCleanupRunner({
 +    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the run only reads these members.
 +    runtime: {
-+      onClientEvent: () => () => {},
-+      parts: { events: { notifyWorkspaceCleanupRunFinished: () => {} } }
++      parts: {
++        events: {
++          clientEvents: { on: () => () => {} },
++          notifyWorkspaceCleanupRunFinished: () => {}
++        }
++      }
 +    } as unknown as OrcaRuntimeService,
 +    store,
 +    historyDirectory
@@ -1256,10 +1271,10 @@ index 00000000000..f780fcf2581
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 10a685a1ba2..d950f0137d2 100644
+index 28d227404f9..fa693cdf8f0 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -26559,7 +26559,9 @@
+@@ -26587,7 +26587,9 @@
            "keepIgnoredFiles": "Arbeitsbereiche mit ignorierten Dateien behalten",
            "keepIgnoredFilesDescription": "Schützt abgeschlossene Bot-Arbeitsbereiche, node_modules und Build-Ausgaben nicht. Gelöschte .env- und lokale Konfigurationsdateien lassen sich nicht wiederherstellen.",
            "alwaysKeptLabel": "Immer behalten",
@@ -1270,7 +1285,7 @@ index 10a685a1ba2..d950f0137d2 100644
          },
          "activity": {
            "loadFailed": "Aktivität konnte nicht geladen werden: {{error}}",
-@@ -26632,7 +26634,8 @@
+@@ -26660,7 +26662,8 @@
            "botWorkActive": "Bot-Arbeit noch aktiv",
            "botWorkspaceShared": "Wird noch von einem Bot benötigt",
            "botStorageUnverified": "Bot-Status konnte nicht überprüft werden",
@@ -1280,7 +1295,7 @@ index 10a685a1ba2..d950f0137d2 100644
          },
          "trigger": {
            "startup": "Beim Start",
-@@ -36470,6 +36473,8 @@
+@@ -36648,6 +36651,8 @@
        "enabledDescription": "Derzeit entsprechen keine Arbeitsbereiche deinen Regeln. {{continues}}",
        "enabledTitle": "Automatische Bereinigung ist aktiviert",
        "continues": "Orca löscht weiterhin Arbeitsbereiche, die deinen Bereinigungsregeln entsprechen.",
@@ -1290,10 +1305,10 @@ index 10a685a1ba2..d950f0137d2 100644
        "failedDescription": "Deine Regeln sind aktiv und bei der nächsten Ausführung wird es erneut versucht.",
        "kept_one": "{{count}} wurde nicht gelöscht, da er geändert wurde oder verwendet wird. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index d15ce193e44..79b1ff4c493 100644
+index c200703583d..06edd453848 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -26637,7 +26637,9 @@
+@@ -26678,7 +26678,9 @@
            "keepIgnoredFiles": "Keep workspaces with ignored files",
            "keepIgnoredFilesDescription": "Doesn’t protect finished bot workspaces, node_modules or build output. Deleted .env and local config files can’t be recovered.",
            "alwaysKeptLabel": "Always kept",
@@ -1304,7 +1319,7 @@ index d15ce193e44..79b1ff4c493 100644
          },
          "activity": {
            "loadFailed": "Couldn't load activity: {{error}}",
-@@ -26706,6 +26708,7 @@
+@@ -26747,6 +26749,7 @@
            "notRemovable": "Main workspace or folder project",
            "projectOff": "Cleanup off for this project",
            "rulesOff": "No rule on",
@@ -1312,7 +1327,7 @@ index d15ce193e44..79b1ff4c493 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botWorkActive": "Bot work still active",
            "botWorkspaceShared": "Still needed by a bot",
-@@ -36536,6 +36539,8 @@
+@@ -36730,6 +36733,8 @@
        "enabledDescription": "No workspaces match your rules right now. {{continues}}",
        "enabledTitle": "Auto-cleanup is on",
        "continues": "Orca will keep deleting workspaces that match your cleanup rules.",
@@ -1322,10 +1337,10 @@ index d15ce193e44..79b1ff4c493 100644
        "failedDescription": "Your rules are on, and the next run will try again.",
        "kept_one": "{{count}} wasn't deleted because it changed or is in use. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index cc6860f7ec7..993d2ee2be7 100644
+index a6b1f501652..ffa59cfc2f8 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -25688,7 +25688,9 @@
+@@ -25716,7 +25716,9 @@
            "keepIgnoredFiles": "Conservar espacios de trabajo con archivos ignorados",
            "keepIgnoredFilesDescription": "No protege los espacios de trabajo de bots finalizados, node_modules ni la salida de compilación. Los archivos .env y de configuración local eliminados no se pueden recuperar.",
            "alwaysKeptLabel": "Siempre se conservan",
@@ -1336,7 +1351,7 @@ index cc6860f7ec7..993d2ee2be7 100644
          },
          "activity": {
            "loadFailed": "No se pudo cargar la actividad: {{error}}",
-@@ -25766,7 +25768,8 @@
+@@ -25794,7 +25796,8 @@
            "botWorkActive": "Trabajo del bot todavía activo",
            "botWorkspaceShared": "Todavía lo necesita un bot",
            "botStorageUnverified": "No se pudo verificar el estado del bot",
@@ -1346,7 +1361,7 @@ index cc6860f7ec7..993d2ee2be7 100644
          },
          "trigger": {
            "startup": "Al iniciar",
-@@ -37126,6 +37129,8 @@
+@@ -37320,6 +37323,8 @@
        "enabledDescription": "Ningún espacio de trabajo coincide con tus reglas en este momento. {{continues}}",
        "enabledTitle": "La limpieza automática está activada",
        "continues": "Orca seguirá eliminando los espacios de trabajo que coincidan con tus reglas de limpieza.",
@@ -1356,10 +1371,10 @@ index cc6860f7ec7..993d2ee2be7 100644
        "failedDescription": "Tus reglas siguen activas y se volverá a intentar en la próxima ejecución.",
        "kept_one": "{{count}} no se eliminó porque cambió o está en uso. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index cfa9e295338..d9d8134724e 100644
+index 1d4d9d2d82a..aa554f2e380 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -26495,7 +26495,9 @@
+@@ -26514,7 +26514,9 @@
            "keepIgnoredFiles": "Conserver les espaces de travail contenant des fichiers ignorés",
            "keepIgnoredFilesDescription": "Ne protège pas les espaces de travail de bots terminés, node_modules ni les sorties de build. Les fichiers .env et de configuration locale supprimés sont irrécupérables.",
            "alwaysKeptLabel": "Toujours conservés",
@@ -1370,7 +1385,7 @@ index cfa9e295338..d9d8134724e 100644
          },
          "activity": {
            "loadFailed": "Impossible de charger l'activité : {{error}}",
-@@ -26573,7 +26575,8 @@
+@@ -26592,7 +26594,8 @@
            "botWorkActive": "Travail du bot toujours en cours",
            "botWorkspaceShared": "Encore nécessaire à un bot",
            "botStorageUnverified": "Impossible de vérifier l’état du bot",
@@ -1380,7 +1395,7 @@ index cfa9e295338..d9d8134724e 100644
          },
          "trigger": {
            "startup": "Au démarrage",
-@@ -37135,6 +37138,8 @@
+@@ -37320,6 +37323,8 @@
        "enabledDescription": "Aucun espace de travail ne correspond à vos règles pour le moment. {{continues}}",
        "enabledTitle": "Le nettoyage automatique est activé",
        "continues": "Orca continuera à supprimer les espaces de travail qui correspondent à vos règles de nettoyage.",
@@ -1390,10 +1405,10 @@ index cfa9e295338..d9d8134724e 100644
        "failedDescription": "Vos règles sont activées et la prochaine exécution réessaiera.",
        "kept_one": "{{count}} n'a pas été supprimé car il a été modifié ou est en cours d'utilisation. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 0f589290ca9..6d3c9a584ff 100644
+index b3b19bcac86..82d2b453d7a 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -25476,7 +25476,9 @@
+@@ -25504,7 +25504,9 @@
            "keepIgnoredFiles": "Git の無視対象ファイルがあるワークスペースを保持",
            "keepIgnoredFilesDescription": "完了したボットのワークスペース、node_modules、ビルド出力は保護しません。削除した .env やローカル設定ファイルは復元できません。",
            "alwaysKeptLabel": "常に保持",
@@ -1404,7 +1419,7 @@ index 0f589290ca9..6d3c9a584ff 100644
          },
          "keep": {
            "folderWorkspaceSibling": "このワークスペースの別のリポジトリが使用中",
-@@ -25504,7 +25506,8 @@
+@@ -25532,7 +25534,8 @@
            "botWorkActive": "ボットの作業がまだ進行中",
            "botWorkspaceShared": "ボットがまだ必要としています",
            "botStorageUnverified": "ボットの状態を確認できませんでした",
@@ -1414,7 +1429,7 @@ index 0f589290ca9..6d3c9a584ff 100644
          },
          "trigger": {
            "startup": "起動時",
-@@ -36442,6 +36445,8 @@
+@@ -36620,6 +36623,8 @@
        "enabledDescription": "現在ルールに一致するワークスペースはありません。{{continues}}",
        "enabledTitle": "自動クリーンアップがオンになりました",
        "continues": "今後もクリーンアップルールに一致するワークスペースは Orca によって自動的に削除されます。",
@@ -1424,10 +1439,10 @@ index 0f589290ca9..6d3c9a584ff 100644
        "failedDescription": "ルールは有効のままです。次回の実行時に再試行されます。",
        "kept_one": "変更があるか使用中のため {{count}} 件は削除されませんでした。{{continues}}",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index ae2cb3df6b3..c71be2968ac 100644
+index 6a6e88e2d54..1c73eed5f6c 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -25393,7 +25393,9 @@
+@@ -25421,7 +25421,9 @@
            "keepIgnoredFiles": "무시된 파일이 있는 워크스페이스 유지",
            "keepIgnoredFilesDescription": "완료된 봇 워크스페이스, node_modules 또는 빌드 결과물은 보호하지 않습니다. 삭제된 .env와 로컬 설정 파일은 복구할 수 없습니다.",
            "alwaysKeptLabel": "항상 유지",
@@ -1438,7 +1453,7 @@ index ae2cb3df6b3..c71be2968ac 100644
          },
          "activity": {
            "loadFailed": "활동을 불러올 수 없습니다: {{error}}",
-@@ -25466,7 +25468,8 @@
+@@ -25494,7 +25496,8 @@
            "botWorkActive": "봇 작업이 아직 진행 중",
            "botWorkspaceShared": "봇에서 아직 필요함",
            "botStorageUnverified": "봇 상태를 확인할 수 없음",
@@ -1448,7 +1463,7 @@ index ae2cb3df6b3..c71be2968ac 100644
          },
          "trigger": {
            "startup": "시작 시",
-@@ -36471,6 +36474,8 @@
+@@ -36665,6 +36668,8 @@
        "enabledDescription": "현재 규칙에 맞는 워크스페이스가 없습니다. {{continues}}",
        "enabledTitle": "자동 정리가 켜졌습니다",
        "continues": "Orca는 정리 규칙에 맞는 워크스페이스를 계속 삭제합니다.",
@@ -1458,21 +1473,21 @@ index ae2cb3df6b3..c71be2968ac 100644
        "failedDescription": "규칙은 켜져 있으며 다음 실행에서 다시 시도합니다.",
        "kept_one": "변경되었거나 사용 중이어서 {{count}}개는 삭제되지 않았습니다. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 61f17b5ba40..1b5867e8f26 100644
+index 5b24161cb7a..04c9ef0919d 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -27902,7 +27902,9 @@
+@@ -27947,7 +27947,9 @@
            "keepIgnoredFiles": "Manter espaços de trabalho com arquivos ignorados",
            "keepIgnoredFilesDescription": "Não protege espaços de trabalho de bots concluídos, node_modules nem saídas de build. Arquivos .env e configurações locais excluídos não podem ser recuperados.",
            "alwaysKeptLabel": "Sempre mantidos",
--          "alwaysKeptList": "Espaços de trabalho fixados, agentes ou terminais em execução, alterações não salvas no editor, alterações não commitadas, commits não enviados."
-+          "alwaysKeptList": "Espaços de trabalho fixados, agentes ou terminais em execução, alterações não salvas no editor, alterações não commitadas, commits não enviados.",
+-          "alwaysKeptList": "Espaços de trabalho fixados, agentes ou terminais em execução, alterações não salvas no editor, alterações não commitadas e commits não enviados (espaços de trabalho de bots em uma branch nomeada mantêm a própria branch)."
++          "alwaysKeptList": "Espaços de trabalho fixados, agentes ou terminais em execução, alterações não salvas no editor, alterações não commitadas e commits não enviados (espaços de trabalho de bots em uma branch nomeada mantêm a própria branch).",
 +          "unattendedDeletion": "Permitir que a limpeza agendada exclua espaços de trabalho",
 +          "unattendedDeletionDescription": "Desativado: as execuções ao iniciar, após atualizações, a cada hora e após alterar uma regra apenas listam o que suas regras encontram. \"Executar regras agora\" continua excluindo."
          },
          "activity": {
            "loadFailed": "Não foi possível carregar a atividade: {{error}}",
-@@ -27976,6 +27978,7 @@
+@@ -28021,6 +28023,7 @@
            "notRemovable": "Espaço de trabalho principal ou projeto de pasta",
            "projectOff": "Limpeza desativada para este projeto",
            "rulesOff": "Nenhuma regra ativada",
@@ -1480,7 +1495,7 @@ index 61f17b5ba40..1b5867e8f26 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botWorkActive": "Trabalho do bot ainda em andamento",
            "botWorkspaceShared": "Ainda é necessário para um bot",
-@@ -37136,6 +37139,8 @@
+@@ -37330,6 +37333,8 @@
        "enabledDescription": "Nenhum espaço de trabalho corresponde às suas regras no momento. {{continues}}",
        "enabledTitle": "A limpeza automática está ativada",
        "continues": "O Orca continuará excluindo os espaços de trabalho que corresponderem às suas regras de limpeza.",
@@ -1490,10 +1505,10 @@ index 61f17b5ba40..1b5867e8f26 100644
        "failedDescription": "Suas regras estão ativadas e a próxima execução tentará novamente.",
        "kept_one": "{{count}} não foi excluído porque foi alterado ou está em uso. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index b848941f73a..e51c98f42e8 100644
+index bd0a80143c6..ed746963836 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -27518,7 +27518,9 @@
+@@ -27546,7 +27546,9 @@
            "keepIgnoredFiles": "Сохранять рабочие пространства с игнорируемыми файлами",
            "keepIgnoredFilesDescription": "Не защищает завершённые рабочие пространства ботов, node_modules и результаты сборки. Удалённые .env и локальные файлы конфигурации нельзя восстановить.",
            "alwaysKeptLabel": "Всегда сохраняются",
@@ -1504,7 +1519,7 @@ index b848941f73a..e51c98f42e8 100644
          },
          "activity": {
            "loadFailed": "Не удалось загрузить активность: {{error}}",
-@@ -27597,6 +27599,7 @@
+@@ -27625,6 +27627,7 @@
            "notRemovable": "Основное рабочее пространство или проект-папка",
            "projectOff": "Очистка для этого проекта выключена",
            "rulesOff": "Нет включённых правил",
@@ -1512,7 +1527,7 @@ index b848941f73a..e51c98f42e8 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botStorageUnverified": "Не удалось проверить состояние Bot",
            "botWorkActive": "Bot ещё работает",
-@@ -37781,6 +37784,8 @@
+@@ -37959,6 +37962,8 @@
        "enabledDescription": "Сейчас нет рабочих пространств, подходящих под ваши правила. {{continues}}",
        "enabledTitle": "Автоочистка включена",
        "continues": "Orca продолжит удалять рабочие пространства, соответствующие вашим правилам очистки.",
@@ -1522,21 +1537,21 @@ index b848941f73a..e51c98f42e8 100644
        "failedDescription": "Ваши правила включены — попытка повторится при следующем запуске.",
        "kept_one": "{{count}} не было удалено, так как изменилось или используется. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index e9e607f93c3..2fb34488b77 100644
+index 71c2297e184..4aa321f3b0a 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -26582,7 +26582,9 @@
+@@ -26610,7 +26610,9 @@
            "keepIgnoredFiles": "Yok sayılan dosyalar içeren çalışma alanlarını koru",
            "keepIgnoredFilesDescription": "Tamamlanmış bot çalışma alanlarını, node_modules veya derleme çıktılarını korumaz. Silinen .env ve yerel yapılandırma dosyaları kurtarılamaz.",
            "alwaysKeptLabel": "Her zaman korunur",
--          "alwaysKeptList": "Sabitlenmiş çalışma alanları, çalışan ajan veya terminaller, düzenleyicide kaydedilmemiş değişiklikler, commit edilmemiş değişiklikler ve push edilmemiş commit’ler."
-+          "alwaysKeptList": "Sabitlenmiş çalışma alanları, çalışan ajan veya terminaller, düzenleyicide kaydedilmemiş değişiklikler, commit edilmemiş değişiklikler ve push edilmemiş commit’ler.",
+-          "alwaysKeptList": "Sabitlenmiş çalışma alanları, çalışan ajan veya terminaller, düzenleyicide kaydedilmemiş değişiklikler, commit edilmemiş değişiklikler ve push edilmemiş commit’ler (adlandırılmış bir branch’teki bot çalışma alanlarının branch’i korunur)."
++          "alwaysKeptList": "Sabitlenmiş çalışma alanları, çalışan ajan veya terminaller, düzenleyicide kaydedilmemiş değişiklikler, commit edilmemiş değişiklikler ve push edilmemiş commit’ler (adlandırılmış bir branch’teki bot çalışma alanlarının branch’i korunur).",
 +          "unattendedDeletion": "Zamanlanmış temizliğin çalışma alanlarını silmesine izin ver",
 +          "unattendedDeletionDescription": "Kapalı: başlatmada, güncellemelerden sonra, saatlik ve bir kural değişikliğinden sonraki çalışmalar yalnızca kurallarınızla eşleşenleri listeler. \"Kuralları şimdi çalıştır\" yine de siler."
          },
          "activity": {
            "loadFailed": "Etkinlik yüklenemedi: {{error}}",
-@@ -26651,6 +26653,7 @@
+@@ -26679,6 +26681,7 @@
            "notRemovable": "Ana çalışma alanı veya klasör tabanlı proje",
            "projectOff": "Bu projede temizleme kapalı",
            "rulesOff": "Etkin kural yok",
@@ -1544,7 +1559,7 @@ index e9e607f93c3..2fb34488b77 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botWorkActive": "Botun işi hâlâ sürüyor",
            "botWorkspaceShared": "Bir botun hâlâ ihtiyacı var",
-@@ -36470,6 +36473,8 @@
+@@ -36648,6 +36651,8 @@
        "enabledDescription": "Şu anda kurallarınızla eşleşen çalışma alanı yok. {{continues}}",
        "enabledTitle": "Otomatik temizleme açık",
        "continues": "Orca, temizleme kurallarınızla eşleşen çalışma alanlarını silmeye devam edecek.",
@@ -1554,10 +1569,10 @@ index e9e607f93c3..2fb34488b77 100644
        "failedDescription": "Kurallarınız açık; bir sonraki çalıştırmada yeniden denenecek.",
        "kept_one": "{{count}} tanesi değiştiği veya kullanımda olduğu için silinmedi. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 14ca667f7f4..c0f1f63da09 100644
+index d5131c34d94..0804a79b9ee 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -26544,7 +26544,9 @@
+@@ -26574,7 +26574,9 @@
            "keepIgnoredFiles": "有 Git 忽略的檔案時保留工作區",
            "keepIgnoredFilesDescription": "不保護已完成工作的 bot 工作區、node_modules 或建置輸出。已刪除的 .env 與本機設定檔案無法復原。",
            "alwaysKeptLabel": "一律保留",
@@ -1568,7 +1583,7 @@ index 14ca667f7f4..c0f1f63da09 100644
          },
          "activity": {
            "loadFailed": "無法載入活動記錄：{{error}}",
-@@ -26617,7 +26619,8 @@
+@@ -26647,7 +26649,8 @@
            "botWorkActive": "Bot 工作仍在進行中",
            "botWorkspaceShared": "Bot 仍需要使用",
            "botStorageUnverified": "無法驗證 bot 狀態",
@@ -1578,7 +1593,7 @@ index 14ca667f7f4..c0f1f63da09 100644
          },
          "trigger": {
            "startup": "啟動時",
-@@ -36433,6 +36436,8 @@
+@@ -36613,6 +36616,8 @@
        "enabledDescription": "目前沒有工作區符合你的規則。{{continues}}",
        "enabledTitle": "自動清理已開啟",
        "continues": "Orca 將持續刪除符合你清理規則的工作區。",
@@ -1588,21 +1603,21 @@ index 14ca667f7f4..c0f1f63da09 100644
        "failedDescription": "你的規則已啟用，下次執行時會再試一次。",
        "kept_one": "有 {{count}} 個工作區因發生變更或正在使用中而未刪除。{{continues}}",
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index ca1bc483eda..5eec2bf9526 100644
+index 3fcc8cf3836..b48b6cb2902 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -25407,7 +25407,9 @@
+@@ -25421,7 +25421,9 @@
            "keepIgnoredFiles": "保留含有被忽略文件的工作区",
            "keepIgnoredFilesDescription": "不保护已完成的 bot 工作区、node_modules 或构建产物。已删除的 .env 和本地配置文件无法恢复。",
            "alwaysKeptLabel": "始终保留",
--          "alwaysKeptList": "已置顶的工作区、正在运行的智能体或终端、编辑器中未保存的更改、未提交的更改、未推送的提交"
-+          "alwaysKeptList": "已置顶的工作区、正在运行的智能体或终端、编辑器中未保存的更改、未提交的更改、未推送的提交",
+-          "alwaysKeptList": "已置顶的工作区、正在运行的智能体或终端、编辑器中未保存的更改、未提交的更改、未推送的提交（位于具名分支上的 bot 工作区会保留其分支）"
++          "alwaysKeptList": "已置顶的工作区、正在运行的智能体或终端、编辑器中未保存的更改、未提交的更改、未推送的提交（位于具名分支上的 bot 工作区会保留其分支）",
 +          "unattendedDeletion": "允许计划清理删除工作区",
 +          "unattendedDeletionDescription": "关闭时：启动时、更新后、每小时以及更改规则后的运行只列出规则匹配的内容。“立即运行规则”仍会删除。"
          },
          "activity": {
            "loadFailed": "无法加载活动记录：{{error}}",
-@@ -25480,7 +25482,8 @@
+@@ -25494,7 +25496,8 @@
            "botWorkActive": "bot 工作仍在进行",
            "botWorkspaceShared": "bot 仍需使用",
            "botStorageUnverified": "无法验证 bot 状态",
@@ -1612,7 +1627,7 @@ index ca1bc483eda..5eec2bf9526 100644
          },
          "trigger": {
            "startup": "启动时",
-@@ -36464,6 +36467,8 @@
+@@ -36628,6 +36631,8 @@
        "enabledDescription": "目前没有符合规则的工作区。{{continues}}",
        "enabledTitle": "自动清理已开启",
        "continues": "Orca 会持续删除符合清理规则的工作区。",
