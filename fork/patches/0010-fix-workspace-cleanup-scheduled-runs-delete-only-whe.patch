@@ -1,4 +1,4 @@
-From 89ddc15530b4b66f08988e06e48fc1bcfc3acae0 Mon Sep 17 00:00:00 2001
+From edf6f0c9d27354debaf4c766f1b647c433137a3e Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH 10/14] fix(workspace-cleanup): scheduled runs delete only when
@@ -1256,7 +1256,7 @@ index 00000000000..f780fcf2581
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 10a685a1ba2..a97a4503e5b 100644
+index 10a685a1ba2..d950f0137d2 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
 @@ -26559,7 +26559,9 @@
@@ -1280,18 +1280,17 @@ index 10a685a1ba2..a97a4503e5b 100644
          },
          "trigger": {
            "startup": "Beim Start",
-@@ -36470,6 +36473,9 @@
+@@ -36470,6 +36473,8 @@
        "enabledDescription": "Derzeit entsprechen keine Arbeitsbereiche deinen Regeln. {{continues}}",
        "enabledTitle": "Automatische Bereinigung ist aktiviert",
        "continues": "Orca löscht weiterhin Arbeitsbereiche, die deinen Bereinigungsregeln entsprechen.",
 +      "continuesListing": "Geplante Läufe listen passende Arbeitsbereiche nur auf, bis du „{{setting}}“ einschaltest.",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "Bereinigung konnte nicht abgeschlossen werden",
        "failedDescription": "Deine Regeln sind aktiv und bei der nächsten Ausführung wird es erneut versucht.",
        "kept_one": "{{count}} wurde nicht gelöscht, da er geändert wurde oder verwendet wird. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index d15ce193e44..1a31b0ef7b9 100644
+index d15ce193e44..79b1ff4c493 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
 @@ -26637,7 +26637,9 @@
@@ -1313,18 +1312,17 @@ index d15ce193e44..1a31b0ef7b9 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botWorkActive": "Bot work still active",
            "botWorkspaceShared": "Still needed by a bot",
-@@ -36536,6 +36539,9 @@
+@@ -36536,6 +36539,8 @@
        "enabledDescription": "No workspaces match your rules right now. {{continues}}",
        "enabledTitle": "Auto-cleanup is on",
        "continues": "Orca will keep deleting workspaces that match your cleanup rules.",
 +      "continuesListing": "Scheduled runs only list matching workspaces until you turn on \"{{setting}}\".",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "Couldn't finish cleanup",
        "failedDescription": "Your rules are on, and the next run will try again.",
        "kept_one": "{{count}} wasn't deleted because it changed or is in use. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index cc6860f7ec7..f074a72e81b 100644
+index cc6860f7ec7..993d2ee2be7 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
 @@ -25688,7 +25688,9 @@
@@ -1348,18 +1346,17 @@ index cc6860f7ec7..f074a72e81b 100644
          },
          "trigger": {
            "startup": "Al iniciar",
-@@ -37126,6 +37129,9 @@
+@@ -37126,6 +37129,8 @@
        "enabledDescription": "Ningún espacio de trabajo coincide con tus reglas en este momento. {{continues}}",
        "enabledTitle": "La limpieza automática está activada",
        "continues": "Orca seguirá eliminando los espacios de trabajo que coincidan con tus reglas de limpieza.",
 +      "continuesListing": "Las ejecuciones programadas solo enumeran los espacios de trabajo coincidentes hasta que actives «{{setting}}».",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "No se pudo finalizar la limpieza",
        "failedDescription": "Tus reglas siguen activas y se volverá a intentar en la próxima ejecución.",
        "kept_one": "{{count}} no se eliminó porque cambió o está en uso. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index cfa9e295338..84822545d6c 100644
+index cfa9e295338..d9d8134724e 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
 @@ -26495,7 +26495,9 @@
@@ -1383,18 +1380,17 @@ index cfa9e295338..84822545d6c 100644
          },
          "trigger": {
            "startup": "Au démarrage",
-@@ -37135,6 +37138,9 @@
+@@ -37135,6 +37138,8 @@
        "enabledDescription": "Aucun espace de travail ne correspond à vos règles pour le moment. {{continues}}",
        "enabledTitle": "Le nettoyage automatique est activé",
        "continues": "Orca continuera à supprimer les espaces de travail qui correspondent à vos règles de nettoyage.",
 +      "continuesListing": "Les exécutions planifiées listent seulement les espaces de travail correspondants tant que vous n’activez pas « {{setting}} ».",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "Impossible de terminer le nettoyage",
        "failedDescription": "Vos règles sont activées et la prochaine exécution réessaiera.",
        "kept_one": "{{count}} n'a pas été supprimé car il a été modifié ou est en cours d'utilisation. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 0f589290ca9..6fe33f2373c 100644
+index 0f589290ca9..6d3c9a584ff 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
 @@ -25476,7 +25476,9 @@
@@ -1418,18 +1414,17 @@ index 0f589290ca9..6fe33f2373c 100644
          },
          "trigger": {
            "startup": "起動時",
-@@ -36442,6 +36445,9 @@
+@@ -36442,6 +36445,8 @@
        "enabledDescription": "現在ルールに一致するワークスペースはありません。{{continues}}",
        "enabledTitle": "自動クリーンアップがオンになりました",
        "continues": "今後もクリーンアップルールに一致するワークスペースは Orca によって自動的に削除されます。",
 +      "continuesListing": "「{{setting}}」をオンにするまで、スケジュールされた実行では一致するワークスペースを一覧表示するだけです。",
-+
 +      "partialErrorListing": "{{summary}}。{{continues}}",
        "failedTitle": "クリーンアップを完了できませんでした",
        "failedDescription": "ルールは有効のままです。次回の実行時に再試行されます。",
        "kept_one": "変更があるか使用中のため {{count}} 件は削除されませんでした。{{continues}}",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index ae2cb3df6b3..6ffceee15aa 100644
+index ae2cb3df6b3..c71be2968ac 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
 @@ -25393,7 +25393,9 @@
@@ -1453,18 +1448,17 @@ index ae2cb3df6b3..6ffceee15aa 100644
          },
          "trigger": {
            "startup": "시작 시",
-@@ -36471,6 +36474,9 @@
+@@ -36471,6 +36474,8 @@
        "enabledDescription": "현재 규칙에 맞는 워크스페이스가 없습니다. {{continues}}",
        "enabledTitle": "자동 정리가 켜졌습니다",
        "continues": "Orca는 정리 규칙에 맞는 워크스페이스를 계속 삭제합니다.",
 +      "continuesListing": "\"{{setting}}\"을(를) 켤 때까지 예약된 실행은 일치하는 워크스페이스를 나열만 합니다.",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "정리를 완료하지 못했습니다",
        "failedDescription": "규칙은 켜져 있으며 다음 실행에서 다시 시도합니다.",
        "kept_one": "변경되었거나 사용 중이어서 {{count}}개는 삭제되지 않았습니다. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 61f17b5ba40..e736fe5a9d5 100644
+index 61f17b5ba40..1b5867e8f26 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
 @@ -27902,7 +27902,9 @@
@@ -1486,18 +1480,17 @@ index 61f17b5ba40..e736fe5a9d5 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botWorkActive": "Trabalho do bot ainda em andamento",
            "botWorkspaceShared": "Ainda é necessário para um bot",
-@@ -37136,6 +37139,9 @@
+@@ -37136,6 +37139,8 @@
        "enabledDescription": "Nenhum espaço de trabalho corresponde às suas regras no momento. {{continues}}",
        "enabledTitle": "A limpeza automática está ativada",
        "continues": "O Orca continuará excluindo os espaços de trabalho que corresponderem às suas regras de limpeza.",
 +      "continuesListing": "As execuções agendadas apenas listam os espaços de trabalho correspondentes até você ativar \"{{setting}}\".",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "Não foi possível concluir a limpeza",
        "failedDescription": "Suas regras estão ativadas e a próxima execução tentará novamente.",
        "kept_one": "{{count}} não foi excluído porque foi alterado ou está em uso. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index b848941f73a..29527b70e0b 100644
+index b848941f73a..e51c98f42e8 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
 @@ -27518,7 +27518,9 @@
@@ -1519,18 +1512,17 @@ index b848941f73a..29527b70e0b 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botStorageUnverified": "Не удалось проверить состояние Bot",
            "botWorkActive": "Bot ещё работает",
-@@ -37781,6 +37784,9 @@
+@@ -37781,6 +37784,8 @@
        "enabledDescription": "Сейчас нет рабочих пространств, подходящих под ваши правила. {{continues}}",
        "enabledTitle": "Автоочистка включена",
        "continues": "Orca продолжит удалять рабочие пространства, соответствующие вашим правилам очистки.",
 +      "continuesListing": "Плановые запуски только показывают подходящие рабочие пространства, пока вы не включите «{{setting}}».",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "Не удалось завершить очистку",
        "failedDescription": "Ваши правила включены — попытка повторится при следующем запуске.",
        "kept_one": "{{count}} не было удалено, так как изменилось или используется. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index e9e607f93c3..4ad06f1c2ea 100644
+index e9e607f93c3..2fb34488b77 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
 @@ -26582,7 +26582,9 @@
@@ -1552,18 +1544,17 @@ index e9e607f93c3..4ad06f1c2ea 100644
            "withDetail": "{{cause}} · {{detail}}",
            "botWorkActive": "Botun işi hâlâ sürüyor",
            "botWorkspaceShared": "Bir botun hâlâ ihtiyacı var",
-@@ -36470,6 +36473,9 @@
+@@ -36470,6 +36473,8 @@
        "enabledDescription": "Şu anda kurallarınızla eşleşen çalışma alanı yok. {{continues}}",
        "enabledTitle": "Otomatik temizleme açık",
        "continues": "Orca, temizleme kurallarınızla eşleşen çalışma alanlarını silmeye devam edecek.",
 +      "continuesListing": "Siz \"{{setting}}\" ayarını açana kadar zamanlanmış çalışmalar eşleşen çalışma alanlarını yalnızca listeler.",
-+
 +      "partialErrorListing": "{{summary}}. {{continues}}",
        "failedTitle": "Temizleme tamamlanamadı",
        "failedDescription": "Kurallarınız açık; bir sonraki çalıştırmada yeniden denenecek.",
        "kept_one": "{{count}} tanesi değiştiği veya kullanımda olduğu için silinmedi. {{continues}}",
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 14ca667f7f4..2b2373846e5 100644
+index 14ca667f7f4..c0f1f63da09 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
 @@ -26544,7 +26544,9 @@
@@ -1587,18 +1578,17 @@ index 14ca667f7f4..2b2373846e5 100644
          },
          "trigger": {
            "startup": "啟動時",
-@@ -36433,6 +36436,9 @@
+@@ -36433,6 +36436,8 @@
        "enabledDescription": "目前沒有工作區符合你的規則。{{continues}}",
        "enabledTitle": "自動清理已開啟",
        "continues": "Orca 將持續刪除符合你清理規則的工作區。",
 +      "continuesListing": "在你開啟「{{setting}}」之前，排程執行只會列出符合規則的工作區。",
-+
 +      "partialErrorListing": "{{summary}}。{{continues}}",
        "failedTitle": "無法完成清理",
        "failedDescription": "你的規則已啟用，下次執行時會再試一次。",
        "kept_one": "有 {{count}} 個工作區因發生變更或正在使用中而未刪除。{{continues}}",
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index ca1bc483eda..3af41a3c38b 100644
+index ca1bc483eda..5eec2bf9526 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
 @@ -25407,7 +25407,9 @@
@@ -1622,12 +1612,11 @@ index ca1bc483eda..3af41a3c38b 100644
          },
          "trigger": {
            "startup": "启动时",
-@@ -36464,6 +36467,9 @@
+@@ -36464,6 +36467,8 @@
        "enabledDescription": "目前没有符合规则的工作区。{{continues}}",
        "enabledTitle": "自动清理已开启",
        "continues": "Orca 会持续删除符合清理规则的工作区。",
 +      "continuesListing": "在你开启“{{setting}}”之前，计划运行只会列出符合规则的工作区。",
-+
 +      "partialErrorListing": "{{summary}}。{{continues}}",
        "failedTitle": "无法完成清理",
        "failedDescription": "你的规则已开启，下次运行时会重试。",
