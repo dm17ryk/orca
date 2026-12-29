@@ -123,6 +123,8 @@ one. The numbers in the notes above are the ones of their time.
   because upstream's composer parser has them off, and it sorts its decorations: prosemirror-view
   1.42.9 drops node decorations added out of order.
 - 0014 has a Hands category and leaves out Unicode 18 emoji, which Windows fonts cannot draw yet.
+- From v1.4.326-dm.2 on, 0012 reads Orca's own GPU entry through `reg.exe` when another app's value
+  in the shared key is malformed. In v1.4.326-dm.1 the choice was silently not written then.
 
 ## Regenerating the patches
 

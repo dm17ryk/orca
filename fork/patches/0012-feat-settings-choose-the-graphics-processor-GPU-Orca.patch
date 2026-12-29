@@ -1,8 +1,8 @@
-From 69f93a3af12566047517b8888d7f719351c194df Mon Sep 17 00:00:00 2001
+From 15dd217af3f2325f1c7f78b50364dc24776a66c9 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
-Subject: [PATCH 12/14] feat(settings): choose the graphics processor (GPU)
- Orca runs on (stablyai/orca#59802)
+Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
+ on (stablyai/orca#59802)
 
 
 diff --git a/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts b/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
@@ -1115,12 +1115,114 @@ index 00000000000..d881ea141a9
 +function isRecord(value: unknown): value is Record<string, unknown> {
 +  return typeof value === 'object' && value !== null && !Array.isArray(value)
 +}
+diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
+new file mode 100644
+index 00000000000..526c38be5b7
+--- /dev/null
++++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
+@@ -0,0 +1,96 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++// An in-memory UserGpuPreferences key that reg.exe reads and writes.
++const { registry, runReg } = vi.hoisted(() => {
++  const registry = { values: new Map<string, string>(), readable: true }
++  const result = (code: number, stdout = '') => ({ code, stdout, stderr: '' })
++  const runReg = async ({ args }: { args: string[] }) => {
++    const [verb, key] = args
++    const name = args[args.indexOf('/v') + 1]
++    if (verb === 'add') {
++      registry.values.set(name, args[args.indexOf('/d') + 1])
++      return result(0)
++    }
++    if (verb === 'delete') {
++      return result(registry.values.delete(name) ? 0 : 1)
++    }
++    if (!registry.readable) {
++      return result(1)
++    }
++    if (!args.includes('/v')) {
++      return result(0)
++    }
++    const value = registry.values.get(name)
++    return value === undefined
++      ? result(1)
++      : result(0, `\r\n${key}\r\n    ${name}    REG_SZ    ${value}\r\n\r\n`)
++  }
++  return { registry, runReg }
++})
++
++vi.mock('@orca/process-host', () => ({ runProcess: runReg }))
++// Another program's malformed value makes the addon refuse the whole shared key.
++vi.mock('../../windows/windows-native-registry', () => ({
++  WINDOWS_REG_SZ: 1,
++  loadWindowsNativeRegistry: () => ({
++    HK: { CU: 1, LM: 2 },
++    getRegistryKey: () => {
++      throw new Error('Registry string value has a malformed odd byte length')
++    }
++  })
++}))
++
++import { syncWindowsGpuPreferenceRegistry } from './windows-gpu-preference-registry'
++
++const EXE = 'C:\\Apps\\Orca.exe'
++const OTHER_EXE = 'C:\\Apps\\Other.exe'
++const realPlatform = process.platform
++let userDataPath: string
++
++function sync(preference: 'auto' | 'high-performance'): Promise<void> {
++  return syncWindowsGpuPreferenceRegistry({ preference, exePath: EXE, userDataPath })
++}
++
++describe('syncWindowsGpuPreferenceRegistry when the shared key cannot be read whole', () => {
++  beforeEach(async () => {
++    Object.defineProperty(process, 'platform', { value: 'win32' })
++    userDataPath = await mkdtemp(join(tmpdir(), 'orca-gpu-registry-'))
++    registry.values = new Map([[OTHER_EXE, 'GpuPreference=1;']])
++    registry.readable = true
++  })
++
++  afterEach(async () => {
++    Object.defineProperty(process, 'platform', { value: realPlatform })
++    await rm(userDataPath, { recursive: true, force: true })
++  })
++
++  it("keeps the entry's other flags and restores the original on auto", async () => {
++    registry.values.set(EXE, 'AutoHDREnable=2097;')
++
++    await sync('high-performance')
++    expect(registry.values.get(EXE)).toBe('AutoHDREnable=2097;GpuPreference=2;')
++
++    await sync('auto')
++    expect(registry.values.get(EXE)).toBe('AutoHDREnable=2097;')
++    expect(registry.values.get(OTHER_EXE)).toBe('GpuPreference=1;')
++  })
++
++  it('adds an entry when there was none and removes it on auto', async () => {
++    await sync('high-performance')
++    expect(registry.values.get(EXE)).toBe('GpuPreference=2;')
++
++    await sync('auto')
++    expect([...registry.values]).toEqual([[OTHER_EXE, 'GpuPreference=1;']])
++  })
++
++  it('leaves the entry alone when reg.exe cannot read the key either', async () => {
++    registry.values.set(EXE, 'AutoHDREnable=2097;')
++    registry.readable = false
++
++    await sync('high-performance')
++    expect(registry.values.get(EXE)).toBe('AutoHDREnable=2097;')
++  })
++})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
 new file mode 100644
-index 00000000000..c8b3e4e1ab2
+index 00000000000..2d0c4f6950e
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,161 @@
 +import { readFileSync } from 'node:fs'
 +import { join } from 'node:path'
 +import { runProcess } from '@orca/process-host'
@@ -1138,6 +1240,7 @@ index 00000000000..c8b3e4e1ab2
 +} from './windows-gpu-preference-plan'
 +
 +const USER_GPU_PREFERENCES_KEY = 'Software\\Microsoft\\DirectX\\UserGpuPreferences'
++const USER_GPU_PREFERENCES_PATH = `HKCU\\${USER_GPU_PREFERENCES_KEY}`
 +const REG_EXE_TIMEOUT_MS = 5_000
 +// HKCU is per Windows user, not per Orca profile, so ownership lives at install level.
 +const STATE_FILE = 'gpu-preference-registry.json'
@@ -1157,7 +1260,7 @@ index 00000000000..c8b3e4e1ab2
 +}
 +
 +async function syncOnce({ preference, exePath, userDataPath }: SyncOptions): Promise<void> {
-+  const current = readCurrentValue(exePath)
++  const current = await readCurrentValue(exePath)
 +  if (current === undefined) {
 +    // Without the original value a later restore could not be honest, so change nothing.
 +    return
@@ -1186,9 +1289,15 @@ index 00000000000..c8b3e4e1ab2
 +}
 +
 +/** undefined = unreadable; null = no value for this exe. */
-+function readCurrentValue(exePath: string): string | null | undefined {
++async function readCurrentValue(exePath: string): Promise<string | null | undefined> {
 +  const registry = loadWindowsNativeRegistry()
-+  const key = registry.getRegistryKey(registry.HK.CU, USER_GPU_PREFERENCES_KEY)
++  let key: ReturnType<typeof registry.getRegistryKey>
++  try {
++    key = registry.getRegistryKey(registry.HK.CU, USER_GPU_PREFERENCES_KEY)
++  } catch {
++    // Every app writes to this key, and one malformed value makes the addon refuse all of it.
++    return queryCurrentValue(exePath)
++  }
 +  if (!key) {
 +    return null
 +  }
@@ -1198,6 +1307,26 @@ index 00000000000..c8b3e4e1ab2
 +    return null
 +  }
 +  return entry.type === WINDOWS_REG_SZ && typeof entry.value === 'string' ? entry.value : undefined
++}
++
++/** Reads only Orca's own value, whatever the other apps' values hold. */
++async function queryCurrentValue(exePath: string): Promise<string | null | undefined> {
++  const query = await runReg(['query', USER_GPU_PREFERENCES_PATH, '/v', exePath])
++  if (query.code === 0) {
++    // The flags are ASCII; anything else could be garbled by the console code page.
++    return /^ {4}.* {4}REG_SZ {4}([\x20-\x7e]*)\r?$/m.exec(query.stdout)?.[1]
++  }
++  // reg.exe exits 1 both for an absent value and for a failure; a readable key tells them apart.
++  const key = await runReg(['query', USER_GPU_PREFERENCES_PATH])
++  return key.code === 0 ? null : undefined
++}
++
++function runReg(args: string[]): ReturnType<typeof runProcess> {
++  return runProcess({
++    program: windowsSystem32Binary('reg.exe'),
++    args,
++    timeoutMs: REG_EXE_TIMEOUT_MS
++  })
 +}
 +
 +/** Only a missing file means no ownership; a locked or corrupt one must not be overwritten. */
@@ -1246,16 +1375,11 @@ index 00000000000..c8b3e4e1ab2
 +  if (action.kind === 'none') {
 +    return
 +  }
-+  const keyPath = `HKCU\\${USER_GPU_PREFERENCES_KEY}`
 +  const args =
 +    action.kind === 'set'
-+      ? ['add', keyPath, '/v', exePath, '/t', 'REG_SZ', '/d', action.data, '/f']
-+      : ['delete', keyPath, '/v', exePath, '/f']
-+  const result = await runProcess({
-+    program: windowsSystem32Binary('reg.exe'),
-+    args,
-+    timeoutMs: REG_EXE_TIMEOUT_MS
-+  })
++      ? ['add', USER_GPU_PREFERENCES_PATH, '/v', exePath, '/t', 'REG_SZ', '/d', action.data, '/f']
++      : ['delete', USER_GPU_PREFERENCES_PATH, '/v', exePath, '/f']
++  const result = await runReg(args)
 +  if (result.code !== 0) {
 +    throw new Error(`reg.exe ${args[0]} exited with ${result.code}: ${result.stderr.trim()}`)
 +  }
@@ -1561,7 +1685,7 @@ index 9575da249b4..31f20268ec1 100644
        <SettingsGroup
 diff --git a/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 new file mode 100644
-index 00000000000..35b12d149bb
+index 00000000000..c95d9a0649a
 --- /dev/null
 +++ b/src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
 @@ -0,0 +1,162 @@
@@ -1681,7 +1805,7 @@ index 00000000000..35b12d149bb
 +              updateSettings({ gpuPreference: normalizeGpuPreference(value) })
 +            }
 +          >
-+            <SelectTrigger size="sm" className="w-64 max-w-full" aria-label={entry.title}>
++            <SelectTrigger size="sm" className="w-72 max-w-full" aria-label={entry.title}>
 +              <SelectValue />
 +            </SelectTrigger>
 +            <SelectContent>
