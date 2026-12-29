@@ -6,6 +6,11 @@ import {
   runCheckpointGit,
   type CheckpointGitTarget
 } from './git-checkpoint-env'
+import {
+  disableLfsFilterConfigArgs,
+  isGitAttributesPath,
+  listLfsFilteredPaths
+} from './git-checkpoint-lfs-filters'
 
 const LIST_MAX_BUFFER = 16 * 1024 * 1024
 
@@ -105,11 +110,12 @@ export async function noLongerStaged(
 export async function isCaptureIndexUnchanged(input: {
   target: CheckpointGitTarget
   location: CaptureIndexLocation
-  readFingerprint: () => Promise<string>
+  readFingerprint: () => Promise<{ fingerprint: string; lfsFilters: string[] }>
   topLevel: string
   prefix: string
   head: string
   tree: string
+  onDiffersFromHead?: () => void
 }): Promise<boolean> {
   try {
     const meta = parseCaptureIndexMeta(
@@ -119,15 +125,19 @@ export async function isCaptureIndexUnchanged(input: {
       !meta ||
       meta.tree !== input.tree ||
       meta.scope !== input.location.scope ||
-      meta.cwd !== input.location.cwd ||
-      meta.fingerprint !== (await input.readFingerprint())
+      meta.cwd !== input.location.cwd
     ) {
+      return false
+    }
+    const { fingerprint, lfsFilters } = await input.readFingerprint()
+    if (meta.fingerprint !== fingerprint) {
       return false
     }
     const status = await runCheckpointGit(
       input.target,
       [
         ...CHECKPOINT_INDEX_CONFIG,
+        ...disableLfsFilterConfigArgs(lfsFilters),
         'status',
         '--porcelain=v2',
         '--branch',
@@ -146,8 +156,17 @@ export async function isCaptureIndexUnchanged(input: {
         maxBuffer: LIST_MAX_BUFFER
       }
     )
+    // A file as last captured, but not as in HEAD. Only the clean-tree check updates a changed submodule.
+    if (
+      lfsFilters.length === 0 &&
+      /(?:^|\0)1 M\. N/.test(status.stdout) &&
+      !/(?:^|\0)1 .. S/.test(status.stdout)
+    ) {
+      input.onDiffersFromHead?.()
+    }
     let head: string | undefined
     const added: string[] = []
+    const worktreeDirty: string[] = []
     for (const record of status.stdout.split('\0')) {
       if (record === '') {
         continue
@@ -159,8 +178,12 @@ export async function isCaptureIndexUnchanged(input: {
         continue
       }
       if (record.startsWith('? ')) {
-        if (record.slice(2).startsWith(input.prefix)) {
-          return false
+        const entryPath = record.slice(2)
+        if (entryPath.startsWith(input.prefix)) {
+          if (lfsFilters.length === 0) {
+            return false
+          }
+          worktreeDirty.push(entryPath)
         }
         continue
       }
@@ -177,7 +200,10 @@ export async function isCaptureIndexUnchanged(input: {
         continue
       }
       if (state[1] !== '.') {
-        return false
+        if (lfsFilters.length === 0) {
+          return false
+        }
+        worktreeDirty.push(entryPath)
       }
       // Treat staged deletions as a cache miss so validation never spans two distinct workspace states.
       if (state[0] === 'D') {
@@ -193,6 +219,19 @@ export async function isCaptureIndexUnchanged(input: {
     }
     if (head !== input.head) {
       return false
+    }
+    if (worktreeDirty.length > 0) {
+      if (worktreeDirty.some((entryPath) => isGitAttributesPath(entryPath))) {
+        return false
+      }
+      const lfsDirty = await listLfsFilteredPaths(
+        { ...input.target, cwd: input.topLevel },
+        worktreeDirty,
+        lfsFilters
+      )
+      if (worktreeDirty.some((entryPath) => !lfsDirty.has(entryPath))) {
+        return false
+      }
     }
     if (added.length === 0) {
       return true

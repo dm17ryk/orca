@@ -11,11 +11,22 @@ import {
   type ExecutionHostId
 } from './execution-host'
 import type { SshConnectionState } from '../remote-runtime/ssh/ssh-types'
-import type { RuntimeEnvironmentSource } from '../remote-runtime/host-catalog/runtime-environments'
+import {
+  isEphemeralVmRuntimeEnvironment,
+  type RuntimeEnvironmentSource
+} from '../remote-runtime/host-catalog/runtime-environments'
 import type { GlobalSettings } from '../settings/global-settings-types'
 import type { Repo } from '../repository/repo-types'
 import { isRepoOnProjectsHiddenHost } from '../project/catalog/hidden-projects'
 import { annotateManagedOrcadExecutionHosts } from './managed-orcad-execution-host'
+import {
+  annotateRelayedWslHosts,
+  readRelayedWslHosts
+} from '../remote-runtime/relay/relayed-wsl-hosts'
+import {
+  foldRelayedWslDirectCopies,
+  relayedWslDirectCopies
+} from '../remote-runtime/relay/relayed-wsl-direct-copies'
 import { getSshConnectionHealth, type EphemeralVmHostLifecycle } from './execution-host-health'
 import { applyEphemeralVmHostLifecycles } from './execution-host-vm-lifecycle'
 import type {
@@ -138,7 +149,8 @@ export function buildExecutionHostRegistry(args: {
       hosts,
       environmentId,
       normalizeHostPart(environment.name) ?? environmentId,
-      environment.source,
+      // Why: a recipe VM's managed server is saved without a source; pickers must still hide it.
+      isEphemeralVmRuntimeEnvironment(environment) ? 'ephemeral-vm' : environment.source,
       args.runtimeStatusByEnvironmentId
     )
   }
@@ -215,11 +227,25 @@ export function buildExecutionHostRegistry(args: {
     })
   }
 
+  // Paired machines' own WSL hosts, listed whether or not their projects have loaded yet.
+  for (const view of readRelayedWslHosts()) {
+    addRuntimeHost(hosts, view.environmentId, view.label, undefined, undefined)
+  }
+  annotateRelayedWslHosts(hosts)
   annotateManagedOrcadExecutionHosts({
     hosts,
     runtimeEnvironments: args.runtimeEnvironments ?? [],
     sshConnectionStates: args.sshConnectionStates
   })
+  // A relayed WSL host this client also pairs directly folds into the direct pairing's row.
+  foldRelayedWslDirectCopies(
+    hosts,
+    relayedWslDirectCopies(
+      readRelayedWslHosts(),
+      args.runtimeEnvironments ?? [],
+      args.runtimeStatusByEnvironmentId
+    )
+  )
   applyEphemeralVmHostLifecycles(hosts, args.ephemeralVmHosts, args.runtimeStatusByEnvironmentId)
 
   const overrides = args.hostLabelOverrides

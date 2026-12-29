@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import type { AgentSessionRewindCheckpointUnavailableReason } from '../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
-import type { AgentSessionRewindReason } from '../../../shared/agent-session/lifecycle/rewind/agent-session-rewind-reasons'
-import { GitCommandTimeoutError } from '../../../shared/git/commands/git-command-timeout'
+import type {
+  AgentSessionRewindCheckpointUnavailableReason,
+  AgentSessionRewindPartlyRestored
+} from '#shared/agent-session/lifecycle/rewind/agent-session-rewind'
+import type { AgentSessionRewindReason } from '#shared/agent-session/lifecycle/rewind/agent-session-rewind-reasons'
+import { GitCommandTimeoutError } from '#shared/git/commands/git-command-timeout'
 import { CHECKPOINT_REFS_PREFIX } from './git-checkpoint-env'
 
 export const BASELINE_CAPTURE_BUDGET_MS = 5_000
@@ -36,7 +39,11 @@ export type RewindCheckpointWorkspaceBusyCheck = (
 
 export type RewindFileRestoreOutcome =
   | { ok: true }
-  | { ok: false; reason: AgentSessionRewindReason; rollbackIncomplete?: boolean }
+  | {
+      ok: false
+      reason: AgentSessionRewindReason
+      partlyRestored?: AgentSessionRewindPartlyRestored
+    }
 
 function scopeHash(sessionId: string): string {
   return createHash('sha256').update(sessionId).digest('hex').slice(0, 24)
@@ -71,18 +78,21 @@ export function combineCheckpointSignals(
 ): { signal: AbortSignal; cleanup: () => void; timedOut: () => boolean } {
   const controller = new AbortController()
   let expired = false
-  const timer = setTimeout(() => {
-    expired = true
-    controller.abort(new GitCommandTimeoutError(timeoutMs))
-  }, timeoutMs)
-  const onCallerAbort = () => controller.abort(callerSignal?.reason)
-  if (callerSignal) {
-    if (callerSignal.aborted) {
-      onCallerAbort()
-    } else {
-      callerSignal.addEventListener('abort', onCallerAbort, { once: true })
-    }
+  if (callerSignal?.aborted) {
+    controller.abort(callerSignal.reason)
+    return { signal: controller.signal, timedOut: () => false, cleanup: () => {} }
   }
+  const timer = setTimeout(() => {
+    if (!controller.signal.aborted) {
+      expired = true
+      controller.abort(new GitCommandTimeoutError(timeoutMs))
+    }
+  }, timeoutMs)
+  const onCallerAbort = () => {
+    clearTimeout(timer)
+    controller.abort(callerSignal?.reason)
+  }
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
   return {
     signal: controller.signal,
     timedOut: () => expired,
@@ -93,89 +103,15 @@ export function combineCheckpointSignals(
   }
 }
 
-export class WorkspaceLockMap {
-  private readonly locks = new Map<string, Promise<unknown>>()
-  private readonly activeRestores = new Map<string, number>()
-
-  hasActiveRestore(): boolean {
-    return this.activeRestores.size > 0
-  }
-
-  async waitForActiveRestore(
-    cwd: string,
-    wslDistro: string | null,
-    signal?: AbortSignal
-  ): Promise<void> {
-    if (this.activeRestores.size === 0 || signal?.aborted) {
-      return
-    }
-    if (!this.activeRestores.has(workspaceLockKey(cwd, wslDistro))) {
-      return
-    }
-    await this.run(cwd, wslDistro, async () => {}, signal).catch(() => {})
-  }
-
-  async runRestore<T>(cwd: string, wslDistro: string | null, task: () => Promise<T>): Promise<T> {
-    const key = workspaceLockKey(cwd, wslDistro)
-    this.activeRestores.set(key, (this.activeRestores.get(key) ?? 0) + 1)
-    try {
-      return await this.run(cwd, wslDistro, task)
-    } finally {
-      const remaining = (this.activeRestores.get(key) ?? 1) - 1
-      if (remaining <= 0) {
-        this.activeRestores.delete(key)
-      } else {
-        this.activeRestores.set(key, remaining)
-      }
-    }
-  }
-
-  run<T>(
-    cwd: string,
-    wslDistro: string | null,
-    task: () => Promise<T>,
-    waitSignal?: AbortSignal
-  ): Promise<T> {
-    const key = workspaceLockKey(cwd, wslDistro)
-    const previous = this.locks.get(key) ?? Promise.resolve()
-    const runTask = () => {
-      if (waitSignal?.aborted) {
-        return Promise.reject(waitSignal.reason ?? new Error('aborted'))
-      }
-      return task()
-    }
-    const current = previous.then(runTask, runTask)
-    const settled = current
-      .catch(() => {})
-      .finally(() => {
-        if (this.locks.get(key) === settled) {
-          this.locks.delete(key)
-        }
-      })
-    this.locks.set(key, settled)
-    if (!waitSignal) {
-      return current
-    }
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(waitSignal.reason ?? new Error('aborted'))
-      if (waitSignal.aborted) {
-        onAbort()
-        return
-      }
-      waitSignal.addEventListener('abort', onAbort, { once: true })
-      current.then(
-        (value) => {
-          waitSignal.removeEventListener('abort', onAbort)
-          resolve(value)
-        },
-        (error) => {
-          waitSignal.removeEventListener('abort', onAbort)
-          reject(error)
-        }
-      )
-    })
-  }
-}
+export {
+  ACTIVE_RESTORE_SCOPE_TIMEOUT_MS,
+  ACTIVE_RESTORE_WAIT_TIMEOUT_MS,
+  isWorkspaceRestoreWaitTimeoutError,
+  WORKSPACE_RESTORE_WAIT_TIMEOUT_MESSAGE,
+  WorkspaceLockMap,
+  WorkspaceRestoreWaitTimeoutError,
+  type WorkspaceScope
+} from './rewind-checkpoint-workspace-fence'
 
 export class CheckpointTimeoutTracker {
   private readonly streaks = new Map<string, { count: number; lastAt: number }>()

@@ -1,11 +1,18 @@
 import { quotePosixShellUnlessPlain } from '../../shared/shell/launch/shell-argument-quoting'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { spawnProcess } from '@orca/process-host'
+import { quoteWindowsCmdArgument } from '@orca/process-host/windows-command-line'
 import { existsSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import { parseWslUncPath } from '../../shared/file-access/wsl-paths'
-import { isVsCodeLauncherExecutable } from '../../shared/editor/launch/remote-ssh-editor-launcher'
-import { resolveCliCommand } from '../../shared/shell/command-resolution/node-cli-command-resolution'
+import {
+  isCursorLauncherExecutable,
+  isVsCodeLauncherExecutable
+} from '../../shared/editor/launch/remote-ssh-editor-launcher'
+import {
+  expandLeadingHome,
+  resolveCliCommand
+} from '../../shared/shell/command-resolution/node-cli-command-resolution'
 import { envWithoutAppImageRuntime } from '../pty/shell-startup/appimage-terminal-env'
 import {
   getLauncherBaseName,
@@ -17,6 +24,8 @@ import {
   resolveColocatedJetBrainsGuiExecutable
 } from './jetbrains-windows-gui-launchers'
 import { findBundledEditorCli } from './editor-bundled-cli-paths'
+import { showWindowsGuiExecutableWindow } from './windows-gui-executable'
+import { waitForEditorStart } from './external-editor-start'
 import {
   getCmdExePath,
   getSpawnArgsForWindows
@@ -47,7 +56,7 @@ export type ExternalEditorLaunchSpec =
   | ExternalEditorShellLaunchSpec
 
 function escapeWindowsPathForShell(pathValue: string): string {
-  return /^[a-zA-Z0-9_./@:\\-]+$/.test(pathValue) ? pathValue : `"${pathValue}"`
+  return /^[a-zA-Z0-9_./@:\\-]+$/.test(pathValue) ? pathValue : quoteWindowsCmdArgument(pathValue)
 }
 
 function escapePathForShell(pathValue: string, platform: NodeJS.Platform): string {
@@ -60,25 +69,30 @@ function isWindowsExecutablePath(command: string): boolean {
   return win32.isAbsolute(command) && /\.(?:cmd|exe|bat|com)$/i.test(command)
 }
 
-function isDirectExecutablePath(
+function resolveDirectExecutablePath(
   command: string,
   platform: NodeJS.Platform,
-  fileExists: (path: string) => boolean
-): boolean {
-  const unquoted = stripMatchingQuotes(command)
+  fileExists: (path: string) => boolean,
+  homePath?: string
+): string | null {
+  const rawUnquoted = stripMatchingQuotes(command)
+  const unquoted = expandLeadingHome(rawUnquoted, platform, homePath)
   if (!/[\\/]/.test(unquoted)) {
-    return false
+    return null
   }
   const isAbsolutePath =
     platform === 'win32' ? win32.isAbsolute(unquoted) : posix.isAbsolute(unquoted)
   if (!isAbsolutePath) {
-    return false
+    return null
   }
-  if (!/\s/.test(unquoted) || hasMatchingOuterQuotes(command)) {
-    return true
+  if (!/\s/.test(rawUnquoted) || hasMatchingOuterQuotes(command)) {
+    return unquoted
   }
-  // An unquoted POSIX path with spaces is ambiguous; only treat existing files as executables.
-  return platform === 'win32' ? isWindowsExecutablePath(unquoted) : fileExists(unquoted)
+  // An unquoted path with spaces may be a command with arguments (`~/bin/code.cmd --wait C:\tmp\test.exe`), so the file must exist.
+  const expandedHome = unquoted !== rawUnquoted
+  const isDirectPath =
+    platform === 'win32' && !expandedHome ? isWindowsExecutablePath(unquoted) : fileExists(unquoted)
+  return isDirectPath ? unquoted : null
 }
 
 function shouldShowWindowsConsole(
@@ -92,10 +106,17 @@ function shouldShowWindowsConsole(
 function buildExecutableArgs(
   editorCommand: string,
   pathValue: string,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  wslSharePath?: string
 ): string[] {
-  const isCursor = getLauncherBaseName(editorCommand) === 'cursor'
-  const targetArgs = buildWslRemoteTargetArgs(editorCommand, pathValue, platform, isCursor)
+  const isCursor = isCursorLauncherExecutable(editorCommand)
+  const targetArgs = buildWslRemoteTargetArgs(
+    editorCommand,
+    pathValue,
+    platform,
+    isCursor,
+    wslSharePath
+  )
   // Cursor may reuse the last workbench; a new window preserves this workspace target.
   return isCursor ? ['--new-window', ...targetArgs] : targetArgs
 }
@@ -104,12 +125,13 @@ function buildWslRemoteTargetArgs(
   editorCommand: string,
   pathValue: string,
   platform: NodeJS.Platform,
-  isCursor: boolean
+  isCursor: boolean,
+  wslSharePath = pathValue
 ): string[] {
   if (platform !== 'win32' || !(isCursor || isVsCodeLauncherExecutable(editorCommand))) {
     return [pathValue]
   }
-  const wslPath = parseWslUncPath(pathValue)
+  const wslPath = parseWslUncPath(wslSharePath)
   // Both editors interpret WSL UNC paths as local Windows folders without --remote.
   return wslPath ? ['--remote', `wsl+${wslPath.distro}`, wslPath.linuxPath] : [pathValue]
 }
@@ -132,9 +154,14 @@ function preferJetBrainsGuiExecutable(
 function resolveEditorCliCommand(
   command: string,
   platform: NodeJS.Platform,
-  fileExists: (path: string) => boolean
+  fileExists: (path: string) => boolean,
+  homePath?: string
 ): string {
-  const resolved = resolveCliCommand(command, { platform })
+  const expanded = expandLeadingHome(command, platform, homePath)
+  if (expanded !== command) {
+    return expanded
+  }
+  const resolved = resolveCliCommand(command, { platform, homePath })
   return resolved === command
     ? (findBundledEditorCli(command, platform, fileExists) ?? command)
     : resolved
@@ -143,10 +170,11 @@ function resolveEditorCliCommand(
 function resolveSimpleEditorCommand(
   command: string,
   platform: NodeJS.Platform,
-  fileExists: (path: string) => boolean
+  fileExists: (path: string) => boolean,
+  homePath?: string
 ): string {
   return preferJetBrainsGuiExecutable(
-    resolveEditorCliCommand(command, platform, fileExists),
+    resolveEditorCliCommand(command, platform, fileExists, homePath),
     platform,
     fileExists
   )
@@ -155,13 +183,14 @@ function resolveSimpleEditorCommand(
 function buildExecutableLaunchSpec(
   editorCommand: string,
   pathValue: string,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  wslSharePath?: string
 ): ExternalEditorExecutableLaunchSpec {
   const spec: ExternalEditorExecutableLaunchSpec = {
     kind: 'executable',
     hideWindowsConsole: !shouldShowWindowsConsole(editorCommand, platform),
     spawnCmd: editorCommand,
-    spawnArgs: buildExecutableArgs(editorCommand, pathValue, platform)
+    spawnArgs: buildExecutableArgs(editorCommand, pathValue, platform, wslSharePath)
   }
   if (spec.hideWindowsConsole && isJetBrainsConsoleShim(editorCommand, platform)) {
     spec.detachedGui = true
@@ -169,20 +198,27 @@ function buildExecutableLaunchSpec(
   return spec
 }
 
+/** Lets the shell expand a leading `~`: sh ignores a quoted one and cmd ignores every one. */
+function exposeLeadingHomeToShell(command: string, platform: NodeJS.Platform): string {
+  return platform === 'win32'
+    ? command.replace(/^~([\\/]\S*)/, '"~$1"').replace(/^"~(?=[\\/])/, '"%USERPROFILE%')
+    : command.replace(/^(["'])~\//, '~/$1')
+}
+
 function buildShellLaunchSpec(
   command: string,
   pathValue: string,
   platform: NodeJS.Platform
 ): ExternalEditorLaunchSpec {
-  const shellCommand = `${command} ${escapePathForShell(pathValue, platform)}`
+  const shellCommand = `${exposeLeadingHomeToShell(command, platform)} ${escapePathForShell(pathValue, platform)}`
   if (platform === 'win32') {
     // Do not wrap shell commands in start: it consumes quoted titles and can leave cmd /K running.
     return {
       kind: 'shell',
       hideWindowsConsole: !shouldShowWindowsConsole(command, platform, { shellCommand: true }),
       spawnCmd: getCmdExePath(),
-      // cmd does not understand Node's backslash quote escaping; /s strips only these outer quotes.
-      spawnArgs: ['/d', '/s', '/c', `"${shellCommand}"`],
+      // cmd does not understand Node's backslash quote escaping; /v:off disables delayed !VAR! expansion and /s strips only these outer quotes.
+      spawnArgs: ['/d', '/v:off', '/s', '/c', `"${shellCommand}"`],
       windowsVerbatimArguments: true
     }
   }
@@ -197,18 +233,31 @@ function buildShellLaunchSpec(
 export function resolveExternalEditorLaunchSpec(
   command: string | undefined,
   pathValue: string,
-  options: { platform?: NodeJS.Platform; fileExists?: (path: string) => boolean } = {}
+  options: {
+    platform?: NodeJS.Platform
+    fileExists?: (path: string) => boolean
+    homePath?: string
+    /** The file's `\\wsl.localhost` form, when `pathValue` is its Windows drive path. */
+    wslSharePath?: string
+  } = {}
 ): ExternalEditorLaunchSpec {
   const platform = options.platform ?? process.platform
   const fileExists = options.fileExists ?? existsSync
   const trimmed = command?.trim() || EXTERNAL_EDITOR_CLI_COMMAND
 
-  if (isDirectExecutablePath(trimmed, platform, fileExists)) {
+  const directExecutable = resolveDirectExecutablePath(
+    trimmed,
+    platform,
+    fileExists,
+    options.homePath
+  )
+  if (directExecutable) {
     // Upgrade explicit JetBrains paths to a colocated GUI executable, just like PATH-resolved names.
     return buildExecutableLaunchSpec(
-      preferJetBrainsGuiExecutable(stripMatchingQuotes(trimmed), platform, fileExists),
+      preferJetBrainsGuiExecutable(directExecutable, platform, fileExists),
       pathValue,
-      platform
+      platform,
+      options.wslSharePath
     )
   }
 
@@ -217,26 +266,37 @@ export function resolveExternalEditorLaunchSpec(
   }
 
   return buildExecutableLaunchSpec(
-    resolveSimpleEditorCommand(trimmed, platform, fileExists),
+    resolveSimpleEditorCommand(trimmed, platform, fileExists, options.homePath),
     pathValue,
-    platform
+    platform,
+    options.wslSharePath
   )
 }
 
 /** The executable a remote launch would spawn; null for compound shell commands, which carry no single launcher. */
 export function resolveExternalEditorExecutable(
   command: string | undefined,
-  options: { platform?: NodeJS.Platform; fileExists?: (path: string) => boolean } = {}
+  options: {
+    platform?: NodeJS.Platform
+    fileExists?: (path: string) => boolean
+    homePath?: string
+  } = {}
 ): string | null {
   const platform = options.platform ?? process.platform
   const fileExists = options.fileExists ?? existsSync
   const trimmed = command?.trim() || EXTERNAL_EDITOR_CLI_COMMAND
-  if (isDirectExecutablePath(trimmed, platform, fileExists)) {
-    return stripMatchingQuotes(trimmed)
+  const directExecutable = resolveDirectExecutablePath(
+    trimmed,
+    platform,
+    fileExists,
+    options.homePath
+  )
+  if (directExecutable) {
+    return directExecutable
   }
   return isCompoundShellCommand(trimmed)
     ? null
-    : resolveEditorCliCommand(trimmed, platform, fileExists)
+    : resolveEditorCliCommand(trimmed, platform, fileExists, options.homePath)
 }
 
 function startExternalEditorProcess(launchSpec: ExternalEditorLaunchSpec): ChildProcess {
@@ -277,36 +337,13 @@ function startExternalEditorProcess(launchSpec: ExternalEditorLaunchSpec): Child
     }
   )
   if (!launchSpec.hideWindowsConsole) {
-    // process-host hides consoles; Windows terminal editors need a visible console.
+    // process-host hides consoles; Windows terminal editors need a visible console, GUI apps a visible first window.
     return spawn(spawnCmd, spawnArgs, { ...detachedOptions, windowsHide: false })
   }
   return spawnProcess({ program: spawnCmd, args: spawnArgs, ...detachedOptions })
 }
 
 export async function launchExternalEditor(launchSpec: ExternalEditorLaunchSpec): Promise<void> {
-  await new Promise<void>((resolvePromise, rejectPromise) => {
-    const child = startExternalEditorProcess(launchSpec)
-    let settled = false
-    function cleanup(): void {
-      child.off('error', onError)
-      child.off('spawn', onSpawn)
-    }
-    function settle(callback: () => void): void {
-      if (settled) {
-        return
-      }
-      settled = true
-      cleanup()
-      callback()
-    }
-    function onError(error: Error): void {
-      settle(() => rejectPromise(error))
-    }
-    function onSpawn(): void {
-      child.unref()
-      settle(resolvePromise)
-    }
-    child.once('error', onError)
-    child.once('spawn', onSpawn)
-  })
+  const child = startExternalEditorProcess(await showWindowsGuiExecutableWindow(launchSpec))
+  await waitForEditorStart(child, launchSpec.kind === 'shell' && process.platform !== 'win32')
 }

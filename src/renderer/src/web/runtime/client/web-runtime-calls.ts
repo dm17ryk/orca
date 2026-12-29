@@ -23,24 +23,36 @@ import {
   runtimeCallQueuePool,
   updateEnvironmentFromResponse
 } from './web-runtime-session'
+import { gitWriteRpcResponseTimeoutMs } from '#shared/git/commands/git-write-rpc-timeout'
+import type { RpcResultByMethod } from '#shared/rpc-contract/rpc-result-by-method'
+import type { RpcSendParams } from '#shared/rpc-contract/rpc-send-params'
+import type {
+  ParamsThen,
+  TypedReplyMethod,
+  UntypedReplyMethod
+} from '#shared/rpc-contract/rpc-typed-call'
 import { RUNTIME_CONNECTION_CHANGED_MESSAGE } from './web-runtime-request-registry'
 
 export type WebRuntimeResultCaller = <TResult>(
   method: string,
   params?: unknown,
-  timeoutMs?: number
+  timeoutMs?: number,
+  responseTimeoutMs?: number
 ) => Promise<TResult>
 
 export type WebRuntimeEnvelopeCaller = <TResult>(
   method: string,
   params?: unknown,
-  timeoutMs?: number
+  timeoutMs?: number,
+  responseTimeoutMs?: number
 ) => Promise<RuntimeRpcResponse<TResult>>
 
 export async function callRuntimeEnvelope<TResult = unknown>(
   method: string,
   params?: unknown,
-  timeoutMs?: number
+  timeoutMs?: number,
+  responseTimeoutMs = gitWriteRpcResponseTimeoutMs(method),
+  beforeSend?: () => void
 ): Promise<RuntimeRpcResponse<TResult>> {
   const environment = requireActiveEnvironment()
   if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
@@ -53,7 +65,12 @@ export async function callRuntimeEnvelope<TResult = unknown>(
       if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
         return Promise.resolve(manuallyDisconnectedResponse(environment))
       }
-      return getClientForEnvironment(environment).call(method, params, { timeoutMs })
+      beforeSend?.()
+      return getClientForEnvironment(environment).call(method, params, {
+        beforeSend,
+        timeoutMs,
+        ...(responseTimeoutMs !== undefined ? { responseTimeoutMs } : {})
+      })
     },
     0,
     undefined,
@@ -99,11 +116,13 @@ async function probeRuntimeStatus(
   client: RuntimeClient,
   params: unknown,
   timeoutMs: number | undefined,
-  force?: true
+  force?: true,
+  signal?: AbortSignal
 ): Promise<RuntimeRpcResponse<unknown>> {
   const epoch = client.connectionEpoch
   const response = await client.call('status.get', params, {
     timeoutMs,
+    signal,
     ...(force ? { force } : {})
   })
   const runtimeId = responseRuntimeId(response)
@@ -120,22 +139,38 @@ async function callPinnedToRuntime(
   params: unknown,
   timeoutMs: number | undefined,
   expectedEnvironmentRuntimeId: string | undefined,
-  forceStatusProbe?: true
+  forceStatusProbe?: true,
+  callOptions?: { signal?: AbortSignal; onDispatched?: () => void; responseTimeoutMs?: number }
 ): Promise<RuntimeRpcResponse<unknown>> {
   if (method === 'status.get') {
-    return probeRuntimeStatus(client, params, timeoutMs, forceStatusProbe)
+    return probeRuntimeStatus(client, params, timeoutMs, forceStatusProbe, callOptions?.signal)
   }
   if (expectedEnvironmentRuntimeId === undefined) {
-    return client.call(method, params, { timeoutMs })
+    return client.call(method, params, {
+      timeoutMs,
+      ...(callOptions?.responseTimeoutMs !== undefined
+        ? { responseTimeoutMs: callOptions.responseTimeoutMs }
+        : {}),
+      signal: callOptions?.signal,
+      onDispatched: callOptions?.onDispatched
+    })
   }
   if (probedConnections.get(client)?.epoch !== client.connectionEpoch) {
-    await probeRuntimeStatus(client, undefined, timeoutMs)
+    await probeRuntimeStatus(client, undefined, timeoutMs, undefined, callOptions?.signal)
   }
   const probed = probedConnections.get(client)
   if (probed?.runtimeId !== expectedEnvironmentRuntimeId) {
     throw new RuntimeConnectionChangedBeforeSendError(RUNTIME_CONNECTION_CHANGED_MESSAGE)
   }
-  return client.call(method, params, { timeoutMs, expectedConnectionEpoch: probed.epoch })
+  return client.call(method, params, {
+    timeoutMs,
+    ...(callOptions?.responseTimeoutMs !== undefined
+      ? { responseTimeoutMs: callOptions.responseTimeoutMs }
+      : {}),
+    signal: callOptions?.signal,
+    expectedConnectionEpoch: probed.epoch,
+    onDispatched: callOptions?.onDispatched
+  })
 }
 
 export async function callEnvironmentEnvelope<TResult = unknown>(
@@ -145,7 +180,8 @@ export async function callEnvironmentEnvelope<TResult = unknown>(
   timeoutMs?: number,
   expectedEnvironmentPairingRevision?: number,
   expectedEnvironmentRuntimeId?: string,
-  forceStatusProbe?: true
+  forceStatusProbe?: true,
+  callOptions?: { signal?: AbortSignal; onDispatched?: () => void; responseTimeoutMs?: number }
 ): Promise<RuntimeRpcResponse<TResult>> {
   const environment = resolveEnvironment(selector)
   const assertPairing = () => assertEnvironmentPairing(selector, expectedEnvironmentPairingRevision)
@@ -167,11 +203,12 @@ export async function callEnvironmentEnvelope<TResult = unknown>(
         params,
         timeoutMs,
         expectedEnvironmentRuntimeId,
-        forceStatusProbe
+        forceStatusProbe,
+        callOptions
       )
     },
     0,
-    undefined,
+    callOptions?.signal,
     params
   )
   if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
@@ -181,19 +218,48 @@ export async function callEnvironmentEnvelope<TResult = unknown>(
   return response as RuntimeRpcResponse<TResult>
 }
 
+export async function callRuntimeResult<Method extends TypedReplyMethod>(
+  method: Method,
+  ...rest: ParamsThen<
+    RpcSendParams<Method>,
+    [timeoutMs?: number, responseTimeoutMs?: number, beforeSend?: () => void]
+  >
+): Promise<RpcResultByMethod[Method]>
+export async function callRuntimeResult<TResult, Method extends string = string>(
+  method: UntypedReplyMethod<Method, string>,
+  params?: unknown,
+  timeoutMs?: number,
+  responseTimeoutMs?: number,
+  beforeSend?: () => void
+): Promise<TResult>
 export async function callRuntimeResult<TResult>(
   method: string,
   params?: unknown,
-  timeoutMs?: number
+  timeoutMs?: number,
+  responseTimeoutMs?: number,
+  beforeSend?: () => void
 ): Promise<TResult> {
-  return unwrapRuntimeRpcResult(await callRuntimeEnvelope<TResult>(method, params, timeoutMs))
+  return unwrapRuntimeRpcResult(
+    await callRuntimeEnvelope<TResult>(method, params, timeoutMs, responseTimeoutMs, beforeSend)
+  )
 }
 
+type OwnedResult<TResult> = { result: TResult; hostId: ExecutionHostId; environmentId: string }
+
+export async function callRuntimeResultWithOwner<Method extends TypedReplyMethod>(
+  method: Method,
+  ...rest: ParamsThen<RpcSendParams<Method>, [timeoutMs?: number]>
+): Promise<OwnedResult<RpcResultByMethod[Method]>>
+export async function callRuntimeResultWithOwner<TResult, Method extends string = string>(
+  method: UntypedReplyMethod<Method, string>,
+  params?: unknown,
+  timeoutMs?: number
+): Promise<OwnedResult<TResult>>
 export async function callRuntimeResultWithOwner<TResult>(
   method: string,
   params?: unknown,
   timeoutMs?: number
-): Promise<{ result: TResult; hostId: ExecutionHostId; environmentId: string }> {
+): Promise<OwnedResult<TResult>> {
   const environmentId = requireActiveEnvironment().id
   const result = await callRuntimeResult<TResult>(method, params, timeoutMs)
   return { result, hostId: toRuntimeExecutionHostId(environmentId), environmentId }
@@ -248,6 +314,7 @@ export const callWebRuntimeEnvironment: PreloadApi['runtimeEnvironments']['call'
   method,
   params,
   timeoutMs,
+  responseTimeoutMs,
   expectedEnvironmentPairingRevision,
   expectedEnvironmentRuntimeId
 }) =>
@@ -257,7 +324,9 @@ export const callWebRuntimeEnvironment: PreloadApi['runtimeEnvironments']['call'
     params,
     timeoutMs,
     expectedEnvironmentPairingRevision,
-    expectedEnvironmentRuntimeId
+    expectedEnvironmentRuntimeId,
+    undefined,
+    responseTimeoutMs !== undefined ? { responseTimeoutMs } : undefined
   )
 
 export const getWebRuntimeStatus: PreloadApi['runtimeEnvironments']['getStatus'] = ({
