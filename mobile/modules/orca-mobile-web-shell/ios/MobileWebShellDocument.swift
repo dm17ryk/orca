@@ -12,7 +12,7 @@ private let networkBlockRules = """
   """
 
 /// Compiled once per launch and shared by every view, so later mounts load without waiting; main thread only.
-private enum NetworkBlockRuleList {
+internal enum NetworkBlockRuleList {
   private static var compiled: WKContentRuleList?
 
   /// Synchronous once compiled in this process; nil means isolation is unavailable.
@@ -40,12 +40,15 @@ private enum NetworkBlockRuleList {
   }
 }
 
-/// CSP fences fetch/XHR; document-start script blocks unobservable WebSocket and service-worker APIs.
+/// CSP fences fetch/XHR; document-start script blocks unobservable WebSocket, WebRTC and service-worker APIs.
 /// Match Android; both non-configurable and non-writable prevent page replacement.
 private let networkApiBlocker = """
   (function(){
   var deny=function(){throw new TypeError('Network access is disabled')};
   try{Object.defineProperty(globalThis,'WebSocket',{value:deny,configurable:false,writable:false})}catch(_){}
+  try{Object.defineProperty(globalThis,'RTCPeerConnection',{value:deny,configurable:false,writable:false})}catch(_){}
+  try{Object.defineProperty(globalThis,'webkitRTCPeerConnection',{value:deny,configurable:false,writable:false})}catch(_){}
+  try{Object.defineProperty(globalThis,'mozRTCPeerConnection',{value:deny,configurable:false,writable:false})}catch(_){}
   try{Object.defineProperty(Navigator.prototype,'serviceWorker',{get:function(){return undefined},configurable:false})}catch(_){}
   try{Object.defineProperty(navigator,'serviceWorker',{value:undefined,configurable:false,writable:false})}catch(_){}
   })();
@@ -75,8 +78,12 @@ private let bridgeDeliver = """
   """
 
 private final class MobileWebShellSchemeHandler: NSObject, WKURLSchemeHandler {
-  /// Read up-to-10-MiB assets off WebKit’s main-thread scheme callbacks.
-  private let readQueue = DispatchQueue(label: "dev.orca.mobile-web-shell.read")
+  /// Read up-to-10-MiB assets concurrently off WebKit's main-thread scheme callbacks; liveTasks stays main-thread only.
+  private let readQueue = DispatchQueue(
+    label: "dev.orca.mobile-web-shell.read",
+    qos: .userInitiated,
+    attributes: .concurrent
+  )
   /// Main-thread live-task set prevents stopped-task delivery’s uncatchable Objective-C exception.
   private var liveTasks: Set<ObjectIdentifier> = []
 
@@ -235,6 +242,8 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
 
   override init() {
     let configuration = WKWebViewConfiguration()
+    // Keep iPadOS on mobile viewport and touch semantics instead of desktop mode's viewport-ignoring mouse simulation.
+    configuration.defaultWebpagePreferences.preferredContentMode = .mobile
     configuration.allowsInlineMediaPlayback = true
     configuration.mediaTypesRequiringUserActionForPlayback = .all
     // WebKit cannot disable DOM storage/databases; isolate with a non-persistent store, per-session origin and unmount destruction.
@@ -254,6 +263,10 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     webView.backgroundColor = .clear
     webView.scrollView.backgroundColor = .clear
     webView.scrollView.contentInsetAdjustmentBehavior = .never
+    // Root document is full-viewport (body overflow:hidden); prevent outer rubber-banding while inner scrollers keep bounce.
+    webView.scrollView.bounces = false
+    // One view on screen may claim the status-bar tap, or iOS gives it to none: MobileWebShellStatusBarTap has it.
+    webView.scrollView.scrollsToTop = false
     hideKeyboardAccessoryBar(of: webView)
     ignoreKeyboardNotifications(in: webView)
     for name in [
@@ -428,6 +441,11 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
         promise.reject(MobileWebShellBridgeDeliveryFailedException(error.localizedDescription))
       }
     }
+  }
+
+  /// The page scrolls its own content; one built before it could has no such function.
+  func statusBarTapped() {
+    webView.evaluateJavaScript("if(typeof globalThis.__orcaStatusBarTap==='function'){globalThis.__orcaStatusBarTap()}")
   }
 
   /// A frame from the shell itself, to the frame that spoke; nothing waits on its delivery.

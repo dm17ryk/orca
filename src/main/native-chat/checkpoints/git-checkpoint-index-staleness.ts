@@ -3,9 +3,16 @@ import path from 'node:path'
 import {
   buildCheckpointEnv,
   CHECKPOINT_INDEX_CONFIG,
+  NO_UNTRACKED_CACHE,
   runCheckpointGit,
   type CheckpointGitTarget
 } from './git-checkpoint-env'
+import {
+  disableLfsFilterConfigArgs,
+  isGitAttributesPath,
+  listLfsFilteredPaths
+} from './git-checkpoint-lfs-filters'
+import { listUnopenedFolders } from './git-checkpoint-unread-files'
 
 const LIST_MAX_BUFFER = 16 * 1024 * 1024
 
@@ -105,11 +112,14 @@ export async function noLongerStaged(
 export async function isCaptureIndexUnchanged(input: {
   target: CheckpointGitTarget
   location: CaptureIndexLocation
-  readFingerprint: () => Promise<string>
+  readFingerprint: () => Promise<{ fingerprint: string; lfsFilters: string[] }>
   topLevel: string
   prefix: string
   head: string
   tree: string
+  /** The folders Git could not open for the checkpoint that would be used again. */
+  readUnopenedFolders: () => Promise<string[]>
+  onDiffersFromHead?: () => void
 }): Promise<boolean> {
   try {
     const meta = parseCaptureIndexMeta(
@@ -119,15 +129,24 @@ export async function isCaptureIndexUnchanged(input: {
       !meta ||
       meta.tree !== input.tree ||
       meta.scope !== input.location.scope ||
-      meta.cwd !== input.location.cwd ||
-      meta.fingerprint !== (await input.readFingerprint())
+      meta.cwd !== input.location.cwd
     ) {
       return false
     }
+    const { fingerprint, lfsFilters } = await input.readFingerprint()
+    if (meta.fingerprint !== fingerprint) {
+      return false
+    }
+    const gitArgs = [...CHECKPOINT_INDEX_CONFIG, ...disableLfsFilterConfigArgs(lfsFilters)]
+    const env = buildCheckpointEnv({
+      GIT_INDEX_FILE: path.join(input.location.directory, `index.${meta.tree}`),
+      GIT_OPTIONAL_LOCKS: '0'
+    })
     const status = await runCheckpointGit(
       input.target,
       [
-        ...CHECKPOINT_INDEX_CONFIG,
+        ...gitArgs,
+        ...NO_UNTRACKED_CACHE,
         'status',
         '--porcelain=v2',
         '--branch',
@@ -138,16 +157,31 @@ export async function isCaptureIndexUnchanged(input: {
         '--',
         '.'
       ],
-      {
-        env: buildCheckpointEnv({
-          GIT_INDEX_FILE: path.join(input.location.directory, `index.${meta.tree}`),
-          GIT_OPTIONAL_LOCKS: '0'
-        }),
-        maxBuffer: LIST_MAX_BUFFER
-      }
+      { env, maxBuffer: LIST_MAX_BUFFER }
     )
+    const unopened = await listUnopenedFolders({
+      target: input.target,
+      env,
+      gitArgs,
+      stderr: status.stderr
+    })
+    if (unopened.length > 0) {
+      const known = new Set(await input.readUnopenedFolders())
+      if (unopened.some((folder) => !known.has(folder))) {
+        return false
+      }
+    }
+    // A file as last captured, but not as in HEAD. Only the clean-tree check updates a changed submodule.
+    if (
+      lfsFilters.length === 0 &&
+      /(?:^|\0)1 M\. N/.test(status.stdout) &&
+      !/(?:^|\0)1 .. S/.test(status.stdout)
+    ) {
+      input.onDiffersFromHead?.()
+    }
     let head: string | undefined
     const added: string[] = []
+    const worktreeDirty: string[] = []
     for (const record of status.stdout.split('\0')) {
       if (record === '') {
         continue
@@ -159,8 +193,12 @@ export async function isCaptureIndexUnchanged(input: {
         continue
       }
       if (record.startsWith('? ')) {
-        if (record.slice(2).startsWith(input.prefix)) {
-          return false
+        const entryPath = record.slice(2)
+        if (entryPath.startsWith(input.prefix)) {
+          if (lfsFilters.length === 0) {
+            return false
+          }
+          worktreeDirty.push(entryPath)
         }
         continue
       }
@@ -177,7 +215,10 @@ export async function isCaptureIndexUnchanged(input: {
         continue
       }
       if (state[1] !== '.') {
-        return false
+        if (lfsFilters.length === 0) {
+          return false
+        }
+        worktreeDirty.push(entryPath)
       }
       // Treat staged deletions as a cache miss so validation never spans two distinct workspace states.
       if (state[0] === 'D') {
@@ -193,6 +234,19 @@ export async function isCaptureIndexUnchanged(input: {
     }
     if (head !== input.head) {
       return false
+    }
+    if (worktreeDirty.length > 0) {
+      if (worktreeDirty.some((entryPath) => isGitAttributesPath(entryPath))) {
+        return false
+      }
+      const lfsDirty = await listLfsFilteredPaths(
+        { ...input.target, cwd: input.topLevel },
+        worktreeDirty,
+        lfsFilters
+      )
+      if (worktreeDirty.some((entryPath) => !lfsDirty.has(entryPath))) {
+        return false
+      }
     }
     if (added.length === 0) {
       return true

@@ -1,9 +1,9 @@
-import type { Dirent } from 'node:fs'
-import { chmod, copyFile, link, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { chmod, link, mkdir, readdir, rename, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { runCheckpointGit, type CheckpointGitTarget } from './git-checkpoint-env'
+import { hasErrorCode } from '../../../shared/errors/errno-code'
+import { CheckpointDiskSpaceError, gitObjectsBytes } from './git-checkpoint-disk-space'
 
-async function exists(filePath: string): Promise<boolean> {
+export async function exists(filePath: string): Promise<boolean> {
   try {
     await stat(filePath)
     return true
@@ -12,91 +12,9 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
-function errorCode(error: unknown): unknown {
-  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
-}
-
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     throw signal.reason ?? new Error('Checkpoint object publication aborted')
-  }
-}
-
-async function listFilesRecursive(
-  dir: string,
-  prefix = '',
-  signal?: AbortSignal
-): Promise<string[]> {
-  throwIfAborted(signal)
-  let entries: Dirent[]
-  try {
-    entries = await readdir(dir, { withFileTypes: true })
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') {
-      return []
-    }
-    throw error
-  }
-  const files: string[] = []
-  for (const entry of entries) {
-    throwIfAborted(signal)
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
-    if (entry.isDirectory()) {
-      files.push(...(await listFilesRecursive(path.join(dir, entry.name), relative, signal)))
-    } else {
-      files.push(relative)
-    }
-  }
-  return files
-}
-
-/** Publish LFS objects written into the private capture storage before publishing the checkpoint ref. */
-export async function publishPrivateLfsObjects(input: {
-  target: CheckpointGitTarget
-  gitCommonDir: string
-  privateLfs: string
-  token: string
-}): Promise<void> {
-  const signal = input.target.signal
-  throwIfAborted(signal)
-  const source = path.join(input.privateLfs, 'objects')
-  const entries = (await listFilesRecursive(source, '', signal)).filter((entry) =>
-    /^[0-9a-f]{2}[\\/][0-9a-f]{2}[\\/][0-9a-f]{64}$/.test(entry)
-  )
-  if (entries.length === 0) {
-    return
-  }
-  const configured = await runCheckpointGit(
-    input.target,
-    ['config', '--null', '--get', 'lfs.storage'],
-    { allowNonZeroExit: true }
-  )
-  const configuredStorage = configured.stdout.split('\0', 1)[0] ?? ''
-  const storage = path.resolve(input.gitCommonDir, configuredStorage || 'lfs')
-  for (const entry of entries) {
-    throwIfAborted(signal)
-    const from = path.join(source, entry)
-    const to = path.join(storage, 'objects', entry)
-    if (await exists(to)) {
-      continue
-    }
-    await mkdir(path.dirname(to), { recursive: true })
-    const partial = `${to}.${input.token}`
-    try {
-      await rename(from, to)
-    } catch (error) {
-      if (await exists(to)) {
-        continue
-      }
-      try {
-        await copyFile(from, partial)
-        await rename(partial, to)
-      } catch {
-        throw error
-      } finally {
-        await rm(partial, { force: true }).catch(() => {})
-      }
-    }
   }
 }
 
@@ -104,7 +22,7 @@ async function linkObjectFile(from: string, to: string): Promise<void> {
   try {
     await link(from, to)
   } catch (error) {
-    if (errorCode(error) === 'EEXIST') {
+    if (hasErrorCode(error, 'EEXIST')) {
       return
     }
     if (await exists(to)) {
@@ -118,8 +36,12 @@ async function linkObjectFile(from: string, to: string): Promise<void> {
 export async function publishPrivateGitObjects(
   privateObjects: string,
   sharedObjects: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mayStore?: (bytes: number) => boolean
 ): Promise<void> {
+  if (mayStore && !mayStore(await gitObjectsBytes(privateObjects, signal))) {
+    throw new CheckpointDiskSpaceError('background passes stored too much for this workspace')
+  }
   throwIfAborted(signal)
   const directories = (await readdir(privateObjects)).filter(
     (entry) => entry === 'pack' || /^[0-9a-f]{2}$/.test(entry)
@@ -134,7 +56,7 @@ export async function publishPrivateGitObjects(
         const sourceStat = await stat(source)
         await chmod(destination, sourceStat.mode & 0o7777).catch(() => {})
       } catch (error) {
-        if (errorCode(error) !== 'EEXIST') {
+        if (!hasErrorCode(error, 'EEXIST')) {
           throw error
         }
       }
