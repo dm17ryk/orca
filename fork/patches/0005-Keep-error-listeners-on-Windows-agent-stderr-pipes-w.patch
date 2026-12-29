@@ -1,15 +1,9 @@
-From 4eae0ff61036e5a53256922bb94e403f74e43e27 Mon Sep 17 00:00:00 2001
+From b38fc808ad908dbc1b42a63c5bbd087b8ad7ebda Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:41 +0200
-Subject: [PATCH 05/15] Keep error listeners on Windows agent stderr pipes
+Subject: [PATCH 05/14] Keep error listeners on Windows agent stderr pipes
  while running (stablyai/orca#54802)
 
----
- .../provider-process/provider-stderr-tail.ts  |   8 +-
- ...s-job-suspended-child-stderr-repro.test.ts | 149 ++++++++++++++++++
- .../windows/windows-job-suspended-child.ts    |  13 +-
- 3 files changed, 166 insertions(+), 4 deletions(-)
- create mode 100644 src/main/windows/windows-job-suspended-child-stderr-repro.test.ts
 
 diff --git a/src/main/provider-process/provider-stderr-tail.ts b/src/main/provider-process/provider-stderr-tail.ts
 index 7d7393fdf98..4ab844154dd 100644
@@ -38,7 +32,7 @@ index 7d7393fdf98..4ab844154dd 100644
        : null
 diff --git a/src/main/windows/windows-job-suspended-child-stderr-repro.test.ts b/src/main/windows/windows-job-suspended-child-stderr-repro.test.ts
 new file mode 100644
-index 00000000000..ec5f81a1a56
+index 00000000000..318de0eff67
 --- /dev/null
 +++ b/src/main/windows/windows-job-suspended-child-stderr-repro.test.ts
 @@ -0,0 +1,149 @@
@@ -125,7 +119,7 @@ index 00000000000..ec5f81a1a56
 +      fakeApi,
 +      {},
 +      { program: 'codex', args: [], cwd: dir, env: {}, stdio: ['pipe', 'pipe', 'pipe'] },
-+      pipePrefix
++      { pipePrefix }
 +    )
 +    expect(suspended).not.toBeNull()
 +    if (!suspended) {
@@ -222,6 +216,3 @@ index 77d075f8ca5..56083f1dba7 100644
          socket.off('error', failed)
          pending -= 1
          if (pending === 0) {
--- 
-2.56.1.windows.2
-

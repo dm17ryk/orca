@@ -1,55 +1,12 @@
-From 139240e9db4d5decd88c4025e6809b8431ff2894 Mon Sep 17 00:00:00 2001
+From 4e3ad46ccc482ff8cce8e59c6f9f8d5dd335abd7 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH 10/15] fix(workspace-cleanup): scheduled runs delete only when
+Subject: [PATCH 10/14] fix(workspace-cleanup): scheduled runs delete only when
  the person turns on unattended deletion (stablyai/orca#59655)
 
----
- .../accounts/automatic-switch-reason.ts       |   2 +-
- .../construction/runtime-store-contract.ts    |   1 +
- .../client-state/host-setting-writers.test.ts |   6 +-
- .../server/relayed-browser-settings.test.ts   |   3 +-
- ...ace-cleanup-checked-deletion-guard.test.ts | 121 ++++++++++
- .../workspace-cleanup-checked-deletion.ts     |  19 +-
- .../workspace-cleanup-enabled-rules.ts        |  39 +++-
- .../cleanup/workspace-cleanup-removal-step.ts |   9 +-
- .../cleanup/workspace-cleanup-runner.ts       |   9 +-
- ...ce-cleanup-unattended-guard-midrun.test.ts | 214 ++++++++++++++++++
- ...workspace-cleanup-unattended-guard.test.ts | 124 ++++++++++
- .../workspace-cleanup-unattended-guard.ts     |  53 +++++
- .../WorkspaceCleanupSettingsPane.tsx          |  14 +-
- .../workspace-cleanup-activity-rows.tsx       |   4 +-
- .../workspace-cleanup-protection-section.tsx  |   6 +-
- .../workspace-cleanup-run-labels.ts           |   5 +
- .../workspace-cleanup-settings-search.ts      |  21 ++
- ...kspace-cleanup-unattended-deletion-row.tsx |  59 +++++
- src/renderer/src/i18n/locales/de.json         |   5 +-
- src/renderer/src/i18n/locales/en.json         |   5 +-
- src/renderer/src/i18n/locales/es.json         |   5 +-
- src/renderer/src/i18n/locales/fr.json         |   5 +-
- src/renderer/src/i18n/locales/ja.json         |   5 +-
- src/renderer/src/i18n/locales/ko.json         |   7 +-
- src/renderer/src/i18n/locales/pt.json         |   5 +-
- src/renderer/src/i18n/locales/ru.json         |   5 +-
- src/renderer/src/i18n/locales/tr.json         |   5 +-
- src/renderer/src/i18n/locales/zh-Hant.json    |   5 +-
- src/renderer/src/i18n/locales/zh.json         |   7 +-
- .../automatic-account-switch-provider-map.ts  |  16 ++
- .../settings/default-global-settings.ts       |   1 +
- src/shared/settings/host-owned-settings.ts    |  19 +-
- .../workspace-cleanup-evaluation.ts           |   1 +
- .../workspace-cleanup-policy.ts               |   2 +
- .../workspace-cleanup-verdict-labels.ts       |   3 +-
- 35 files changed, 762 insertions(+), 48 deletions(-)
- create mode 100644 src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
- create mode 100644 src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
- create mode 100644 src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts
- create mode 100644 src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.ts
- create mode 100644 src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-unattended-deletion-row.tsx
- create mode 100644 src/shared/settings/automatic-account-switch-provider-map.ts
 
 diff --git a/src/main/providers/accounts/automatic-switch-reason.ts b/src/main/providers/accounts/automatic-switch-reason.ts
-index 1d5a1c6094e..40cd917be76 100644
+index 5018c0ccc55..9d5762b470d 100644
 --- a/src/main/providers/accounts/automatic-switch-reason.ts
 +++ b/src/main/providers/accounts/automatic-switch-reason.ts
 @@ -6,10 +6,10 @@ import {
@@ -62,25 +19,25 @@ index 1d5a1c6094e..40cd917be76 100644
  } from '../../../shared/settings/host-owned-settings'
 +import { restoreAutomaticAccountSwitchProviderMap } from '../../../shared/settings/automatic-account-switch-provider-map'
  import { samePausedAccountIds } from '../../../shared/settings/paused-accounts'
+ import type { AgentSessionRecord } from '#shared/agent-session/lifecycle/agent-session-record'
  import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
- import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 diff --git a/src/main/runtime/construction/runtime-store-contract.ts b/src/main/runtime/construction/runtime-store-contract.ts
-index 9ce979c5d38..4b5b2e21189 100644
+index a69c78441df..353240b4143 100644
 --- a/src/main/runtime/construction/runtime-store-contract.ts
 +++ b/src/main/runtime/construction/runtime-store-contract.ts
-@@ -181,6 +181,7 @@ export type RuntimeStore = {
-     nestedWorkerMaxDepth?: GlobalSettings['nestedWorkerMaxDepth']
-     orchestrationWorkerAutoReleaseEnabled?: GlobalSettings['orchestrationWorkerAutoReleaseEnabled']
-     orchestrationCoordinatorApprovalsEnabled?: GlobalSettings['orchestrationCoordinatorApprovalsEnabled']
+@@ -153,6 +153,7 @@ export type RuntimeStore = {
+     automaticAccountSwitchFloors?: GlobalSettings['automaticAccountSwitchFloors']
+     managedAccountDisplayNames?: GlobalSettings['managedAccountDisplayNames']
+     codexSessionSourceHome?: GlobalSettings['codexSessionSourceHome']
 +    workspaceCleanupUnattendedDeletion?: GlobalSettings['workspaceCleanupUnattendedDeletion']
      workspaceDir: string
      nestWorkspaces: boolean
      workspaceDirHistory?: GlobalSettings['workspaceDirHistory']
 diff --git a/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts b/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts
-index 23b833ec27b..eb48109a400 100644
+index bcd4356c7e3..a8fbec9af63 100644
 --- a/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts
 +++ b/src/main/runtime/rpc/methods/client-state/host-setting-writers.test.ts
-@@ -44,7 +44,8 @@ const before = {
+@@ -45,7 +45,8 @@ const before = {
    agentSkillSharingEnabled: false,
    nestedWorkerMaxDepth: 4,
    orchestrationWorkerAutoReleaseEnabled: true,
@@ -89,8 +46,8 @@ index 23b833ec27b..eb48109a400 100644
 +  workspaceCleanupUnattendedDeletion: false
  }
  const after = {
-   terminalScopeHistoryByWorktree: false,
-@@ -52,7 +53,8 @@ const after = {
+   codexTerminalServerIsolation: false,
+@@ -54,7 +55,8 @@ const after = {
    agentSkillSharingEnabled: true,
    nestedWorkerMaxDepth: 9,
    orchestrationWorkerAutoReleaseEnabled: false,
@@ -101,7 +58,7 @@ index 23b833ec27b..eb48109a400 100644
  const paired = { kind: 'runtime-paired', grants: [] } as const
  const person = [ORCHESTRATION_PERSON_APPROVALS_CLIENT_CAPABILITY]
 diff --git a/src/main/runtime/rpc/server/relayed-browser-settings.test.ts b/src/main/runtime/rpc/server/relayed-browser-settings.test.ts
-index c592d3d9b9e..3a58ecb11fb 100644
+index 6236b88ae57..76eb361342a 100644
 --- a/src/main/runtime/rpc/server/relayed-browser-settings.test.ts
 +++ b/src/main/runtime/rpc/server/relayed-browser-settings.test.ts
 @@ -48,7 +48,8 @@ const written = {
@@ -116,14 +73,15 @@ index c592d3d9b9e..3a58ecb11fb 100644
  /** The Windows desktop's sync list for one laptop, seen from a browser tab and from its app. */
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
 new file mode 100644
-index 00000000000..29600282278
+index 00000000000..911a8ca956d
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion-guard.test.ts
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,128 @@
 +import { describe, expect, it } from 'vitest'
 +import type { WorkspaceCleanupRunTrigger } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 +import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
 +import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
++import { WorkspaceLifecycleQueue } from '../../runtime/workspaces/lifecycle/workspace-lifecycle-queue'
 +import { deleteCheckedWorkspace } from './workspace-cleanup-checked-deletion'
 +import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
 +import {
@@ -154,9 +112,14 @@ index 00000000000..29600282278
 +  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the checked deletion only calls these members here.
 +  const runtime = {
 +    getExistingOrchestrationDb: () => null,
-+    archiveManagedWorktree: async (selector: string) => {
-+      archived.push(selector)
-+      return { branch: 'feature' }
++    parts: {
++      workspaces: {
++        workspaceLifecycle: new WorkspaceLifecycleQueue(),
++        archiveManagedWorktree: async (selector: string) => {
++          archived.push(selector)
++          return { branch: 'feature' }
++        }
++      }
 +    }
 +  } as unknown as OrcaRuntimeService
 +  const store = partialRuntimeStore({
@@ -175,6 +138,7 @@ index 00000000000..29600282278
 +      readRun: () => ({ status: 'ok', run: undefined }),
 +      recurringTargetWorktreeIds: new Set()
 +    }),
++    now: () => 0,
 +    mayDelete: () => mayDeleteWorkspacesOnTrigger({ settings: store.getSettings(), trigger })
 +  })
 +  return { outcome, archived }
@@ -242,12 +206,12 @@ index 00000000000..29600282278
 +  })
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
-index 530e17272b0..a223f11f3e7 100644
+index b7855d5b05c..c2f424c1b49 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-checked-deletion.ts
-@@ -109,8 +109,10 @@ export async function deleteCheckedWorkspace(args: {
-   readAutomationIndex: () => BotAutomationIndex
-   now: () => number
+@@ -116,8 +116,10 @@ export async function deleteCheckedWorkspace(args: {
+   /** Nobody asked for this run: `git worktree remove` looks into every linked folder, so it waits. */
+   unattended?: boolean
    signal?: AbortSignal
 +  /** Re-read right before Git removes the checkout; false holds it (the unattended safety switch). */
 +  mayDelete?: () => boolean
@@ -257,7 +221,7 @@ index 530e17272b0..a223f11f3e7 100644
    const { worktreeId, repoId, path, executionHostId } = workspace.ref
    const selector = `id:${worktreeId}`
    // Cleanup only collects checkouts owned by this execution host.
-@@ -172,10 +174,20 @@ export async function deleteCheckedWorkspace(args: {
+@@ -183,6 +185,14 @@ export async function deleteCheckedWorkspace(args: {
      if (automationIndex.recurringTargetWorktreeIds.has(worktreeId)) {
        throw new WorkspaceCleanupHold('bot-workspace-shared')
      }
@@ -271,16 +235,19 @@ index 530e17272b0..a223f11f3e7 100644
 +    assertMayDelete()
      // A terminal can resume while removal waits for its turn and does its Git checks; read it again last.
      const beforePtyStop = async (): Promise<void> => {
-       const evidence = await readWorkspaceCleanupRemovalEvidence(runtime, worktreeId)
+       const members = readWorktreeMetaForHost(store, worktreeId, hostId)?.taskFolderMembers
+@@ -208,6 +218,8 @@ export async function deleteCheckedWorkspace(args: {
+         worktreeId
+       )
        assertCleanupRunning(signal)
 +      // Removal waits for its turn, so read the switch again here too.
 +      assertMayDelete()
        if (!evidence) {
          throw new WorkspaceCleanupHold('terminal-unknown')
        }
-@@ -245,7 +257,10 @@ export async function deleteCheckedWorkspace(args: {
-   } catch (error) {
-     // A veto must reject the queued command so it does not settle as a completed deletion.
+@@ -286,7 +298,10 @@ export async function deleteCheckedWorkspace(args: {
+       return { outcome: 'kept', keepCause: 'locked-by-git', keptOnRecheck: true }
+     }
      if (error instanceof WorkspaceCleanupHold) {
 -      return { outcome: 'kept', keepCause: error.keepCause, keptOnRecheck: true }
 +      // The safety switch is a setting, not evidence found on re-check: report it as the partition does.
@@ -288,13 +255,13 @@ index 530e17272b0..a223f11f3e7 100644
 +        ? { outcome: 'kept', keepCause: error.keepCause }
 +        : { outcome: 'kept', keepCause: error.keepCause, keptOnRecheck: true }
      }
-     return { outcome: 'failed', error: describeRemovalError(error) }
-   }
+     return tagCleanupFailure(
+       { outcome: 'failed', error: describeRemovalError(error) },
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts b/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts
-index 442d633ef9e..35aaa53eb3b 100644
+index 5ad06e3b0a8..b6b6a6fd395 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-enabled-rules.ts
-@@ -24,6 +24,7 @@ import type {
+@@ -25,6 +25,7 @@ import type {
    WorkspaceCleanupRowDetails,
    WorkspaceCleanupRun,
    WorkspaceCleanupRunRow,
@@ -302,15 +269,15 @@ index 442d633ef9e..35aaa53eb3b 100644
    WorkspaceCleanupWorkspaceRef
  } from '../../../shared/workspace-cleanup/workspace-cleanup-run'
  import { listWorkspaceCleanupOwnedRepos } from './workspace-cleanup-rules-state'
-@@ -47,6 +48,7 @@ import {
+@@ -48,6 +49,7 @@ import {
  } from './workspace-cleanup-run-history'
- import type { BotAutomationIndex } from './workspace-cleanup-bot-automation-index'
- import type { WorkspaceCleanupGitEvidencePass } from '../../ipc/workspace-cleanup/workspace-cleanup-git-evidence-reuse'
+ import type { BotAutomationIndex } from './scan/workspace-cleanup-bot-automation-index'
+ import type { WorkspaceCleanupGitEvidencePass } from './scan/workspace-cleanup-git-evidence-reuse'
 +import { mayDeleteWorkspacesOnTrigger } from './workspace-cleanup-unattended-guard'
  
  export type DecidedCleanupWorkspace = {
    workspace: WorkspaceCleanupWorkspace
-@@ -54,18 +56,45 @@ export type DecidedCleanupWorkspace = {
+@@ -55,18 +57,45 @@ export type DecidedCleanupWorkspace = {
    evaluation: WorkspaceCleanupEvaluation
  }
  
@@ -361,19 +328,48 @@ index 442d633ef9e..35aaa53eb3b 100644
        continue
      }
      keptRows.push({ ...ref, ...keptRunOutcome(evaluation) })
+diff --git a/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts
+index ac81fe6e522..84134597e43 100644
+--- a/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts
++++ b/src/main/workspaces/cleanup/workspace-cleanup-progress.test.ts
+@@ -368,6 +368,7 @@ it('never removes a dirty workspace that a saved answer calls clean', async () =
+         getProjects: () => [],
+         getRepos: () => [repo],
+         getSettings: () => ({
++          workspaceCleanupUnattendedDeletion: true,
+           workspaceCleanupPolicy: {
+             ...getDefaultWorkspaceCleanupRules(),
+             merged: { enabled: true }
+diff --git a/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts b/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts
+index 806f70e87eb..be7f45becd4 100644
+--- a/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts
++++ b/src/main/workspaces/cleanup/workspace-cleanup-removal-scenario.test-fixture.ts
+@@ -210,7 +210,11 @@ export async function runCleanupScenario(args: {
+   const store = partialRuntimeStore({
+     getProjects: () => [],
+     getRepos: () => [repo],
+-    ...(args.rules ? { getSettings: () => ({ workspaceCleanupPolicy: args.rules }) } : {}),
++    // A run nobody started deletes only once the person opted in.
++    getSettings: () => ({
++      workspaceCleanupUnattendedDeletion: true,
++      ...(args.rules ? { workspaceCleanupPolicy: args.rules } : {})
++    }),
+     getWorktreeMeta: () => undefined,
+     getWorkspaceSession: () => ({
+       ...getDefaultWorkspaceSession(),
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts b/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
-index 16d937c1c14..24e5ec51f16 100644
+index 82888763572..c591a41e98f 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-removal-step.ts
-@@ -36,6 +36,7 @@ import {
+@@ -31,6 +31,7 @@ import {
    createPassBotAutomationIndex,
    type BotAutomationIndex
- } from './workspace-cleanup-bot-holds'
+ } from './scan/workspace-cleanup-bot-holds'
 +import { createFolderDeletionGuards } from './workspace-cleanup-unattended-guard'
  
  /** The evaluator's verdict plus the checks only a live host can make; any doubt keeps the workspace. */
  async function decideWorkspaceCleanup(
-@@ -153,6 +154,8 @@ export type CleanupRemovalTarget<TRef> = {
+@@ -148,6 +149,8 @@ export type CleanupRemovalTarget<TRef> = {
    workspace: WorkspaceCleanupWorkspace
    ref: TRef
    reason: NonNullable<WorkspaceCleanupRunRow['reason']>
@@ -382,7 +378,7 @@ index 16d937c1c14..24e5ec51f16 100644
  }
  
  type FolderRecheckResult =
-@@ -206,12 +209,13 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
+@@ -202,12 +205,13 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
        }
      }
      const folderRechecks = new Map<string, FolderRecheckResult>()
@@ -397,21 +393,21 @@ index 16d937c1c14..24e5ec51f16 100644
        if (signal?.aborted) {
          break
        }
-@@ -298,7 +302,8 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
+@@ -297,7 +301,8 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
+         ...args,
+         workspace: entry.workspace,
          recheck: entry.evaluation,
-         readAutomationIndex,
-         now: args.now,
--        signal
-+        signal,
+-        readAutomationIndex
++        readAutomationIndex,
 +        mayDelete: deletionGuardFor(folderKey, mayDelete)
        })
        if (folderKey && outcome.outcome !== 'removed' && outcome.outcome !== 'archived') {
          folderRechecks.delete(folderKey)
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts b/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
-index 3547b131688..5188afa01ac 100644
+index 7352963bdd4..4752e805ee0 100644
 --- a/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-runner.ts
-@@ -25,7 +25,7 @@ import {
+@@ -26,7 +26,7 @@ import {
    hasNewCleanupEntry,
    isWorkspaceCleanupRulesChangeEvent,
    listEnabledWorkspaceCleanupRules,
@@ -420,7 +416,7 @@ index 3547b131688..5188afa01ac 100644
    resolveWorkspaceCleanupPreviewInput,
    type DecidedCleanupWorkspace
  } from './workspace-cleanup-enabled-rules'
-@@ -267,8 +267,11 @@ export class WorkspaceCleanupRunner {
+@@ -266,8 +266,11 @@ export class WorkspaceCleanupRunner {
                onlyWorktreeIds: only?.ids
              })
            : []
@@ -432,14 +428,14 @@ index 3547b131688..5188afa01ac 100644
 +        this.deps.store,
 +        trigger
        )
+       ;[trRem, trKept] = [removals, keptRows]
        rows.push(...keptRows)
-       pass?.commit(keptIds)
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
 new file mode 100644
-index 00000000000..753da851325
+index 00000000000..effc6263d2e
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard-midrun.test.ts
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,231 @@
 +import { mkdtempSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -450,9 +446,12 @@ index 00000000000..753da851325
 +  WorkspaceCleanupRunTrigger
 +} from '../../../shared/workspace-cleanup/workspace-cleanup-run'
 +import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
++import type * as WorktreeRecords from '../../git/worktrees/catalog/worktree-list-from-records'
 +import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
++import { WorkspaceLifecycleQueue } from '../../runtime/workspaces/lifecycle/workspace-lifecycle-queue'
 +import type { DecidedCleanupWorkspace } from './workspace-cleanup-enabled-rules'
 +import type * as RunEvidence from './workspace-cleanup-run-evidence'
++import type * as TerminalActivity from './workspace-cleanup-terminal-activity'
 +import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
 +import { WorkspaceCleanupRunner } from './workspace-cleanup-runner'
 +
@@ -462,8 +461,14 @@ index 00000000000..753da851325
 +  ...(await importOriginal<typeof RunEvidence>()),
 +  collectWorkspaceCleanupWorkspaces: async () => recheck.workspaces
 +}))
-+vi.mock('./workspace-cleanup-terminal-activity', () => ({
++vi.mock('./workspace-cleanup-terminal-activity', async (importOriginal) => ({
++  ...(await importOriginal<typeof TerminalActivity>()),
 +  readWorkspaceCleanupTerminalActivity: async () => 'idle'
++}))
++// The made-up repo path has no checkout to read, which would hold every unattended removal.
++vi.mock('../../git/worktrees/catalog/worktree-list-from-records', async (importOriginal) => ({
++  ...(await importOriginal<typeof WorktreeRecords>()),
++  mayWorktreeWorkStartDistro: async () => false
 +}))
 +vi.mock('./workspace-cleanup-removal-sizes', () => ({ measureRemovalSizes: async () => {} }))
 +// Keeps the test independent of chat databases in this machine's real profile.
@@ -550,15 +555,23 @@ index 00000000000..753da851325
 +    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pass only reads these members.
 +    runtime: {
 +      onClientEvent: () => () => {},
-+      notifyWorkspaceCleanupRunFinished: () => {},
 +      getExistingOrchestrationDb: () => {
 +        turnOff('before-first-removal')
 +        return null
 +      },
-+      removeManagedWorktree: async (selector: string) => {
-+        deleted.push(selector)
-+        turnOff('after-first-removal')
-+        return {}
++      parts: {
++        events: { notifyWorkspaceCleanupRunFinished: () => {} },
++        queries: {
++          listTerminals: async () => ({ terminals: [], totalCount: 0, truncated: false })
++        },
++        workspaces: {
++          workspaceLifecycle: new WorkspaceLifecycleQueue(),
++          removeManagedWorktree: async (selector: string) => {
++            deleted.push(selector)
++            turnOff('after-first-removal')
++            return {}
++          }
++        }
 +      }
 +    } as unknown as OrcaRuntimeService,
 +    store,
@@ -656,7 +669,7 @@ index 00000000000..753da851325
 +})
 diff --git a/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts
 new file mode 100644
-index 00000000000..cb7a33b6954
+index 00000000000..c5cdea3fdcf
 --- /dev/null
 +++ b/src/main/workspaces/cleanup/workspace-cleanup-unattended-guard.test.ts
 @@ -0,0 +1,124 @@
@@ -724,7 +737,7 @@ index 00000000000..cb7a33b6954
 +    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the run only reads these members.
 +    runtime: {
 +      onClientEvent: () => () => {},
-+      notifyWorkspaceCleanupRunFinished: () => {}
++      parts: { events: { notifyWorkspaceCleanupRunFinished: () => {} } }
 +    } as unknown as OrcaRuntimeService,
 +    store,
 +    historyDirectory
@@ -844,7 +857,7 @@ index 00000000000..c5eb409da3a
 +  )
 +}
 diff --git a/src/renderer/src/components/settings/workspace-cleanup/WorkspaceCleanupSettingsPane.tsx b/src/renderer/src/components/settings/workspace-cleanup/WorkspaceCleanupSettingsPane.tsx
-index c79c3812b48..53188aba13f 100644
+index ff3a413b4af..927b9b74494 100644
 --- a/src/renderer/src/components/settings/workspace-cleanup/WorkspaceCleanupSettingsPane.tsx
 +++ b/src/renderer/src/components/settings/workspace-cleanup/WorkspaceCleanupSettingsPane.tsx
 @@ -16,6 +16,7 @@ import { WorkspaceCleanupAutomaticSection } from './workspace-cleanup-automatic-
@@ -855,7 +868,7 @@ index c79c3812b48..53188aba13f 100644
  import { summarizeMatches } from './workspace-cleanup-preview-matches'
  import { WorkspaceCleanupRuleRows } from './workspace-cleanup-rule-rows'
  import {
-@@ -134,7 +135,10 @@ export function WorkspaceCleanupSettingsPane({
+@@ -135,7 +136,10 @@ export function WorkspaceCleanupSettingsPane({
      search.automationRuns,
      search.orchestrationWorkers
    ])
@@ -867,7 +880,7 @@ index c79c3812b48..53188aba13f 100644
    const showActivity = matchesSettingsSearch(query, [search.activity])
  
    const ruleRows = (
-@@ -197,7 +201,13 @@ export function WorkspaceCleanupSettingsPane({
+@@ -199,7 +203,13 @@ export function WorkspaceCleanupSettingsPane({
                    : { kind: 'disable-ignored-files', ruleTitle: search.keepIgnoredFiles.title }
              })
            }}
@@ -883,19 +896,19 @@ index c79c3812b48..53188aba13f 100644
        {showActivity ? <WorkspaceCleanupActivitySection hostReport={hostReport} /> : null}
        {changeDialog}
 diff --git a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-activity-rows.tsx b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-activity-rows.tsx
-index 8130b802583..d4a9a99c0f7 100644
+index 9098293ec88..9b20251f630 100644
 --- a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-activity-rows.tsx
 +++ b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-activity-rows.tsx
-@@ -16,6 +16,7 @@ import {
-   GitPullRequest,
+@@ -17,6 +17,7 @@ import {
    Loader,
    Pin,
+   PowerOff,
 +  ShieldCheck,
    SquareTerminal,
    type LucideIcon
  } from 'lucide-react'
-@@ -52,7 +53,8 @@ const KEEP_CAUSE_ICONS: Partial<Record<WorkspaceCleanupKeepCause, LucideIcon>> =
-   'git-unknown': CircleHelp,
+@@ -55,7 +56,8 @@ const KEEP_CAUSE_ICONS: Partial<Record<WorkspaceCleanupKeepCause, LucideIcon>> =
+   'wsl-stopped': PowerOff,
    'archive-unavailable': Archive,
    'archive-script': Archive,
 -  removing: Loader
@@ -935,10 +948,10 @@ index a0b1a042e83..51db31bcb8b 100644
    )
  }
 diff --git a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-run-labels.ts b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-run-labels.ts
-index b6f968d7bf3..338fcf9b119 100644
+index a865892b2e0..36322ae6b37 100644
 --- a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-run-labels.ts
 +++ b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-run-labels.ts
-@@ -120,6 +120,11 @@ export function formatCleanupKeepCause(
+@@ -124,6 +124,11 @@ export function formatCleanupKeepCause(
        )
      case 'rules-off':
        return t('components.settings.workspaceCleanup.keep.rulesOff', 'No rule on')
@@ -951,12 +964,12 @@ index b6f968d7bf3..338fcf9b119 100644
    // A newer host can send a cause this build has no label for; the CLI's words beat nothing.
    return formatWorkspaceCleanupKeepCause(cause)
 diff --git a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-settings-search.ts b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-settings-search.ts
-index 3e8972d38cb..b32dff898b8 100644
+index 0328c5af49a..293129ad734 100644
 --- a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-settings-search.ts
 +++ b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-settings-search.ts
-@@ -176,6 +176,27 @@ export const getWorkspaceCleanupSettingsSearchParts = createLocalizedCatalog(
-           })
-         ]
+@@ -153,6 +153,21 @@ export const getWorkspaceCleanupSettingsSearchParts = createLocalizedCatalog(
+           ['components.settings.workspaceCleanup.search.envFile', '.env', { englishOnly: true }]
+         ])
        },
 +      unattendedDeletion: {
 +        title: translate(
@@ -967,24 +980,18 @@ index 3e8972d38cb..b32dff898b8 100644
 +          'components.settings.workspaceCleanup.protection.unattendedDeletionDescription',
 +          'Off: runs at launch, after updates, every hour and after a rule change only list what your rules match. Run rules now still deletes.'
 +        ),
-+        keywords: [
++        keywords: searchKeywords([
 +          ...cleanupKeywords(),
-+          ...translateSearchKeyword(
-+            'components.settings.workspaceCleanup.search.protection',
-+            'protection'
-+          ),
-+          ...translateSearchKeyword(
-+            'components.settings.workspaceCleanup.search.automatic',
-+            'automatic'
-+          )
-+        ]
++          ['components.settings.workspaceCleanup.search.protection', 'protection'],
++          ['components.settings.workspaceCleanup.search.automatic', 'automatic']
++        ])
 +      },
        activity: {
          title: translate('components.settings.workspaceCleanup.activity.title', 'Activity'),
          description: translate(
 diff --git a/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-unattended-deletion-row.tsx b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-unattended-deletion-row.tsx
 new file mode 100644
-index 00000000000..cf70664443d
+index 00000000000..f780fcf2581
 --- /dev/null
 +++ b/src/renderer/src/components/settings/workspace-cleanup/workspace-cleanup-unattended-deletion-row.tsx
 @@ -0,0 +1,59 @@
@@ -993,7 +1000,7 @@ index 00000000000..cf70664443d
 +import { getLocalExecutionHostLabel } from '../../../../../shared/execution-host/execution-host'
 +import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
 +import { SearchableSetting } from '../section-layout/SearchableSetting'
-+import type { SettingsHostScope } from '../host-scope/settings-host-scope'
++import type { SettingsHostScope } from '@/runtime/hosts/selection/settings-host-scope'
 +import {
 +  getHostSettingUnsupportedNote,
 +  getHostSettingUpdateFailedMessage,
@@ -1048,33 +1055,35 @@ index 00000000000..cf70664443d
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 6143d3b31f7..4787c1d7ed7 100644
+index 10a685a1ba2..fda193b1f9d 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -26216,7 +26216,9 @@
+@@ -26559,7 +26559,9 @@
            "keepIgnoredFiles": "Arbeitsbereiche mit ignorierten Dateien behalten",
            "keepIgnoredFilesDescription": "Schützt abgeschlossene Bot-Arbeitsbereiche, node_modules und Build-Ausgaben nicht. Gelöschte .env- und lokale Konfigurationsdateien lassen sich nicht wiederherstellen.",
            "alwaysKeptLabel": "Immer behalten",
--          "alwaysKeptList": "Angeheftete Arbeitsbereiche, laufende Agenten oder Terminals, ungespeicherte Editor-Änderungen, nicht committete Änderungen, nicht gepushte Commits."
-+          "alwaysKeptList": "Angeheftete Arbeitsbereiche, laufende Agenten oder Terminals, ungespeicherte Editor-Änderungen, nicht committete Änderungen, nicht gepushte Commits.",
+-          "alwaysKeptList": "Angeheftete Arbeitsbereiche, laufende Agenten oder Terminals, ungespeicherte Editor-Änderungen, nicht committete Änderungen und nicht gepushte Commits (Bot-Arbeitsbereiche auf einem benannten Branch behalten ihren Branch)."
++          "alwaysKeptList": "Angeheftete Arbeitsbereiche, laufende Agenten oder Terminals, ungespeicherte Editor-Änderungen, nicht committete Änderungen und nicht gepushte Commits (Bot-Arbeitsbereiche auf einem benannten Branch behalten ihren Branch).",
 +          "unattendedDeletion": "Geplante Bereinigung darf Arbeitsbereiche löschen",
 +          "unattendedDeletionDescription": "Aus: Läufe beim Start, nach Updates, stündlich und nach einer Regeländerung listen nur auf, was deine Regeln treffen. „Regeln jetzt ausführen“ löscht weiterhin."
          },
          "activity": {
            "loadFailed": "Aktivität konnte nicht geladen werden: {{error}}",
-@@ -26284,6 +26286,7 @@
-           "notRemovable": "Hauptarbeitsbereich oder Ordnerprojekt",
-           "projectOff": "Bereinigung für dieses Projekt deaktiviert",
-           "rulesOff": "Keine Regel aktiv",
-+          "unattendedDeletionOff": "Automatisches Löschen ist aus",
-           "withDetail": "{{cause}} · {{detail}}",
+@@ -26632,7 +26634,8 @@
            "botWorkActive": "Bot-Arbeit noch aktiv",
            "botWorkspaceShared": "Wird noch von einem Bot benötigt",
+           "botStorageUnverified": "Bot-Status konnte nicht überprüft werden",
+-          "openPr": "Pull Request noch offen"
++          "openPr": "Pull Request noch offen",
++          "unattendedDeletionOff": "Automatisches Löschen ist aus"
+         },
+         "trigger": {
+           "startup": "Beim Start",
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index bfd0dccc889..d32e1024021 100644
+index d15ce193e44..99effedd018 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -26294,7 +26294,9 @@
+@@ -26637,7 +26637,9 @@
            "keepIgnoredFiles": "Keep workspaces with ignored files",
            "keepIgnoredFilesDescription": "Doesn’t protect finished bot workspaces, node_modules or build output. Deleted .env and local config files can’t be recovered.",
            "alwaysKeptLabel": "Always kept",
@@ -1085,7 +1094,7 @@ index bfd0dccc889..d32e1024021 100644
          },
          "activity": {
            "loadFailed": "Couldn't load activity: {{error}}",
-@@ -26362,6 +26364,7 @@
+@@ -26706,6 +26708,7 @@
            "notRemovable": "Main workspace or folder project",
            "projectOff": "Cleanup off for this project",
            "rulesOff": "No rule on",
@@ -1094,79 +1103,85 @@ index bfd0dccc889..d32e1024021 100644
            "botWorkActive": "Bot work still active",
            "botWorkspaceShared": "Still needed by a bot",
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 1eebbd93e66..3f3bf753c5b 100644
+index cc6860f7ec7..5aa2f22350e 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -25447,7 +25447,9 @@
+@@ -25688,7 +25688,9 @@
            "keepIgnoredFiles": "Conservar espacios de trabajo con archivos ignorados",
            "keepIgnoredFilesDescription": "No protege los espacios de trabajo de bots finalizados, node_modules ni la salida de compilación. Los archivos .env y de configuración local eliminados no se pueden recuperar.",
            "alwaysKeptLabel": "Siempre se conservan",
--          "alwaysKeptList": "Espacios de trabajo fijados, agentes o terminales en ejecución, cambios sin guardar en el editor, cambios sin confirmar y confirmaciones sin enviar."
-+          "alwaysKeptList": "Espacios de trabajo fijados, agentes o terminales en ejecución, cambios sin guardar en el editor, cambios sin confirmar y confirmaciones sin enviar.",
+-          "alwaysKeptList": "Espacios de trabajo fijados, agentes o terminales en ejecución, cambios sin guardar en el editor, cambios sin confirmar y commits sin enviar (los espacios de trabajo de un bot en una rama con nombre conservan su rama)."
++          "alwaysKeptList": "Espacios de trabajo fijados, agentes o terminales en ejecución, cambios sin guardar en el editor, cambios sin confirmar y commits sin enviar (los espacios de trabajo de un bot en una rama con nombre conservan su rama).",
 +          "unattendedDeletion": "Permitir que la limpieza programada elimine espacios de trabajo",
 +          "unattendedDeletionDescription": "Desactivado: las ejecuciones al iniciar, tras actualizaciones, cada hora y tras cambiar una regla solo enumeran lo que coincide con tus reglas. «Ejecutar reglas ahora» sigue eliminando."
          },
          "activity": {
            "loadFailed": "No se pudo cargar la actividad: {{error}}",
-@@ -25520,6 +25522,7 @@
-           "notRemovable": "Espacio de trabajo principal o proyecto de carpeta",
-           "projectOff": "Limpieza desactivada para este proyecto",
-           "rulesOff": "Ninguna regla activada",
-+          "unattendedDeletionOff": "Eliminación automática desactivada",
-           "withDetail": "{{cause}} · {{detail}}",
+@@ -25766,7 +25768,8 @@
            "botWorkActive": "Trabajo del bot todavía activo",
            "botWorkspaceShared": "Todavía lo necesita un bot",
+           "botStorageUnverified": "No se pudo verificar el estado del bot",
+-          "openPr": "Pull request todavía abierto"
++          "openPr": "Pull request todavía abierto",
++          "unattendedDeletionOff": "Eliminación automática desactivada"
+         },
+         "trigger": {
+           "startup": "Al iniciar",
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 1a997d311eb..6f286febe65 100644
+index cfa9e295338..cbe623077de 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -26237,7 +26237,9 @@
+@@ -26495,7 +26495,9 @@
            "keepIgnoredFiles": "Conserver les espaces de travail contenant des fichiers ignorés",
            "keepIgnoredFilesDescription": "Ne protège pas les espaces de travail de bots terminés, node_modules ni les sorties de build. Les fichiers .env et de configuration locale supprimés sont irrécupérables.",
            "alwaysKeptLabel": "Toujours conservés",
--          "alwaysKeptList": "Espaces de travail épinglés, agents ou terminaux en cours d'exécution, modifications non enregistrées dans l'éditeur, modifications non validées, commits non poussés."
-+          "alwaysKeptList": "Espaces de travail épinglés, agents ou terminaux en cours d'exécution, modifications non enregistrées dans l'éditeur, modifications non validées, commits non poussés.",
+-          "alwaysKeptList": "Espaces de travail épinglés, agents ou terminaux en cours d'exécution, modifications non enregistrées dans l'éditeur, modifications non validées et commits non poussés (les espaces de travail de bot sur une branche nommée conservent leur branche)."
++          "alwaysKeptList": "Espaces de travail épinglés, agents ou terminaux en cours d'exécution, modifications non enregistrées dans l'éditeur, modifications non validées et commits non poussés (les espaces de travail de bot sur une branche nommée conservent leur branche).",
 +          "unattendedDeletion": "Autoriser le nettoyage planifié à supprimer des espaces de travail",
 +          "unattendedDeletionDescription": "Désactivé : les exécutions au lancement, après les mises à jour, toutes les heures et après un changement de règle listent seulement ce que vos règles ciblent. « Exécuter les règles maintenant » supprime toujours."
          },
          "activity": {
            "loadFailed": "Impossible de charger l'activité : {{error}}",
-@@ -26310,6 +26312,7 @@
-           "notRemovable": "Espace de travail principal ou projet de dossier",
-           "projectOff": "Nettoyage désactivé pour ce projet",
-           "rulesOff": "Aucune règle activée",
-+          "unattendedDeletionOff": "Suppression automatique désactivée",
-           "withDetail": "{{cause}} · {{detail}}",
+@@ -26573,7 +26575,8 @@
            "botWorkActive": "Travail du bot toujours en cours",
            "botWorkspaceShared": "Encore nécessaire à un bot",
+           "botStorageUnverified": "Impossible de vérifier l’état du bot",
+-          "openPr": "Pull request encore ouverte"
++          "openPr": "Pull request encore ouverte",
++          "unattendedDeletionOff": "Suppression automatique désactivée"
+         },
+         "trigger": {
+           "startup": "Au démarrage",
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index fe34021d652..167de9e75c8 100644
+index 0f589290ca9..bdf067048cc 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -25217,7 +25217,9 @@
+@@ -25476,7 +25476,9 @@
            "keepIgnoredFiles": "Git の無視対象ファイルがあるワークスペースを保持",
            "keepIgnoredFilesDescription": "完了したボットのワークスペース、node_modules、ビルド出力は保護しません。削除した .env やローカル設定ファイルは復元できません。",
            "alwaysKeptLabel": "常に保持",
--          "alwaysKeptList": "ピン留めしたワークスペース、実行中の Agent やターミナル、エディターの未保存の変更、未コミットの変更、未プッシュのコミット。"
-+          "alwaysKeptList": "ピン留めしたワークスペース、実行中の Agent やターミナル、エディターの未保存の変更、未コミットの変更、未プッシュのコミット。",
+-          "alwaysKeptList": "ピン留めしたワークスペース、実行中の Agent やターミナル、エディターの未保存の変更、未コミットの変更、未プッシュのコミット（名前付きブランチ上のボットワークスペースはブランチを保持します）。"
++          "alwaysKeptList": "ピン留めしたワークスペース、実行中の Agent やターミナル、エディターの未保存の変更、未コミットの変更、未プッシュのコミット（名前付きブランチ上のボットワークスペースはブランチを保持します）。",
 +          "unattendedDeletion": "スケジュールされたクリーンアップでワークスペースの削除を許可",
 +          "unattendedDeletionDescription": "オフ: 起動時、アップデート後、毎時、ルール変更後の実行では、ルールに一致するものを一覧表示するだけです。「今すぐルールを実行」では引き続き削除されます。"
          },
          "keep": {
            "folderWorkspaceSibling": "このワークスペースの別のリポジトリが使用中",
-@@ -25234,6 +25236,7 @@
-           "recentlyActive": "過去 1 時間以内に使用",
-           "removing": "削除処理中",
-           "rulesOff": "有効なルールなし",
-+          "unattendedDeletionOff": "自動削除はオフです",
-           "terminalRunning": "ターミナルでプロセスが実行中",
-           "terminalUnknown": "ターミナルの状態が不明",
-           "uncommittedChanges": "未コミットの変更",
+@@ -25504,7 +25506,8 @@
+           "botWorkActive": "ボットの作業がまだ進行中",
+           "botWorkspaceShared": "ボットがまだ必要としています",
+           "botStorageUnverified": "ボットの状態を確認できませんでした",
+-          "openPr": "PR がまだオープン"
++          "openPr": "PR がまだオープン",
++          "unattendedDeletionOff": "自動削除はオフです"
+         },
+         "trigger": {
+           "startup": "起動時",
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index e546277b940..14962a2269d 100644
+index ae2cb3df6b3..862bcd10358 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -25132,7 +25132,9 @@
+@@ -25393,7 +25393,9 @@
            "keepIgnoredFiles": "무시된 파일이 있는 워크스페이스 유지",
            "keepIgnoredFilesDescription": "완료된 봇 워크스페이스, node_modules 또는 빌드 결과물은 보호하지 않습니다. 삭제된 .env와 로컬 설정 파일은 복구할 수 없습니다.",
            "alwaysKeptLabel": "항상 유지",
@@ -1177,7 +1192,7 @@ index e546277b940..14962a2269d 100644
          },
          "activity": {
            "loadFailed": "활동을 불러올 수 없습니다: {{error}}",
-@@ -25204,7 +25206,8 @@
+@@ -25466,7 +25468,8 @@
            "botWorkActive": "봇 작업이 아직 진행 중",
            "botWorkspaceShared": "봇에서 아직 필요함",
            "botStorageUnverified": "봇 상태를 확인할 수 없음",
@@ -1188,10 +1203,10 @@ index e546277b940..14962a2269d 100644
          "trigger": {
            "startup": "시작 시",
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 68d0b3c607d..1d404629398 100644
+index 61f17b5ba40..0bfea968150 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -27579,7 +27579,9 @@
+@@ -27902,7 +27902,9 @@
            "keepIgnoredFiles": "Manter espaços de trabalho com arquivos ignorados",
            "keepIgnoredFilesDescription": "Não protege espaços de trabalho de bots concluídos, node_modules nem saídas de build. Arquivos .env e configurações locais excluídos não podem ser recuperados.",
            "alwaysKeptLabel": "Sempre mantidos",
@@ -1202,7 +1217,7 @@ index 68d0b3c607d..1d404629398 100644
          },
          "activity": {
            "loadFailed": "Não foi possível carregar a atividade: {{error}}",
-@@ -27652,6 +27654,7 @@
+@@ -27976,6 +27978,7 @@
            "notRemovable": "Espaço de trabalho principal ou projeto de pasta",
            "projectOff": "Limpeza desativada para este projeto",
            "rulesOff": "Nenhuma regra ativada",
@@ -1211,10 +1226,10 @@ index 68d0b3c607d..1d404629398 100644
            "botWorkActive": "Trabalho do bot ainda em andamento",
            "botWorkspaceShared": "Ainda é necessário para um bot",
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 89181b963b3..679cc59757f 100644
+index b848941f73a..cee120d40fc 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -27206,7 +27206,9 @@
+@@ -27518,7 +27518,9 @@
            "keepIgnoredFiles": "Сохранять рабочие пространства с игнорируемыми файлами",
            "keepIgnoredFilesDescription": "Не защищает завершённые рабочие пространства ботов, node_modules и результаты сборки. Удалённые .env и локальные файлы конфигурации нельзя восстановить.",
            "alwaysKeptLabel": "Всегда сохраняются",
@@ -1225,7 +1240,7 @@ index 89181b963b3..679cc59757f 100644
          },
          "activity": {
            "loadFailed": "Не удалось загрузить активность: {{error}}",
-@@ -27284,6 +27286,7 @@
+@@ -27597,6 +27599,7 @@
            "notRemovable": "Основное рабочее пространство или проект-папка",
            "projectOff": "Очистка для этого проекта выключена",
            "rulesOff": "Нет включённых правил",
@@ -1234,10 +1249,10 @@ index 89181b963b3..679cc59757f 100644
            "botStorageUnverified": "Не удалось проверить состояние Bot",
            "botWorkActive": "Bot ещё работает",
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index f923538080c..750ad9e6cb0 100644
+index e9e607f93c3..f030780a914 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -26242,7 +26242,9 @@
+@@ -26582,7 +26582,9 @@
            "keepIgnoredFiles": "Yok sayılan dosyalar içeren çalışma alanlarını koru",
            "keepIgnoredFilesDescription": "Tamamlanmış bot çalışma alanlarını, node_modules veya derleme çıktılarını korumaz. Silinen .env ve yerel yapılandırma dosyaları kurtarılamaz.",
            "alwaysKeptLabel": "Her zaman korunur",
@@ -1248,7 +1263,7 @@ index f923538080c..750ad9e6cb0 100644
          },
          "activity": {
            "loadFailed": "Etkinlik yüklenemedi: {{error}}",
-@@ -26310,6 +26312,7 @@
+@@ -26651,6 +26653,7 @@
            "notRemovable": "Ana çalışma alanı veya klasör tabanlı proje",
            "projectOff": "Bu projede temizleme kapalı",
            "rulesOff": "Etkin kural yok",
@@ -1257,33 +1272,35 @@ index f923538080c..750ad9e6cb0 100644
            "botWorkActive": "Botun işi hâlâ sürüyor",
            "botWorkspaceShared": "Bir botun hâlâ ihtiyacı var",
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index de813723340..835df583f11 100644
+index 14ca667f7f4..5f0589632d4 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -26184,7 +26184,9 @@
+@@ -26544,7 +26544,9 @@
            "keepIgnoredFiles": "有 Git 忽略的檔案時保留工作區",
-           "keepIgnoredFilesDescription": "不保護已完成工作的機器人工作區、node_modules 或建置輸出。已刪除的 .env 與本機設定檔案無法復原。",
+           "keepIgnoredFilesDescription": "不保護已完成工作的 bot 工作區、node_modules 或建置輸出。已刪除的 .env 與本機設定檔案無法復原。",
            "alwaysKeptLabel": "一律保留",
--          "alwaysKeptList": "已固定的工作區、執行中的代理程式或終端機、編輯器中未儲存的變更、未提交的變更、未推送的提交。"
-+          "alwaysKeptList": "已固定的工作區、執行中的代理程式或終端機、編輯器中未儲存的變更、未提交的變更、未推送的提交。",
+-          "alwaysKeptList": "已固定的工作區、執行中的代理程式或終端機、編輯器中未儲存的變更、未提交的變更，以及未推送的提交（位於具名分支的 bot 工作區會保留其分支）。"
++          "alwaysKeptList": "已固定的工作區、執行中的代理程式或終端機、編輯器中未儲存的變更、未提交的變更，以及未推送的提交（位於具名分支的 bot 工作區會保留其分支）。",
 +          "unattendedDeletion": "允許排程清理刪除工作區",
 +          "unattendedDeletionDescription": "關閉時：啟動時、更新後、每小時以及變更規則後的執行只會列出規則符合的項目。「立即執行規則」仍會刪除。"
          },
          "activity": {
            "loadFailed": "無法載入活動記錄：{{error}}",
-@@ -26252,6 +26254,7 @@
-           "notRemovable": "主工作區或資料夾專案",
-           "projectOff": "此專案已關閉清理",
-           "rulesOff": "未開啟任何規則",
-+          "unattendedDeletionOff": "自動刪除已關閉",
-           "withDetail": "{{cause}} · {{detail}}",
-           "botWorkActive": "機器人工作仍在進行中",
-           "botWorkspaceShared": "機器人仍需要使用",
+@@ -26617,7 +26619,8 @@
+           "botWorkActive": "Bot 工作仍在進行中",
+           "botWorkspaceShared": "Bot 仍需要使用",
+           "botStorageUnverified": "無法驗證 bot 狀態",
+-          "openPr": "PR 仍為開啟狀態"
++          "openPr": "PR 仍為開啟狀態",
++          "unattendedDeletionOff": "自動刪除已關閉"
+         },
+         "trigger": {
+           "startup": "啟動時",
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 2c53d2cd25d..212fc9bee5b 100644
+index ca1bc483eda..f1c25a8183a 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -25132,7 +25132,9 @@
+@@ -25407,7 +25407,9 @@
            "keepIgnoredFiles": "保留含有被忽略文件的工作区",
            "keepIgnoredFilesDescription": "不保护已完成的 bot 工作区、node_modules 或构建产物。已删除的 .env 和本地配置文件无法恢复。",
            "alwaysKeptLabel": "始终保留",
@@ -1294,7 +1311,7 @@ index 2c53d2cd25d..212fc9bee5b 100644
          },
          "activity": {
            "loadFailed": "无法加载活动记录：{{error}}",
-@@ -25204,7 +25206,8 @@
+@@ -25480,7 +25482,8 @@
            "botWorkActive": "bot 工作仍在进行",
            "botWorkspaceShared": "bot 仍需使用",
            "botStorageUnverified": "无法验证 bot 状态",
@@ -1327,10 +1344,10 @@ index 00000000000..cc034cf8768
 +  return Object.keys(next).length > 0 ? next : undefined
 +}
 diff --git a/src/shared/settings/default-global-settings.ts b/src/shared/settings/default-global-settings.ts
-index 7b9ca06b9fa..03512b29807 100644
+index a0e4087e56c..922f6f16d22 100644
 --- a/src/shared/settings/default-global-settings.ts
 +++ b/src/shared/settings/default-global-settings.ts
-@@ -172,6 +172,7 @@ export function buildDefaultSettings(args: {
+@@ -176,6 +176,7 @@ export function buildDefaultSettings(args: {
      nestedWorkerMaxDepthDefaultedToFour: true,
      orchestrationWorkerAutoReleaseEnabled: true,
      orchestrationCoordinatorApprovalsEnabled: false,
@@ -1339,10 +1356,10 @@ index 7b9ca06b9fa..03512b29807 100644
      showSkillsButton: false,
      showPluginsButton: true,
 diff --git a/src/shared/settings/host-owned-settings.ts b/src/shared/settings/host-owned-settings.ts
-index ec27161a85c..07758d0606f 100644
+index 94cce57889b..3100186570a 100644
 --- a/src/shared/settings/host-owned-settings.ts
 +++ b/src/shared/settings/host-owned-settings.ts
-@@ -89,19 +89,6 @@ export function readAutomaticAccountSwitchHandledCuts(
+@@ -91,19 +91,6 @@ export function readAutomaticAccountSwitchHandledCuts(
    const raw = settings.automaticAccountSwitchHandledCuts?.[provider]
    return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
  }
@@ -1362,23 +1379,15 @@ index ec27161a85c..07758d0606f 100644
  export function nextAutomaticAccountSwitchState(
    settings: AutomaticAccountSwitchSettings,
    provider: AutomaticAccountSwitchProvider,
-@@ -176,6 +163,7 @@ const HostOwnedSettingsSchema = z.object({
+@@ -206,6 +193,7 @@ const HOST_OWNED_SETTINGS = {
    // The host that runs a worker answers its permission prompts, so the value must live there.
-   orchestrationCoordinatorApprovalsEnabled: z.boolean(),
-   experimentalSlackQuestionCards: z.boolean(),
-+  workspaceCleanupUnattendedDeletion: z.boolean(),
-   giteaApiBaseUrl: z.string().nullable()
- } satisfies { [K in keyof GlobalSettings]?: z.ZodType<Exclude<GlobalSettings[K], undefined>> })
- 
-@@ -219,6 +207,7 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
-   orchestrationWorkerAutoReleaseEnabled: true,
-   orchestrationCoordinatorApprovalsEnabled: false,
-   experimentalSlackQuestionCards: false,
-+  workspaceCleanupUnattendedDeletion: false,
-   giteaApiBaseUrl: null
- }
- 
-@@ -246,7 +235,9 @@ export const PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS: readonly HostOwnedSettingKey
+   orchestrationCoordinatorApprovalsEnabled: hostSwitch(false),
+   experimentalSlackQuestionCards: hostSwitch(false),
++  workspaceCleanupUnattendedDeletion: hostSwitch(false),
+   // The host that owns the clone does the repacking.
+   experimentalShallowCloneRepack: hostSwitch(false),
+   giteaApiBaseUrl: hostSetting(() => z.string().nullable(), null)
+@@ -257,7 +245,9 @@ export const PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS: readonly HostOwnedSettingKey
    'nestedWorkerMaxDepth',
    'orchestrationWorkerAutoReleaseEnabled',
    // Lets an agent allow a worker's permission prompt, so no agent, CLI, phone or browser may turn it on.
@@ -1388,12 +1397,12 @@ index ec27161a85c..07758d0606f 100644
 +  'workspaceCleanupUnattendedDeletion'
  ]
  
- // COMPAT(host-setting-writes): hosts older than `hostSettingWrites` accept exactly the keys they report from this set.
+ /** `host` for every setting declared above. Host settings still on their own transports (agent launch,
 diff --git a/src/shared/workspace-cleanup/workspace-cleanup-evaluation.ts b/src/shared/workspace-cleanup/workspace-cleanup-evaluation.ts
-index c1176027f83..d64bd491ca2 100644
+index 8029cb4979b..ba40fe803d8 100644
 --- a/src/shared/workspace-cleanup/workspace-cleanup-evaluation.ts
 +++ b/src/shared/workspace-cleanup/workspace-cleanup-evaluation.ts
-@@ -43,6 +43,7 @@ export type WorkspaceCleanupKeepCause =
+@@ -45,6 +45,7 @@ export type WorkspaceCleanupKeepCause =
    | 'archive-script'
    | 'removing'
    | 'folder-workspace-sibling'
@@ -1402,10 +1411,10 @@ index c1176027f83..d64bd491ca2 100644
  export type WorkspaceCleanupWaiting = { elapsedDays: number; afterDays: number }
  
 diff --git a/src/shared/workspace-cleanup/workspace-cleanup-policy.ts b/src/shared/workspace-cleanup/workspace-cleanup-policy.ts
-index 9751f3b0b52..5edd7f1e887 100644
+index bb51381be0e..8a0c958d6ed 100644
 --- a/src/shared/workspace-cleanup/workspace-cleanup-policy.ts
 +++ b/src/shared/workspace-cleanup/workspace-cleanup-policy.ts
-@@ -28,6 +28,8 @@ export type WorkspaceCleanupRulesInput = Omit<WorkspaceCleanupRules, 'botWorkspa
+@@ -34,6 +34,8 @@ export type HostWorkspaceCleanupRulesRead =
  export type WorkspaceCleanupPolicySettings = {
    /** Host-owned automatic cleanup rules; read through resolveWorkspaceCleanupPolicy. */
    workspaceCleanupPolicy?: WorkspaceCleanupRules
@@ -1415,10 +1424,10 @@ index 9751f3b0b52..5edd7f1e887 100644
  
  /** Absent inherits the global rules. Custom stores a full rule set; writers seed it from the inherited rules. */
 diff --git a/src/shared/workspace-cleanup/workspace-cleanup-verdict-labels.ts b/src/shared/workspace-cleanup/workspace-cleanup-verdict-labels.ts
-index b3a6319b996..b08c4645c6a 100644
+index bdb3f62debb..7d7f7c1e6f7 100644
 --- a/src/shared/workspace-cleanup/workspace-cleanup-verdict-labels.ts
 +++ b/src/shared/workspace-cleanup/workspace-cleanup-verdict-labels.ts
-@@ -39,7 +39,8 @@ export const WORKSPACE_CLEANUP_KEEP_CAUSE_LABELS: Record<WorkspaceCleanupKeepCau
+@@ -41,7 +41,8 @@ export const WORKSPACE_CLEANUP_KEEP_CAUSE_LABELS: Record<WorkspaceCleanupKeepCau
    'archive-unavailable': 'archive not available',
    'archive-script': 'has an archive script',
    removing: 'already being removed',
@@ -1428,6 +1437,3 @@ index b3a6319b996..b08c4645c6a 100644
  }
  
  // A newer host can send a value this build has no label for; show it raw rather than nothing.
--- 
-2.56.1.windows.2
-

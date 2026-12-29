@@ -1,14 +1,9 @@
-From 8384ee1c5d39117058a22a19d872e8c9d7a3d00e Mon Sep 17 00:00:00 2001
+From 8df21c9bfb706f7be7bd70af8b37b2dc1a475fe8 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 11:10:45 +0200
-Subject: [PATCH 08/15] Restore split browser focus without raising background
+Subject: [PATCH 08/14] Restore split browser focus without raising background
  windows (stablyai/orca#54738)
 
----
- .../use-browser-page-chrome-focus.test.tsx    | 161 ++++++++++++++++++
- .../focus/use-browser-page-chrome-focus.ts    |  50 ++++--
- 2 files changed, 193 insertions(+), 18 deletions(-)
- create mode 100644 src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.test.tsx
 
 diff --git a/src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.test.tsx b/src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.test.tsx
 new file mode 100644
@@ -178,19 +173,18 @@ index 00000000000..529d319b380
 +  other.remove()
 +})
 diff --git a/src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.ts b/src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.ts
-index 8ded436e40d..f2e575a72df 100644
+index 972199c328a..18132acf3a4 100644
 --- a/src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.ts
 +++ b/src/renderer/src/components/browser-pane/assemble-chrome/focus/use-browser-page-chrome-focus.ts
-@@ -7,6 +7,8 @@ import {
+@@ -7,6 +7,7 @@ import {
    type MutableRefObject,
    type RefObject
  } from 'react'
-+import { useAppStore } from '@/store/index'
 +import { useOrcaWindowForegroundFocused } from '@/attention/use-orca-window-foreground-focused'
  import {
    consumeBrowserFocusRequest,
    queueBrowserFocusRequest,
-@@ -291,44 +293,56 @@ export function useBrowserPageChromeFocus({
+@@ -291,44 +292,56 @@ export function useBrowserPageChromeFocus({
      startGuestFocusRetry
    ])
  
@@ -265,6 +259,3 @@ index 8ded436e40d..f2e575a72df 100644
  
    return { focusAddressBarNow, focusGuestNow, startAddressBarFocusGrab, keepAddressBarFocusRef }
  }
--- 
-2.56.1.windows.2
-

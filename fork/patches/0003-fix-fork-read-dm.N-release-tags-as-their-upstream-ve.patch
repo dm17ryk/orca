@@ -1,7 +1,7 @@
-From 45a4c84d37afb8586ac936da149e40bb24d02913 Mon Sep 17 00:00:00 2001
+From bb1a09158a8c597eee1deb6b248bca3463e36649 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sat, 5 Dec 2026 23:30:38 +0200
-Subject: [PATCH 03/15] fix(fork): read -dm.N release tags as their upstream
+Subject: [PATCH 03/14] fix(fork): read -dm.N release tags as their upstream
  version
 
 Fork releases are tagged v<upstream version>-dm.<n>, but the app inside
@@ -13,12 +13,6 @@ Release-notes links keep a fork tag's suffix, and a plain stable version
 links its first fork build, v<version>-dm.1, so the link exists.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
----
- .../updater-daemon-protocol-guard.test.ts     | 30 +++++++++++++++++++
- .../releases/updater-prerelease-feed.ts       |  8 ++---
- src/shared/updater/release-channel.test.ts    | 17 +++++++++++
- src/shared/updater/release-channel.ts         | 15 ++++++++--
- 4 files changed, 64 insertions(+), 6 deletions(-)
 
 diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 index 9ecca542a96..8f6f5980e39 100644
@@ -60,10 +54,10 @@ index 9ecca542a96..8f6f5980e39 100644
 +  })
  })
 diff --git a/src/main/updater/releases/updater-prerelease-feed.ts b/src/main/updater/releases/updater-prerelease-feed.ts
-index 905298c4192..1f9895b738f 100644
+index e481e5bb91a..d9dae7a8b04 100644
 --- a/src/main/updater/releases/updater-prerelease-feed.ts
 +++ b/src/main/updater/releases/updater-prerelease-feed.ts
-@@ -14,15 +14,15 @@ import {
+@@ -14,6 +14,10 @@ import {
    type ReleaseDelayResult
  } from './updater-release-delay'
  
@@ -74,7 +68,9 @@ index 905298c4192..1f9895b738f 100644
  const MAX_MANIFEST_PROBE_CANDIDATES = 6
  // Well above a release cut's build and publish time. Atom <updated> follows release activity,
  // so a tag that is still unpublished after this long was abandoned.
- const ABANDONED_RELEASE_AGE_MS = 24 * 60 * 60 * 1000
+@@ -21,10 +25,6 @@ const ABANDONED_RELEASE_AGE_MS = 24 * 60 * 60 * 1000
+ // Remote-server checks answer a phone's relayed call, which times out at 30 s.
+ export const REMOTE_SERVER_FEED_WAIT_MS = 15_000
  
 -export function normalizeTagToVersion(tag: string): string {
 -  return tag.replace(/^v/i, '')
@@ -84,24 +80,18 @@ index 905298c4192..1f9895b738f 100644
  
  export function isPerfPrereleaseTag(tag: string): boolean {
 diff --git a/src/shared/updater/release-channel.test.ts b/src/shared/updater/release-channel.test.ts
-index 24bf261212b..9d24e588ba7 100644
---- a/src/shared/updater/release-channel.test.ts
+new file mode 100644
+index 00000000000..625e0b5b98d
+--- /dev/null
 +++ b/src/shared/updater/release-channel.test.ts
-@@ -3,15 +3,32 @@ import {
-   MAIN_RELEASE_REPO,
-   WINDOWS_ARM64_UPDATE_CHANNEL,
-   WINDOWS_X64_UPDATE_CHANNEL,
+@@ -0,0 +1,21 @@
++import { describe, expect, it } from 'vitest'
++import {
 +  getReleaseNotesUrlForVersion,
-   getReleaseRepoForChannel,
-   getUpdateManifestNamesForPlatform,
-   getVersionChannel,
-   hasDedicatedReleaseRepo,
-   hasInstallableArtifactForPlatform,
-   isReleaseChannel,
-+  normalizeTagToVersion,
-   parseDevBuildStamp
- } from './release-channel'
- 
++  getVersionChannel,
++  normalizeTagToVersion
++} from './release-channel'
++
 +// Fork patch: releases here are tagged v<upstream version>-dm.<n>.
 +describe('fork release tags', () => {
 +  it('reads a fork tag as the upstream version the app carries', () => {
@@ -116,12 +106,8 @@ index 24bf261212b..9d24e588ba7 100644
 +    expect(getReleaseNotesUrlForVersion(null)).toBe(releases)
 +  })
 +})
-+
- // The daily channel was retired; installs and settings from that era must degrade to the main release feed.
- describe('retired daily release channel', () => {
-   const legacyDailyVersion = '1.4.178-daily.202611281200'
 diff --git a/src/shared/updater/release-channel.ts b/src/shared/updater/release-channel.ts
-index 85ce0bb7dcc..1a29bc945ce 100644
+index 795bf6292cc..59dc47e67d9 100644
 --- a/src/shared/updater/release-channel.ts
 +++ b/src/shared/updater/release-channel.ts
 @@ -92,8 +92,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
@@ -138,7 +124,7 @@ index 85ce0bb7dcc..1a29bc945ce 100644
  }
  
  /** Timestamp versions prevent electron-updater treating successive builds as identical (1.4.160-hourly.202607281400). */
-@@ -166,10 +170,17 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
+@@ -172,10 +176,17 @@ export function getReleaseNotesUrlForVersion(version: string | null): string {
    const channel = version ? getVersionChannel(version) : null
    const repo = channel ? getReleaseRepoForChannel(channel) : MAIN_RELEASE_REPO
    return version
@@ -157,6 +143,3 @@ index 85ce0bb7dcc..1a29bc945ce 100644
  /** Require each platform’s updater manifest: missing/in-progress platform legs must not offer picker entries whose downloads 404. */
  const PLATFORM_UPDATE_MANIFESTS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
    darwin: ['latest-mac.yml'],
--- 
-2.56.1.windows.2
-

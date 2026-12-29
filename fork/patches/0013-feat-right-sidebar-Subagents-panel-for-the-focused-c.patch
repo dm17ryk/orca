@@ -1,44 +1,10 @@
-From 1654534152d84e019e3480711a8b83db6c925d12 Mon Sep 17 00:00:00 2001
+From bb007a3b7804132637ee779e48911ba4cad238d2 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
-Subject: [PATCH 14/15] feat(right-sidebar): Subagents panel for the focused
+Subject: [PATCH 13/14] feat(right-sidebar): Subagents panel for the focused
  chat
 
 Lists the focused native chat's subagents and background work as a nested tree, split into Active and Done, with elapsed time, Stop and click-to-open transcript.
----
- .../use-native-chat-context-clear-floor.ts    |   3 +
- .../NativeChatSubagentStatusIcon.tsx          |   4 +-
- .../native-chat-subagent-panel-feed.ts        | 164 ++++++++++++++
- .../native-chat-subagent-panel-history.ts     |  98 +++++++++
- .../native-chat-subagents-panel-model.test.ts | 193 +++++++++++++++++
- .../native-chat-subagents-panel-model.ts      | 189 +++++++++++++++++
- .../use-structured-native-chat-subagents.tsx  |  32 ++-
- .../activity-bar-arrangement.test.ts          |  34 ---
- .../right-sidebar-default-activity-items.ts   |   7 +
- .../right-sidebar-panel-content.tsx           |   2 +
- .../right-sidebar-panel-loaders.ts            |   4 +
- .../subagents/SubagentsPanel.fixture.tsx      | 113 ++++++++++
- .../subagents/SubagentsPanel.tsx              | 200 ++++++++++++++++++
- src/renderer/src/i18n/locales/de.json         |   9 +
- src/renderer/src/i18n/locales/en.json         |   9 +
- src/renderer/src/i18n/locales/es.json         |   9 +
- src/renderer/src/i18n/locales/fr.json         |   9 +
- src/renderer/src/i18n/locales/ja.json         |   9 +
- src/renderer/src/i18n/locales/ko.json         |   9 +
- src/renderer/src/i18n/locales/pt.json         |   9 +
- src/renderer/src/i18n/locales/ru.json         |   9 +
- src/renderer/src/i18n/locales/tr.json         |   9 +
- src/renderer/src/i18n/locales/zh-Hant.json    |   9 +
- src/renderer/src/i18n/locales/zh.json         |   9 +
- .../right-sidebar/right-sidebar-route.ts      |   1 +
- src/shared/ui-chrome/ui-chrome-types.ts       |   1 +
- 26 files changed, 1107 insertions(+), 37 deletions(-)
- create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-feed.ts
- create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
- create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
- create mode 100644 src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.ts
- create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.fixture.tsx
- create mode 100644 src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
 
 diff --git a/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts b/src/renderer/src/components/native-chat/conversation/projection/use-native-chat-context-clear-floor.ts
 index c6821c988af..7f22c9cd196 100644
@@ -62,11 +28,11 @@ index c6821c988af..7f22c9cd196 100644
      onClearSent
    }
 diff --git a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
-index 17c6ed1fd66..b695318d926 100644
+index 345e2e8f460..7ba7cf3f803 100644
 --- a/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
 +++ b/src/renderer/src/components/native-chat/subagents/NativeChatSubagentStatusIcon.tsx
-@@ -6,7 +6,7 @@ import {
- import { useTranslate } from '@/i18n/use-translate'
+@@ -5,7 +5,7 @@ import { WorkerDockGlyph } from '../tools/tasks/dock/WorkerDockGlyph'
+ import type { WorkerDockGlyph as WorkerDockGlyphName } from '../tools/tasks/dock/worker-dock-card-order'
  import type { NativeChatSubagentState } from '../../../../../shared/native-chat/native-chat-types'
  
 -const DOT_STATE: Record<NativeChatSubagentState, AgentDotState> = {
@@ -74,7 +40,20 @@ index 17c6ed1fd66..b695318d926 100644
    working: 'working',
    idle: 'idle',
    completed: 'done',
-@@ -35,5 +35,5 @@ export function NativeChatSubagentStatusIcon({
+@@ -36,7 +36,11 @@ export function NativeChatSubagentStatusIcon({
+   const glyph = still ? STILL_GLYPH[state] : undefined
+   if (glyph) {
+     return (
+-      <span role="img" aria-label={agentStateLabel(DOT_STATE[state], t)} className="inline-flex">
++      <span
++        role="img"
++        aria-label={agentStateLabel(SUBAGENT_DOT_STATE[state], t)}
++        className="inline-flex"
++      >
+         <WorkerDockGlyph glyph={glyph} />
+       </span>
+     )
+@@ -52,5 +56,5 @@ export function NativeChatSubagentStatusIcon({
      )
    }
    // The words beside it say the state; the glyph adds no tooltip of its own.
@@ -253,10 +232,10 @@ index 00000000000..1ac74f722f8
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
 new file mode 100644
-index 00000000000..e6500c6bad8
+index 00000000000..c236f831952
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagent-panel-history.ts
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,101 @@
 +// Hosts publish running child work only; the Subagents panel remembers what finished, for this app session.
 +
 +import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
@@ -297,7 +276,10 @@ index 00000000000..e6500c6bad8
 +
 +/** A finished tree without the nodes that run again; their live rows show them. A resumed node's finished work
 + *  stays, moved up to the node's owner, since the resumed row starts without it. */
-+function withoutLive(row: AgentChildRowModel, liveIds: ReadonlyMap<string, unknown>): AgentChildRowModel {
++function withoutLive(
++  row: AgentChildRowModel,
++  liveIds: ReadonlyMap<string, unknown>
++): AgentChildRowModel {
 +  const owned = row.owned.flatMap((child) =>
 +    liveIds.has(nodeKey(child)) ? withoutLive(child, liveIds).owned : [withoutLive(child, liveIds)]
 +  )
@@ -357,10 +339,10 @@ index 00000000000..e6500c6bad8
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
 new file mode 100644
-index 00000000000..f7c7bb9f78b
+index 00000000000..94b37169b4c
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/subagents/native-chat-subagents-panel-model.test.ts
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,197 @@
 +import { describe, expect, it } from 'vitest'
 +import type { AgentChildRowModel } from '../../../../../shared/agent-status/presentation/agent-child-row-model'
 +import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
@@ -430,7 +412,11 @@ index 00000000000..f7c7bb9f78b
 +    const model = buildSubagentPanelModel([older, newer], undefined, true)
 +    expect(model.done.map((r) => r.key)).toEqual(['newer', 'cmd', 'older'])
 +    expect(model.done[1].agentId).toBeNull()
-+    const unknownStart = buildSubagentPanelModel([row('x', { firstObservedAt: 0 })], undefined, true)
++    const unknownStart = buildSubagentPanelModel(
++      [row('x', { firstObservedAt: 0 })],
++      undefined,
++      true
++    )
 +    expect(unknownStart.active[0].startedAt).toBeUndefined()
 +  })
 +
@@ -750,11 +736,12 @@ index 00000000000..baee2f9b29c
 +  return `${seconds}s`
 +}
 diff --git a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
-index 1a5bcc631bb..a7a1b74d63c 100644
+index 17d2580ce8a..3cc1df13a0f 100644
 --- a/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
 +++ b/src/renderer/src/components/native-chat/subagents/use-structured-native-chat-subagents.tsx
-@@ -1,13 +1,21 @@
-+import { useEffect } from 'react'
+@@ -1,14 +1,21 @@
+-import { useMemo } from 'react'
++import { useEffect, useMemo } from 'react'
  import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
  import type { AgentSessionCancelResult } from '../../../../../shared/agent-session/agent-session-wire'
  import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
@@ -764,9 +751,9 @@ index 1a5bcc631bb..a7a1b74d63c 100644
 +import type { AgentJournalCursor } from '../../../../../shared/agent-session/journal/agent-session-journal-identity'
  import { NativeChatStructuredSessionStatus } from '../tools/tasks/NativeChatStructuredSessionStatus'
  import { useStructuredSessionTaskStop } from '../tools/tasks/use-structured-session-task-stop'
- import { useWorkerDockColdSeed } from '../tools/tasks/dock/worker-dock-feed'
+ import { useWorkerDockColdSeed } from '@/runtime/native-chat/orchestration/worker-dock-feed'
  import { NativeChatStructuredDock } from './NativeChatStructuredDock'
- import { useNativeChatOpenSubagent } from './native-chat-open-subagent'
+ import { useNativeChatOpenSubagent } from '@/lib/agent-session/navigation/native-chat-open-subagent'
 +import {
 +  noteNativeChatSubagentWork,
 +  publishNativeChatSubagentPanelFeed,
@@ -775,7 +762,7 @@ index 1a5bcc631bb..a7a1b74d63c 100644
  import { NativeChatStructuredSubagentStop } from './NativeChatStructuredSubagentStop'
  import { NativeChatSubagentSheetPromptSlot } from './NativeChatSubagentSheetLayer'
  import { nativeChatWorkerApprovalParty } from '../worker-approvals/NativeChatWorkerApprovals'
-@@ -30,13 +38,35 @@ export function useStructuredNativeChatSubagents({
+@@ -31,13 +38,35 @@ export function useStructuredNativeChatSubagents({
      stopBackgroundTask: (taskId?: string) => Promise<AgentSessionCancelResult | null>
      prompts: readonly StructuredPromptItem[]
      epoch: string | null
@@ -801,7 +788,7 @@ index 1a5bcc631bb..a7a1b74d63c 100644
 +    return () => retractNativeChatSubagentPanelFeed(paneKey, feed)
 +  }, [paneKey, roster, clearFloor, background, stop])
 +  // The listed work, not the view object, which a transcript row alone rebuilds.
-+  const { tasks, settledTasks, children } = background
++  const { tasks, settledTasks, children, finishedRuns } = background
 +  // A rewind or a /clear replaces the conversation; the panel forgets the old one's finished work. The floor, unlike
 +  // the live clear count, names the same conversation after a remount.
 +  const epoch = controller.epoch
@@ -812,51 +799,14 @@ index 1a5bcc631bb..a7a1b74d63c 100644
    useWorkerDockColdSeed(target, sessionId, isVisible, background.workerDock)
    const hasWork = Boolean(
      background.workerDock?.open ||
-diff --git a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
-index afeaf5709e7..838f7b0bf45 100644
---- a/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
-+++ b/src/renderer/src/components/right-sidebar/activity-bar/activity-bar-arrangement.test.ts
-@@ -73,40 +73,6 @@ describe('activity bar arrangement', () => {
-       arrangeActivityItems(defaults, ['explorer', 'plugin-a', 'vault']).map((item) => item.id)
-     ).toEqual(['explorer', 'workspaces', 'plugin-a', 'vault'])
-   })
--  it.each([
--    [
--      ['explorer', 'plugin:test/panel', 'vault'],
--      ['explorer', 'plugin:test/panel', 'vault', 'workspaces', 'pr-checks', 'source-control']
--    ],
--    [
--      ['plugin:test/panel', 'explorer', 'vault'],
--      ['plugin:test/panel', 'explorer', 'vault', 'workspaces', 'pr-checks', 'source-control']
--    ]
--  ])('inserts folder tabs using the production default for saved %j', (saved, expected) => {
--    const defaults = getDefaultRightSidebarActivityItems({
--      t: translate,
--      explorerShortcut: '',
--      sourceControlShortcut: '',
--      checksShortcut: '',
--      portsShortcut: ''
--    })
--    const plugin = {
--      id: 'plugin:test/panel' as const,
--      pluginKey: 'test',
--      icon: defaults[0].icon,
--      title: 'Plugin',
--      shortcut: ''
--    }
--    const folderItems = getVisibleRightSidebarActivityItems([...defaults, plugin], {
--      isFolder: true,
--      isFolderWorkspace: true,
--      hasRemoteHost: false,
--      isBot: false,
--      isGroupHome: false,
--      hasChatWorkers: false
--    })
--    expect(arrangeActivityItems(folderItems, saved).map((item) => item.id)).toEqual(expected)
--  })
-   it('places newly available PR Checks after its saved built-in predecessor', () => {
-     const defaults = getDefaultRightSidebarActivityItems({
-       t: translate,
+@@ -57,7 +86,6 @@ export function useStructuredNativeChatSubagents({
+       currentAgentId={openId}
+     />
+   )
+-  const { children, finishedRuns } = background
+   const views = useMemo(
+     () => [...(children ?? []), ...(finishedRuns ?? [])],
+     [children, finishedRuns]
 diff --git a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts b/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
 index 2a5b214d538..e01675964c9 100644
 --- a/src/renderer/src/components/right-sidebar/activity-bar/right-sidebar-default-activity-items.ts
@@ -883,10 +833,10 @@ index 2a5b214d538..e01675964c9 100644
        id: 'workspaces',
        icon: Workflow,
 diff --git a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
-index 98dae2166e3..c3ee8792ac7 100644
+index a66938b5d87..1fa795aac6b 100644
 --- a/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
 +++ b/src/renderer/src/components/right-sidebar/right-sidebar-panel-content.tsx
-@@ -12,6 +12,7 @@ const SourceControl = lazy(rightSidebarPanelLoaders.sourceControl)
+@@ -14,6 +14,7 @@ const SourceControl = lazy(rightSidebarPanelLoaders.sourceControl)
  const ChecksPanel = lazy(rightSidebarPanelLoaders.checks)
  const PortsPanel = lazy(rightSidebarPanelLoaders.ports)
  const AiVaultSidebarPanel = lazy(rightSidebarPanelLoaders.vault)
@@ -894,7 +844,7 @@ index 98dae2166e3..c3ee8792ac7 100644
  const FolderWorkspaceWorktreesPanel = lazy(rightSidebarPanelLoaders.workspaces)
  const FolderWorkspacePrChecksPanel = lazy(rightSidebarPanelLoaders.prChecks)
  const BotActivityPanel = lazy(rightSidebarPanelLoaders.botActivity)
-@@ -91,6 +92,7 @@ export function RightSidebarPanelContent({
+@@ -121,6 +122,7 @@ export function RightSidebarPanelContent({
            onFocusSearchHandled={onVaultSearchFocusHandled}
          />
        )}
@@ -903,7 +853,7 @@ index 98dae2166e3..c3ee8792ac7 100644
        {effectiveTab === 'pr-checks' && (
          <FolderWorkspacePrChecksPanel.WithFallback
 diff --git a/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts b/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts
-index 70779e8d861..d04592848dc 100644
+index 56a9447a0cb..892aab5fc81 100644
 --- a/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts
 +++ b/src/renderer/src/components/right-sidebar/right-sidebar-panel-loaders.ts
 @@ -8,6 +8,7 @@ export const rightSidebarPanelLoaders = {
@@ -913,7 +863,7 @@ index 70779e8d861..d04592848dc 100644
 +  subagents: () => import('./subagents/SubagentsPanel'),
    workspaces: () => import('./folder-workspaces/FolderWorkspaceWorktreesPanel'),
    prChecks: () => import('./hosted-review/folder-checks/FolderWorkspacePrChecksPanel'),
-   botActivity: () => import('../bots/BotActivityPanel'),
+   botActivity: () => import('../bots/panel/BotActivityPanel'),
 @@ -44,6 +45,9 @@ export function preloadRightSidebarPanel(
      case 'vault':
        void rightSidebarPanelLoaders.vault().catch(ignore)
@@ -1045,10 +995,10 @@ index 00000000000..c3fc83457b9
 +export const empty = defineFixture({ width: 320, render: () => <Panel empty /> })
 diff --git a/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
 new file mode 100644
-index 00000000000..fadbaa4993b
+index 00000000000..5dace6fcba7
 --- /dev/null
 +++ b/src/renderer/src/components/right-sidebar/subagents/SubagentsPanel.tsx
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,197 @@
 +import { useMemo } from 'react'
 +import { Square } from 'lucide-react'
 +import { useAppStore } from '@/store'
@@ -1057,13 +1007,13 @@ index 00000000000..fadbaa4993b
 +import { useNow } from '@/lib/window-activity/use-now'
 +import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 +import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
-+import { ActivitySection } from '../../bots/ActivitySection'
++import { ActivitySection } from '../../bots/work/ActivitySection'
 +import {
 +  useNativeChatSubagentClearFloor,
 +  useNativeChatSubagentHistory,
 +  useNativeChatSubagentPanelFeed
 +} from '../../native-chat/subagents/native-chat-subagent-panel-feed'
-+import { openNativeChatSubagent } from '../../native-chat/subagents/native-chat-open-subagent'
++import { openNativeChatSubagent } from '@/lib/agent-session/navigation/native-chat-open-subagent'
 +import {
 +  buildSubagentPanelModel,
 +  formatSubagentElapsed,
@@ -1171,10 +1121,7 @@ index 00000000000..fadbaa4993b
 +        </ActivitySection>
 +      ) : null}
 +      {model.done.length > 0 ? (
-+        <ActivitySection
-+          title={t('rightSidebar.subagents.done', 'Done')}
-+          count={model.done.length}
-+        >
++        <ActivitySection title={t('rightSidebar.subagents.done', 'Done')} count={model.done.length}>
 +          {model.done.map(renderRow)}
 +        </ActivitySection>
 +      ) : null}
@@ -1250,10 +1197,10 @@ index 00000000000..fadbaa4993b
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index eb24307528c..284157ad4c9 100644
+index 46a04fcfe56..6c25edb3bb8 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -36004,6 +36004,15 @@
+@@ -36829,6 +36829,15 @@
      }
    },
    "rightSidebar": {
@@ -1270,10 +1217,10 @@ index eb24307528c..284157ad4c9 100644
      "loadingPanel": "Panel wird geladen…"
    },
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 97c1ee105d2..7b10ae5db5d 100644
+index 4841e98256a..bdd51ac502f 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -36050,6 +36050,15 @@
+@@ -36875,6 +36875,15 @@
      }
    },
    "rightSidebar": {
@@ -1290,10 +1237,10 @@ index 97c1ee105d2..7b10ae5db5d 100644
      "loadingPanel": "Loading panel…"
    },
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index c1cab2e9846..f3540ba4128 100644
+index 22086a4adf9..b21763491aa 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -36670,6 +36670,15 @@
+@@ -37491,6 +37491,15 @@
      }
    },
    "rightSidebar": {
@@ -1310,10 +1257,10 @@ index c1cab2e9846..f3540ba4128 100644
      "loadingPanel": "Cargando panel…"
    },
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 24a35b9de70..202f3c0abe4 100644
+index 552dae7cc86..97e38287d9b 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -36670,6 +36670,15 @@
+@@ -37500,6 +37500,15 @@
      }
    },
    "rightSidebar": {
@@ -1330,10 +1277,10 @@ index 24a35b9de70..202f3c0abe4 100644
      "loadingPanel": "Chargement du panneau…"
    },
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 1fb1b678733..f9dc3aca67a 100644
+index 8c9c42a6139..3c790d34354 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -35993,6 +35993,15 @@
+@@ -36801,6 +36801,15 @@
      }
    },
    "rightSidebar": {
@@ -1350,10 +1297,10 @@ index 1fb1b678733..f9dc3aca67a 100644
      "loadingPanel": "パネルを読み込み中…"
    },
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 3f1585b481b..02534e4a09a 100644
+index fa1abba73e6..74d25b80973 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -35993,6 +35993,15 @@
+@@ -36821,6 +36821,15 @@
      }
    },
    "rightSidebar": {
@@ -1370,10 +1317,10 @@ index 3f1585b481b..02534e4a09a 100644
      "loadingPanel": "패널 로드 중…"
    },
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index e558b354a5b..5ed182dcbea 100644
+index b6cc0a99fd2..e8e68242d16 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -36680,6 +36680,15 @@
+@@ -37501,6 +37501,15 @@
      }
    },
    "rightSidebar": {
@@ -1390,10 +1337,10 @@ index e558b354a5b..5ed182dcbea 100644
      "loadingPanel": "Carregando painel…"
    },
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 48032154ac8..98ad4b0fea8 100644
+index 88c37ccc1c1..c733919025f 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -37333,6 +37333,15 @@
+@@ -38153,6 +38153,15 @@
      }
    },
    "rightSidebar": {
@@ -1410,10 +1357,10 @@ index 48032154ac8..98ad4b0fea8 100644
      "loadingPanel": "Загрузка панели…"
    },
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 72befd48b8a..bd2619e5114 100644
+index 1cdc4271897..c9ad75a3b58 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -36007,6 +36007,15 @@
+@@ -36829,6 +36829,15 @@
      }
    },
    "rightSidebar": {
@@ -1430,10 +1377,10 @@ index 72befd48b8a..bd2619e5114 100644
      "loadingPanel": "Panel yükleniyor…"
    },
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index f5340170c61..e44c1eda57c 100644
+index e7443b7190d..820f08e2ecc 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -35993,6 +35993,15 @@
+@@ -36837,6 +36837,15 @@
      }
    },
    "rightSidebar": {
@@ -1450,10 +1397,10 @@ index f5340170c61..e44c1eda57c 100644
      "loadingPanel": "正在載入面板…"
    },
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 66e7915b4f8..f4020adb5c9 100644
+index 0314ddd9248..eb16a105146 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -35993,6 +35993,15 @@
+@@ -36837,6 +36837,15 @@
      }
    },
    "rightSidebar": {
@@ -1482,10 +1429,10 @@ index ff92d297c55..954c2198de2 100644
      tab === 'pr-checks' ||
      tab === 'source-control' ||
 diff --git a/src/shared/ui-chrome/ui-chrome-types.ts b/src/shared/ui-chrome/ui-chrome-types.ts
-index 06ba5f3abaf..4188c22bfa9 100644
+index 55524b77c87..e517c7f0468 100644
 --- a/src/shared/ui-chrome/ui-chrome-types.ts
 +++ b/src/shared/ui-chrome/ui-chrome-types.ts
-@@ -98,6 +98,7 @@ export const STATIC_RIGHT_SIDEBAR_TABS = [
+@@ -99,6 +99,7 @@ export const STATIC_RIGHT_SIDEBAR_TABS = [
    'explorer',
    'search',
    'vault',
@@ -1493,6 +1440,3 @@ index 06ba5f3abaf..4188c22bfa9 100644
    'workspaces',
    'pr-checks',
    'source-control',
--- 
-2.56.1.windows.2
-

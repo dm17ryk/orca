@@ -1,147 +1,93 @@
-From df9c8585dfb5cee9a199247f1d4c1a2f43e2d150 Mon Sep 17 00:00:00 2001
+From 87ed16d9d7e30c416816dac07162192f6d9e68ac Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
-Subject: [PATCH 13/15] feat(settings): choose the graphics processor (GPU)
+Subject: [PATCH 12/14] feat(settings): choose the graphics processor (GPU)
  Orca runs on (stablyai/orca#59802)
 
----
- .../capture/gpu-crash-diagnostics.ts          |  14 ++
- src/main/ipc/app.ts                           |  21 ++
- .../profiles/orca-profile-action-handlers.ts  |   3 +
- .../wsl/wsl-drive-unc-conversion-handlers.ts  |   8 +-
- .../profile-state-recovery-command.ts         |  53 +----
- ...ile-state-recovery-startup-markers.test.ts |  76 +++++++
- .../profile-state-recovery-startup-markers.ts |  74 +++++++
- src/main/startup/configure-process.ts         |  12 ++
- .../gpu-preference-marker.test.ts             | 153 ++++++++++++++
- .../gpu-preference/gpu-preference-marker.ts   | 187 ++++++++++++++++++
- .../windows-gpu-preference-plan.test.ts       | 173 ++++++++++++++++
- .../windows-gpu-preference-plan.ts            | 187 ++++++++++++++++++
- .../windows-gpu-preference-registry.ts        | 139 +++++++++++++
- .../windows-gpu-preference-sync-queue.test.ts |  64 ++++++
- .../windows-gpu-preference-sync-queue.ts      |  38 ++++
- .../startup/native-setting-subscriptions.ts   |  40 +++-
- .../lifecycle/updater-install-support.ts      |   3 +
- src/preload/api/app-api.ts                    |   3 +
- src/preload/api/app-bridge.ts                 |   3 +
- .../settings/advanced/AdvancedPane.tsx        |   7 +-
- .../advanced/GpuPreferenceSetting.tsx         | 162 +++++++++++++++
- .../settings/advanced/advanced-search.ts      |  26 +++
- src/renderer/src/i18n/locales/de.json         |  19 ++
- src/renderer/src/i18n/locales/en.json         |  19 ++
- src/renderer/src/i18n/locales/es.json         |  19 ++
- src/renderer/src/i18n/locales/fr.json         |  19 ++
- src/renderer/src/i18n/locales/ja.json         |  19 ++
- src/renderer/src/i18n/locales/ko.json         |  19 ++
- src/renderer/src/i18n/locales/pt.json         |  19 ++
- src/renderer/src/i18n/locales/ru.json         |  19 ++
- src/renderer/src/i18n/locales/tr.json         |  19 ++
- src/renderer/src/i18n/locales/zh-Hant.json    |  19 ++
- src/renderer/src/i18n/locales/zh.json         |  19 ++
- .../src/web/preload-api/app/web-app-api.ts    |   1 +
- .../settings/default-global-settings.ts       |   1 +
- src/shared/settings/global-settings-base.ts   |   2 +
- src/shared/settings/gpu-preference.ts         |  26 +++
- 37 files changed, 1632 insertions(+), 53 deletions(-)
- create mode 100644 src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.test.ts
- create mode 100644 src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
- create mode 100644 src/main/startup/gpu-preference/gpu-preference-marker.test.ts
- create mode 100644 src/main/startup/gpu-preference/gpu-preference-marker.ts
- create mode 100644 src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
- create mode 100644 src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
- create mode 100644 src/main/startup/gpu-preference/windows-gpu-preference-registry.ts
- create mode 100644 src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
- create mode 100644 src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
- create mode 100644 src/renderer/src/components/settings/advanced/GpuPreferenceSetting.tsx
- create mode 100644 src/shared/settings/gpu-preference.ts
 
 diff --git a/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts b/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
-index e96d1cd7900..af7818ff235 100644
+index a89acf6fe7b..723d437d469 100644
 --- a/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
 +++ b/src/main/crash-reporting/capture/gpu-crash-diagnostics.ts
-@@ -84,6 +84,20 @@ function activeGpuDevice(info: Record<string, unknown>): {
+@@ -79,6 +79,20 @@ function activeGpuDevice(info: Record<string, unknown>): {
    }
  }
  
 +/** Human name of the GPU Chromium is rendering on, from app.getGPUInfo(); null when unknown. */
 +export function activeGpuDisplayName(gpuInfo: unknown): string | null {
-+  const info = recordValue(gpuInfo)
++  const info = asPlainRecord(gpuInfo)
 +  if (!info) {
 +    return null
 +  }
 +  const { device } = activeGpuDevice(info)
 +  return (
 +    nonEmptyString(device?.deviceString) ??
-+    nonEmptyString(recordValue(info.auxAttributes)?.glRenderer) ??
++    nonEmptyString(asPlainRecord(info.auxAttributes)?.glRenderer) ??
 +    null
 +  )
 +}
 +
  function addFeatureStatuses(details: CrashReportBreadcrumbData, featureStatus: unknown): void {
-   const status = recordValue(featureStatus)
+   const status = asPlainRecord(featureStatus)
    if (!status) {
-diff --git a/src/main/ipc/app.ts b/src/main/ipc/app.ts
-index 0977a2f9d34..afd2f95a47d 100644
---- a/src/main/ipc/app.ts
-+++ b/src/main/ipc/app.ts
-@@ -7,6 +7,10 @@ import path from 'node:path'
+diff --git a/src/main/ipc/native-app-handlers.ts b/src/main/ipc/native-app-handlers.ts
+index 6b93b400555..0cebbd00750 100644
+--- a/src/main/ipc/native-app-handlers.ts
++++ b/src/main/ipc/native-app-handlers.ts
+@@ -4,11 +4,14 @@ import path from 'node:path'
  import { pathToFileURL } from 'node:url'
- import { app, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+ import { app, ipcMain } from 'electron'
  import type { AppIdentity } from '../../shared/app-lifecycle/identity/app-identity'
 +import type { GpuPreferenceStatus } from '../../shared/settings/gpu-preference'
+ import type { NativeSettingsProjection } from '../core-desktop/native-settings-projection'
+ import { reportUnreadDockBadgeCount } from '../dock/unread-dock-badge-coordinator'
+ import { setMainUiLanguage } from '../i18n/main-i18n'
+ import { getSystemLanguageDetection } from '../i18n/system-language'
+ import { rebuildAppMenu } from '../menu/register-app-menu'
 +// Static: the launch choice lives in this module's state, recorded during preflight.
 +import { getLaunchedGpuPreference } from '../startup/gpu-preference/gpu-preference-marker'
-+import { drainGpuPreferenceRegistrySync } from '../startup/gpu-preference/windows-gpu-preference-sync-queue'
- import type { MarkdownDocument } from '../../shared/file-listing/file-document'
- import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
- import {
-@@ -189,6 +193,20 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-       await import('../windows/windows-administrator-status')
-     return getWindowsAdministratorStatus()
-   })
-+  ipcMain.handle('app:getGpuPreferenceStatus', async (): Promise<GpuPreferenceStatus> => {
-+    const { activeGpuDisplayName } =
-+      await import('../crash-reporting/capture/gpu-crash-diagnostics')
-+    let activeGpuName: string | null = null
-+    try {
-+      // Windows basic info often lacks the device name; complete info adds it.
-+      activeGpuName =
-+        activeGpuDisplayName(await app.getGPUInfo('basic')) ??
-+        activeGpuDisplayName(await app.getGPUInfo('complete'))
-+    } catch {
-+      // The GPU process may be gone; the launch choice is still known.
-+    }
-+    return { launchedWith: getLaunchedGpuPreference(), activeGpuName }
-+  })
-   ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) => {
-     const { getMacosUpgradeSupport } =
-       await import('../macos-update-requirement/macos-upgrade-support')
-@@ -271,6 +289,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-   ipcMain.handle('app:relaunch', async () => {
-     // Register first: a failure rejects the renderer before cleanup closes anything.
-     relaunchApp('renderer-request')
-+    await drainGpuPreferenceRegistrySync()
-     // Delay teardown so the renderer can paint Restarting after cleanup.
-     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
-     await announceRuntimeRelaunch()
-@@ -294,6 +313,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-       return
-     }
-     relaunchApp('admin-restart')
-+    await drainGpuPreferenceRegistrySync()
-     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
-     await announceRuntimeRelaunch()
-     // Normal quit flushes daemon checkpoints and telemetry.
-@@ -304,6 +324,7 @@ export function registerAppHandlers(store: Store, options: RegisterAppHandlersOp
-     const { prepareWindowsAdministratorRestart } =
-       await import('../windows/windows-administrator-restart')
-     relaunchApp('windows-administrator', undefined, prepareWindowsAdministratorRestart())
-+    await drainGpuPreferenceRegistrySync()
-     await runBeforeRelaunchCleanup(options.onBeforeRelaunch)
-     await announceRuntimeRelaunch()
-     setTimeout(quitProcess, 150)
+ import { getDevInstanceIdentity } from '../startup/profile-startup/dev-instance-identity'
+ import { isProfileStateSaveDelayed } from '../startup/profile-startup/profile-state-save-delay'
+ import { setBeforeRelaunchHook } from '../startup/quit/app-relaunch'
+@@ -38,6 +41,7 @@ const NATIVE_APP_IPC_CHANNELS = [
+   'app:isProfileStateSaveDelayed',
+   'app:getSystemLanguageDetection',
+   'app:getWindowsAdministratorStatus',
++  'app:getGpuPreferenceStatus',
+   'app:getMacosUpgradeSupport',
+   'app:getFeatureWallAssetBaseUrl',
+   'app:getLocalHostname',
+@@ -53,6 +57,20 @@ const NATIVE_APP_IPC_CHANNELS = [
+   'app:getMacCapturedDigitRowChords'
+ ] as const
+ 
++async function readGpuPreferenceStatus(): Promise<GpuPreferenceStatus> {
++  const { activeGpuDisplayName } = await import('../crash-reporting/capture/gpu-crash-diagnostics')
++  let activeGpuName: string | null = null
++  try {
++    // Windows basic info often lacks the device name; complete info adds it.
++    activeGpuName =
++      activeGpuDisplayName(await app.getGPUInfo('basic')) ??
++      activeGpuDisplayName(await app.getGPUInfo('complete'))
++  } catch {
++    // The GPU process may be gone; the launch choice is still known.
++  }
++  return { launchedWith: getLaunchedGpuPreference(), activeGpuName }
++}
++
+ async function resolveDevFeatureWallAssetDir(): Promise<string> {
+   const relativeDir = path.join('resources', 'onboarding', 'feature-wall')
+   const candidates = [
+@@ -118,6 +136,7 @@ export function registerNativeAppHandlers(
+   ipcMain.handle('app:getWindowsAdministratorStatus', async () =>
+     (await import('../windows/windows-administrator-status')).getWindowsAdministratorStatus()
+   )
++  ipcMain.handle('app:getGpuPreferenceStatus', readGpuPreferenceStatus)
+   ipcMain.handle('app:getMacosUpgradeSupport', async (_event, minimumMacosVersion: unknown) =>
+     (await import('../macos-update-requirement/macos-upgrade-support')).getMacosUpgradeSupport(
+       minimumMacosVersion
 diff --git a/src/main/ipc/profiles/orca-profile-action-handlers.ts b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-index 09156d776aa..a37af99d26a 100644
+index dbab1b6e405..e9de771e57f 100644
 --- a/src/main/ipc/profiles/orca-profile-action-handlers.ts
 +++ b/src/main/ipc/profiles/orca-profile-action-handlers.ts
 @@ -1,5 +1,6 @@
@@ -151,7 +97,7 @@ index 09156d776aa..a37af99d26a 100644
  import type {
    CreateLocalOrcaProfileArgs,
    CreateLocalOrcaProfileResult,
-@@ -111,6 +112,8 @@ async function runBeforeProfileRelaunch(
+@@ -129,6 +130,8 @@ async function runBeforeProfileRelaunch(
    try {
      // The active profile or its writer already changed before this hook.
      options.onRelaunchCommitted?.()
@@ -160,34 +106,29 @@ index 09156d776aa..a37af99d26a 100644
      await options.onBeforeRelaunch?.()
    } catch (error) {
      console.warn(
-diff --git a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
-index e20aa4cee6c..3b1f331f8d7 100644
---- a/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
-+++ b/src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts
-@@ -17,6 +17,7 @@ import type { Store } from '../../persistence/loading-store/store'
- import { pauseWslMoveScope } from '../../persistence/moving-wsl-projects/execution/wsl-move-driver-pause'
- import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+diff --git a/src/main/ipc/wsl/restart-to-finish-move.ts b/src/main/ipc/wsl/restart-to-finish-move.ts
+index 206741ca321..1c6a181992d 100644
+--- a/src/main/ipc/wsl/restart-to-finish-move.ts
++++ b/src/main/ipc/wsl/restart-to-finish-move.ts
+@@ -1,6 +1,7 @@
+ import type { IpcMainInvokeEvent } from 'electron'
+ import { announceRuntimeRelaunch, relaunchAppIfPossible } from '../../startup/quit/app-relaunch'
  import { quitProcess } from '../../startup/quit/process-quit-request'
 +import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
- import { startWslDriveUncConversion } from '../../wsl/filesystem/wsl-drive-unc-conversion-run'
- import { wslHostsGateOpen, wslHostsOptedIn } from '../../wsl/host-lifecycle/wsl-host-gate'
- import { createWslMoveDriverDeps } from './wsl-move-driver-wiring'
-@@ -73,8 +74,11 @@ export function registerWslDriveUncConversionHandlers(
-             }
-             // Quit, not exit: the window and the store flush the slept panes on the way out.
-             setTimeout(() => {
--              relaunchAppIfPossible('wsl-drive-conversion')
--              quitProcess()
-+              // The relaunch must not race the registry write that picks its GPU.
-+              void drainGpuPreferenceRegistrySync().then(() => {
-+                relaunchAppIfPossible('wsl-drive-conversion')
-+                quitProcess()
-+              })
-             }, 150)
-           },
-           newMigrationId: () => randomUUID(),
+ import { fullAppWindows } from '../../window/app-window-registry'
+ import { prepareWindowForRestart } from '../../window/renderer-relays/native-unload-coordinator'
+ 
+@@ -13,6 +14,8 @@ export function restartToFinishMove(
+     // Quit, not exit: the window and the store flush the slept panes on the way out.
+     setTimeout(async () => {
+       try {
++        // The relaunch must not race the registry write that picks its GPU.
++        await drainGpuPreferenceRegistrySync()
+         if (relaunchAppIfPossible(reason)) {
+           await announceRuntimeRelaunch()
+         }
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
-index 154e5a31180..9f98243b01f 100644
+index d2b3add5ccf..9f98243b01f 100644
 --- a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
 @@ -29,14 +29,13 @@ import {
@@ -196,12 +137,12 @@ index 154e5a31180..9f98243b01f 100644
  import { writeVersionedProfileStateExport } from '../legacy-json/profile-state-versioned-export'
 -import { readProfileStateDomain } from '../documents/profile-state-domain-reader'
  import { repairProfileStateSections } from './profile-state-section-repair'
--import { isRecord } from '../documents/profile-state-document-validation'
  import { profileHasPendingProjectMove } from '../../../orca-profiles/project-transfer/profile-project-move-record'
  import {
 -  invalidateHttp1CompatibilityMarker,
 -  writeHttp1CompatibilityMarker
 -} from '../../../startup/network-compatibility/http1-compatibility-marker'
+-import { isPlainRecord } from '../../../../shared/validation/plain-record'
 +  invalidateActiveProfileMarker,
 +  syncHttp1CompatibilityMarkerAfterRollback,
 +  syncHttp1CompatibilityMarkerFromDatabase
@@ -224,7 +165,7 @@ index 154e5a31180..9f98243b01f 100644
 -  if (settings.kind !== 'unreadable') {
 -    const enabled =
 -      settings.kind === 'value' &&
--      isRecord(settings.value) &&
+-      isPlainRecord(settings.value) &&
 -      settings.value.electronHttp1CompatibilityMode === true
 -    writeHttp1CompatibilityMarker(userDataPath, enabled, result.profileId)
 -  }
@@ -241,7 +182,7 @@ index 154e5a31180..9f98243b01f 100644
 -  let enabled = false
 -  try {
 -    const parsed: unknown = JSON.parse(readFileSync(dataFile, 'utf8'))
--    if (isRecord(parsed) && isRecord(parsed.settings)) {
+-    if (isPlainRecord(parsed) && isPlainRecord(parsed.settings)) {
 -      enabled = parsed.settings.electronHttp1CompatibilityMode === true
 -    }
 -  } catch {
@@ -344,7 +285,7 @@ index 00000000000..c77afdeecce
 +})
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 new file mode 100644
-index 00000000000..3a5398441ad
+index 00000000000..d6b183eb552
 --- /dev/null
 +++ b/src/main/persistence/profile-state/recovery/profile-state-recovery-startup-markers.ts
 @@ -0,0 +1,74 @@
@@ -352,7 +293,7 @@ index 00000000000..3a5398441ad
 +import type { ProfileStateExportsResult } from '../../../../shared/orca-profiles/profile-state-recovery-command'
 +import { getActiveProfileStateLocation } from '../offline-access/profile-state-active-location'
 +import { readProfileStateDomain } from '../documents/profile-state-domain-reader'
-+import { isRecord } from '../documents/profile-state-document-validation'
++import { isPlainRecord } from '../../../../shared/validation/plain-record'
 +import {
 +  invalidateHttp1CompatibilityMarker,
 +  writeHttp1CompatibilityMarker
@@ -373,7 +314,7 @@ index 00000000000..3a5398441ad
 +): void {
 +  const settings = readProfileStateDomain(result.databaseFile, result.profileId, 'settings')
 +  if (settings.kind !== 'unreadable') {
-+    const values = settings.kind === 'value' && isRecord(settings.value) ? settings.value : {}
++    const values = settings.kind === 'value' && isPlainRecord(settings.value) ? settings.value : {}
 +    writeStartupMarkers(userDataPath, values, result.profileId)
 +  }
 +}
@@ -406,7 +347,7 @@ index 00000000000..3a5398441ad
 +  let settings: Record<string, unknown> = {}
 +  try {
 +    const parsed: unknown = JSON.parse(readFileSync(dataFile, 'utf8'))
-+    if (isRecord(parsed) && isRecord(parsed.settings)) {
++    if (isPlainRecord(parsed) && isPlainRecord(parsed.settings)) {
 +      settings = parsed.settings
 +    }
 +  } catch {
@@ -423,10 +364,10 @@ index 00000000000..3a5398441ad
 +  invalidateGpuPreferenceMarker(userDataPath, profileId)
 +}
 diff --git a/src/main/startup/configure-process.ts b/src/main/startup/configure-process.ts
-index ce0b3cc254f..a5373f5b9d9 100644
+index 37d0b5a4762..01193c7490b 100644
 --- a/src/main/startup/configure-process.ts
 +++ b/src/main/startup/configure-process.ts
-@@ -20,6 +20,10 @@ import {
+@@ -26,6 +26,10 @@ import {
    readPersistedHttp1CompatibilityMode
  } from './network-compatibility/http1-compatibility-profile-state'
  import { declineBackgroundClientCertificates } from './network-compatibility/background-client-certificate-guard'
@@ -437,7 +378,7 @@ index ce0b3cc254f..a5373f5b9d9 100644
  
  const DEV_PARENT_SHUTDOWN_GRACE_MS = 3000
  const HTTP1_COMPATIBILITY_ENV_VAR = 'ORCA_DISABLE_HTTP2'
-@@ -339,6 +343,14 @@ export function enableMainProcessGpuFeatures(): void {
+@@ -351,6 +355,14 @@ export function enableMainProcessGpuFeatures(): void {
    // Each terminal consumes WebGL context capacity; raise the default 16 limit while keeping leaks bounded.
    app.commandLine.appendSwitch('max-active-webgl-contexts', '128')
  
@@ -454,10 +395,11 @@ index ce0b3cc254f..a5373f5b9d9 100644
    if (waylandSession && !hasSingleI915Gpu()) {
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.test.ts b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
 new file mode 100644
-index 00000000000..98436bc2385
+index 00000000000..708cc4c5c3f
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.test.ts
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,154 @@
++import type * as NodeFs from 'node:fs'
 +import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -466,7 +408,7 @@ index 00000000000..98436bc2385
 +// Pass-through, so a test can fail one marker read while the durable replace still works.
 +const fsReads = vi.hoisted(() => ({ failNextMarkerRead: false }))
 +vi.mock('node:fs', async (importOriginal) => {
-+  const actual = await importOriginal<typeof import('node:fs')>()
++  const actual = await importOriginal<typeof NodeFs>()
 +  const readFileSyncWithFault = ((...args: Parameters<typeof actual.readFileSync>) => {
 +    if (fsReads.failNextMarkerRead && String(args[0]).endsWith('gpu-preference.json')) {
 +      fsReads.failNextMarkerRead = false
@@ -613,10 +555,10 @@ index 00000000000..98436bc2385
 +})
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.ts b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 new file mode 100644
-index 00000000000..b4f25f54a4b
+index 00000000000..7e6e79f246a
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.ts
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,184 @@
 +import { readFileSync, rmSync } from 'node:fs'
 +import { join } from 'node:path'
 +import { durableWriteTempPath, writeFileDurableSync } from '../../filesystem/durable-file-write'
@@ -627,6 +569,7 @@ index 00000000000..b4f25f54a4b
 +  isGpuPreferenceSupportedPlatform,
 +  type GpuPreference
 +} from '../../../shared/settings/gpu-preference'
++import { isPlainRecord } from '../../../shared/validation/plain-record'
 +import {
 +  hasMissingProfileStateDatabaseWithRetainedAuthority,
 +  readActiveProfileId
@@ -649,10 +592,6 @@ index 00000000000..b4f25f54a4b
 +  return join(userDataPath, GPU_PREFERENCE_MARKER_FILE)
 +}
 +
-+function isRecord(value: unknown): value is Record<string, unknown> {
-+  return typeof value === 'object' && value !== null && !Array.isArray(value)
-+}
-+
 +function toGpuPreference(value: unknown): GpuPreference | undefined {
 +  return GPU_PREFERENCES.find((preference) => preference === value)
 +}
@@ -666,7 +605,7 @@ index 00000000000..b4f25f54a4b
 +  } catch {
 +    return entries
 +  }
-+  if (!isRecord(parsed)) {
++  if (!isPlainRecord(parsed)) {
 +    return entries
 +  }
 +  if (parsed.schemeVersion === SINGLE_PROFILE_MARKER_SCHEME_VERSION) {
@@ -676,7 +615,7 @@ index 00000000000..b4f25f54a4b
 +    }
 +    return entries
 +  }
-+  if (parsed.schemeVersion !== MARKER_SCHEME_VERSION || !isRecord(parsed.preferences)) {
++  if (parsed.schemeVersion !== MARKER_SCHEME_VERSION || !isPlainRecord(parsed.preferences)) {
 +    return entries
 +  }
 +  for (const [profileId, value] of Object.entries(parsed.preferences)) {
@@ -1436,20 +1375,28 @@ index 00000000000..6295a34b520
 +  return waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
 +}
 diff --git a/src/main/startup/native-setting-subscriptions.ts b/src/main/startup/native-setting-subscriptions.ts
-index 788925c481b..fce102f49a7 100644
+index 8c825ca26ee..8e8e347c2f7 100644
 --- a/src/main/startup/native-setting-subscriptions.ts
 +++ b/src/main/startup/native-setting-subscriptions.ts
-@@ -1,10 +1,43 @@
+@@ -1,3 +1,4 @@
 +import { app } from 'electron'
  import type { NativeSettingsProjection } from '../core-desktop/native-settings-projection'
  import type { MainThreadHangWatchdogHandle } from '../hang-watchdog/main-thread-hang-watchdog'
  import { writeHttp1CompatibilityMarker } from './network-compatibility/http1-compatibility-marker'
- import { syncMacMenuBarIcon } from './main-window/main-window-actions'
+@@ -6,6 +7,10 @@ import { isTeamBrowserExtensionsBlocked } from '../browser/browser-team-policy'
+ import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
+ import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
  import { loadBrowserHub } from '../browser/hub/browser-hub-loader'
 +import { writeGpuPreferenceMarker } from './gpu-preference/gpu-preference-marker'
 +import { normalizeGpuPreference } from '../../shared/settings/gpu-preference'
 +import { mainProcessState } from './main-process-state'
 +import { enqueueGpuPreferenceRegistrySync } from './gpu-preference/windows-gpu-preference-sync-queue'
+ 
+ function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection): void {
+   // Extension sessions attach to the hub's browser profiles.
+@@ -21,7 +26,35 @@ function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection):
+     )
+ }
  
 -/** Main's native effects of settings changes: the pre-ready HTTP/1 marker, extensions and menu-bar icon. */
 +/** Startup GPU choice: the pre-ready marker for Chromium and, on Windows, the per-app graphics registry value. */
@@ -1484,16 +1431,16 @@ index 788925c481b..fce102f49a7 100644
  export function followNativeSettingChanges(
    nativeSettings: NativeSettingsProjection,
    options: {
-@@ -13,6 +46,8 @@ export function followNativeSettingChanges(
-     hangWatchdog: MainThreadHangWatchdogHandle | null
-   }
- ): void {
+@@ -33,6 +66,8 @@ export function followNativeSettingChanges(
+   onTeamFeatureBlockChanged(ORCA_CLOUD_TEAM_POLICY_FLAGS.browserExtensions, () =>
+     syncBrowserExtensionSupport(nativeSettings)
+   )
 +  // Refresh at startup too: the marker may be missing and an update can move the exe path.
 +  applyGpuPreferenceSetting(nativeSettings.getSettings().gpuPreference, options)
    nativeSettings.onSettingsChanged((updates, settings) => {
      if ('electronHttp1CompatibilityMode' in updates) {
        writeHttp1CompatibilityMarker(
-@@ -21,6 +56,9 @@ export function followNativeSettingChanges(
+@@ -41,6 +76,9 @@ export function followNativeSettingChanges(
          options.profileId
        )
      }
@@ -1501,31 +1448,52 @@ index 788925c481b..fce102f49a7 100644
 +      applyGpuPreferenceSetting(settings.gpuPreference, options)
 +    }
      if ('browserExtensionsEnabled' in updates) {
-       const enabled = settings.browserExtensionsEnabled !== false
-       // Extension sessions attach to the hub's browser profiles.
-diff --git a/src/main/updater/lifecycle/updater-install-support.ts b/src/main/updater/lifecycle/updater-install-support.ts
-index 56cb2db96e7..377075b5e21 100644
---- a/src/main/updater/lifecycle/updater-install-support.ts
-+++ b/src/main/updater/lifecycle/updater-install-support.ts
-@@ -36,6 +36,7 @@ import {
-   type TeamUpdatePolicy
- } from '../releases/updater-release-policy'
- import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
-+import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
+       syncBrowserExtensionSupport(nativeSettings)
+     }
+diff --git a/src/main/startup/quit/app-relaunch.ts b/src/main/startup/quit/app-relaunch.ts
+index 85ae8c1dfac..4b657eaa02e 100644
+--- a/src/main/startup/quit/app-relaunch.ts
++++ b/src/main/startup/quit/app-relaunch.ts
+@@ -12,6 +12,7 @@ import type { Store } from '../../persistence/loading-store/store'
+ import { withinProfilePersistenceDeadline } from '../../orca-profiles/storage/profile-persistence-deadline'
+ import { quitProcess } from './process-quit-request'
+ import { stopSpeechBeforeExit } from './speech-quit-shutdown'
++import { drainGpuPreferenceRegistrySync } from '../gpu-preference/windows-gpu-preference-sync-queue'
  
- export abstract class UpdaterInstallSupport extends UpdaterCheckState {
-   protected configureTeamReleaseChannel(
-@@ -275,6 +276,8 @@ export abstract class UpdaterInstallSupport extends UpdaterCheckState {
+ let beforeRelaunchHook: (() => void | Promise<void>) | undefined
+ 
+@@ -126,6 +127,8 @@ export async function announceRuntimeRelaunch(): Promise<void> {
+ export async function runBeforeRelaunchCleanup(
+   onBeforeRelaunch?: () => void | Promise<void>
+ ): Promise<void> {
++  // The next process must find its GPU choice already in the registry.
++  await drainGpuPreferenceRegistrySync()
+   try {
+     await onBeforeRelaunch?.()
+   } catch (error) {
+diff --git a/src/main/updater/install/install-preparation.ts b/src/main/updater/install/install-preparation.ts
+index ddc8f66552e..0fc834b33b9 100644
+--- a/src/main/updater/install/install-preparation.ts
++++ b/src/main/updater/install/install-preparation.ts
+@@ -12,6 +12,7 @@ import {
+ import { wslMoveInstallHold } from '../lifecycle/updater-wsl-move-install-hold'
+ import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
+ import { prepareRendererForUpdate } from '../../window/renderer-relays/native-unload-coordinator'
++import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
+ import type { InstallHandoff } from './install-handoff'
+ import type { RequiredTeamRestart } from './required-team-restart'
+ 
+@@ -127,6 +128,8 @@ export class InstallPreparation {
    }
  
-   protected async runBeforeUpdateQuitCleanup(): Promise<void> {
+   async runBeforeQuitCleanup(): Promise<void> {
 +    // The installer relaunches Orca; that launch must find the chosen GPU already in the registry.
 +    await drainGpuPreferenceRegistrySync()
-     if (!this.onBeforeQuitCleanup) {
+     if (!this.beforeQuit) {
        return
      }
 diff --git a/src/preload/api/app-api.ts b/src/preload/api/app-api.ts
-index 00e2837755d..57c1cfde6c3 100644
+index 98846141a75..92d58017f51 100644
 --- a/src/preload/api/app-api.ts
 +++ b/src/preload/api/app-api.ts
 @@ -1,6 +1,7 @@
@@ -1536,7 +1504,7 @@ index 00e2837755d..57c1cfde6c3 100644
  import type { MacosUpgradeSupport } from '../../shared/updater/requirements/macos-upgrade-support'
  import type { E2EConfig } from '../../shared/app-lifecycle/launch/e2e-config'
  import type { ExecutionHostId } from '../../shared/execution-host/execution-host'
-@@ -26,6 +27,8 @@ export type AppApi = {
+@@ -27,6 +28,8 @@ export type AppApi = {
    getIdentity: () => Promise<AppIdentity>
    /** Local Windows desktop elevation; null when unavailable. Does not describe remote hosts. */
    getWindowsAdministratorStatus: () => Promise<boolean | null>
@@ -1546,7 +1514,7 @@ index 00e2837755d..57c1cfde6c3 100644
    getMacosUpgradeSupport?: (minimumMacosVersion: string) => Promise<MacosUpgradeSupport>
    /** Restarts the installed Windows desktop with administrator approval and replaces its local terminal host. */
 diff --git a/src/preload/api/app-bridge.ts b/src/preload/api/app-bridge.ts
-index 8971cec292a..917953006a5 100644
+index 2cb3117ab44..08f3180de1c 100644
 --- a/src/preload/api/app-bridge.ts
 +++ b/src/preload/api/app-bridge.ts
 @@ -1,6 +1,7 @@
@@ -1557,7 +1525,7 @@ index 8971cec292a..917953006a5 100644
  import type { MacosUpgradeSupport } from '../../shared/updater/requirements/macos-upgrade-support'
  import type { FloatingTerminalCwdRequest } from '../../shared/ui-chrome/ui-chrome-types'
  import type { MacCapturedDigitRowChord } from '../../shared/keybindings/macos-symbolic-hotkeys'
-@@ -36,6 +37,8 @@ export const appApi = {
+@@ -42,6 +43,8 @@ export const appApi = {
    getIdentity: (): Promise<AppIdentity> => ipcRenderer.invoke('app:getIdentity'),
    getWindowsAdministratorStatus: (): Promise<boolean | null> =>
      ipcRenderer.invoke('app:getWindowsAdministratorStatus'),
@@ -1567,7 +1535,7 @@ index 8971cec292a..917953006a5 100644
      ipcRenderer.invoke('app:getMacosUpgradeSupport', minimumMacosVersion),
    restartAsAdministrator: (): Promise<void> =>
 diff --git a/src/renderer/src/components/settings/advanced/AdvancedPane.tsx b/src/renderer/src/components/settings/advanced/AdvancedPane.tsx
-index 9275bf05b6f..05a70d452a5 100644
+index 9575da249b4..31f20268ec1 100644
 --- a/src/renderer/src/components/settings/advanced/AdvancedPane.tsx
 +++ b/src/renderer/src/components/settings/advanced/AdvancedPane.tsx
 @@ -11,7 +11,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../
@@ -1580,7 +1548,7 @@ index 9275bf05b6f..05a70d452a5 100644
  import { useTranslate } from '@/i18n/use-translate'
  import { SettingsGroup } from '../section-layout/SettingsGroup'
  import { matchesSettingsSearch } from '../search/settings-search'
-@@ -138,6 +139,10 @@ export function AdvancedPane({ settings, updateSettings }: AdvancedPaneProps): R
+@@ -143,6 +144,10 @@ export function AdvancedPane({ settings, updateSettings }: AdvancedPaneProps): R
              </div>
            ) : null}
          </SearchableSetting>
@@ -1760,13 +1728,13 @@ index 00000000000..35b12d149bb
 +  )
 +}
 diff --git a/src/renderer/src/components/settings/advanced/advanced-search.ts b/src/renderer/src/components/settings/advanced/advanced-search.ts
-index d61c27c3ef2..5444cd6f17f 100644
+index 7848dfb9ee4..6a13b22102a 100644
 --- a/src/renderer/src/components/settings/advanced/advanced-search.ts
 +++ b/src/renderer/src/components/settings/advanced/advanced-search.ts
 @@ -3,6 +3,13 @@ import { getAdvancedNetworkSearchEntries } from './network/advanced-network-sear
  import { createLocalizedCatalog } from '@/i18n/localized-catalog'
  import { translate } from '@/i18n/i18n'
- import { translateSearchKeyword } from '../search/settings-search-keywords'
+ import { searchKeywords } from '../search/settings-search-keywords'
 +import { isMacUserAgent, isWindowsUserAgent } from '@/app-shell/platform/user-agent-platform'
 +import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 +
@@ -1777,9 +1745,9 @@ index d61c27c3ef2..5444cd6f17f 100644
  
  export const getAdvancedSearchEntry = createLocalizedCatalog(
    () =>
-@@ -64,6 +71,24 @@ export const getAdvancedSearchEntry = createLocalizedCatalog(
-           )
-         ]
+@@ -34,6 +41,26 @@ export const getAdvancedSearchEntry = createLocalizedCatalog(
+           ['auto.components.settings.advanced.search.a7002e1ac4', 'updater']
+         ])
        },
 +      gpuPreference: {
 +        title: translate('settings.gpuPreference.title', 'Graphics processor (GPU)'),
@@ -1787,22 +1755,24 @@ index d61c27c3ef2..5444cd6f17f 100644
 +          'settings.gpuPreference.description',
 +          'Choose which GPU Orca runs on when this computer has more than one.'
 +        ),
-+        keywords: [
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.gpu', 'gpu', {
-+            aliases: ['nvidia', 'amd', 'intel', 'radeon', 'geforce']
-+          }),
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.graphics', 'graphics'),
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.videoCard', 'video card'),
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.integrated', 'integrated'),
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.discrete', 'discrete'),
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.battery', 'battery'),
-+          ...translateSearchKeyword('settings.gpuPreference.keywords.performance', 'performance')
-+        ]
++        keywords: searchKeywords([
++          [
++            'settings.gpuPreference.keywords.gpu',
++            'gpu',
++            { aliases: ['nvidia', 'amd', 'intel', 'radeon', 'geforce'] }
++          ],
++          ['settings.gpuPreference.keywords.graphics', 'graphics'],
++          ['settings.gpuPreference.keywords.videoCard', 'video card'],
++          ['settings.gpuPreference.keywords.integrated', 'integrated'],
++          ['settings.gpuPreference.keywords.discrete', 'discrete'],
++          ['settings.gpuPreference.keywords.battery', 'battery'],
++          ['settings.gpuPreference.keywords.performance', 'performance']
++        ])
 +      },
        uninstall: {
          title: translate('settings.uninstall.title', 'Uninstall Orca'),
          description: translate(
-@@ -110,6 +135,7 @@ export function getAdvancedPaneSearchEntries(
+@@ -71,6 +98,7 @@ export function getAdvancedPaneSearchEntries(
    return [
      ...getAdvancedNetworkSearchEntries(),
      getAdvancedSearchEntry().http1Compatibility,
@@ -1811,13 +1781,13 @@ index d61c27c3ef2..5444cd6f17f 100644
      ...(options.includeDeleteAccount ? [getAdvancedSearchEntry().deleteAccount] : [])
    ]
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 4787c1d7ed7..eb24307528c 100644
+index fda193b1f9d..46a04fcfe56 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -3439,6 +3439,25 @@
-     "openIn": {
-       "labelRequired": "Gib eine Menübeschriftung ein, um diese App zu speichern.",
-       "commandRequired": "Gib einen Terminalbefehl ein, um diese App zu speichern."
+@@ -3628,6 +3628,25 @@
+       "newChatsStartIn": "Neue Chats starten in",
+       "newChatsStartInDescription": "„Letzter Arbeitsbereich“ öffnet dort, wo du zuletzt warst. „Neuer Arbeitsbereich“ startet immer mit einer eigenen Kopie.",
+       "lastWorkspace": "Letzter Arbeitsbereich"
 +    },
 +    "gpuPreference": {
 +      "title": "Grafikprozessor (GPU)",
@@ -1841,13 +1811,13 @@ index 4787c1d7ed7..eb24307528c 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index d32e1024021..97c1ee105d2 100644
+index 99effedd018..4841e98256a 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -3455,6 +3455,25 @@
-     "openIn": {
-       "labelRequired": "Enter a menu label to save this app.",
-       "commandRequired": "Enter a terminal command to save this app."
+@@ -3642,6 +3642,25 @@
+       "newChatsStartIn": "New chats start in",
+       "newChatsStartInDescription": "Last workspace opens where you were. New workspace always starts with its own copy.",
+       "lastWorkspace": "Last workspace"
 +    },
 +    "gpuPreference": {
 +      "title": "Graphics processor (GPU)",
@@ -1871,13 +1841,13 @@ index d32e1024021..97c1ee105d2 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 3f3bf753c5b..c1cab2e9846 100644
+index 5aa2f22350e..22086a4adf9 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -2414,6 +2414,25 @@
-     "openIn": {
-       "labelRequired": "Introduce una etiqueta de menú para guardar esta aplicación.",
-       "commandRequired": "Introduce un comando de terminal para guardar esta aplicación."
+@@ -2525,6 +2525,25 @@
+       "newChatsStartIn": "Los nuevos chats empiezan en",
+       "newChatsStartInDescription": "Último espacio de trabajo abre donde estabas. Nuevo espacio de trabajo siempre empieza con su propia copia.",
+       "lastWorkspace": "Último espacio de trabajo"
 +    },
 +    "gpuPreference": {
 +      "title": "Procesador gráfico (GPU)",
@@ -1901,13 +1871,13 @@ index 3f3bf753c5b..c1cab2e9846 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 6f286febe65..24a35b9de70 100644
+index cbe623077de..552dae7cc86 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -3070,6 +3070,25 @@
-     "openIn": {
-       "labelRequired": "Saisissez un libellé de menu pour enregistrer cette application.",
-       "commandRequired": "Saisissez une commande de terminal pour enregistrer cette application."
+@@ -3185,6 +3185,25 @@
+       "newChatsStartIn": "Les nouveaux chats démarrent dans",
+       "newChatsStartInDescription": "Dernier espace de travail ouvre là où vous étiez. Nouvel espace de travail démarre toujours avec sa propre copie.",
+       "lastWorkspace": "Dernier espace de travail"
 +    },
 +    "gpuPreference": {
 +      "title": "Processeur graphique (GPU)",
@@ -1931,13 +1901,13 @@ index 6f286febe65..24a35b9de70 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 167de9e75c8..1fb1b678733 100644
+index bdf067048cc..8c9c42a6139 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -2361,6 +2361,25 @@
-     "openIn": {
-       "labelRequired": "このアプリを保存するには、メニューのラベルを入力してください。",
-       "commandRequired": "このアプリを保存するには、ターミナルコマンドを入力してください。"
+@@ -2472,6 +2472,25 @@
+       "newChatsStartIn": "新しいチャットの開始先",
+       "newChatsStartInDescription": "「前回のワークスペース」は直前にいた場所を開きます。「新規ワークスペース」は常に独自のコピーで開始します。",
+       "lastWorkspace": "前回のワークスペース"
 +    },
 +    "gpuPreference": {
 +      "title": "グラフィックスプロセッサ (GPU)",
@@ -1961,13 +1931,13 @@ index 167de9e75c8..1fb1b678733 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 14962a2269d..3f1585b481b 100644
+index 862bcd10358..fa1abba73e6 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -2361,6 +2361,25 @@
-     "openIn": {
-       "labelRequired": "이 앱을 저장하려면 메뉴 레이블을 입력하세요.",
-       "commandRequired": "이 앱을 저장하려면 터미널 명령을 입력하세요."
+@@ -2472,6 +2472,25 @@
+       "newChatsStartIn": "새 채팅 시작 위치",
+       "newChatsStartInDescription": "마지막 워크스페이스는 이전 위치에서 엽니다. 새 워크스페이스는 항상 자체 사본으로 시작합니다.",
+       "lastWorkspace": "마지막 워크스페이스"
 +    },
 +    "gpuPreference": {
 +      "title": "그래픽 프로세서(GPU)",
@@ -1991,13 +1961,13 @@ index 14962a2269d..3f1585b481b 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 1d404629398..e558b354a5b 100644
+index 0bfea968150..b6cc0a99fd2 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -4538,6 +4538,25 @@
-     "openIn": {
-       "labelRequired": "Informe um rótulo de menu para salvar este app.",
-       "commandRequired": "Informe um comando de terminal para salvar este app."
+@@ -4727,6 +4727,25 @@
+       "newChatsStartIn": "Novos chats começam em",
+       "newChatsStartInDescription": "Último espaço de trabalho abre onde você estava. Novo espaço de trabalho sempre começa com sua própria cópia.",
+       "lastWorkspace": "Último espaço de trabalho"
 +    },
 +    "gpuPreference": {
 +      "title": "Processador gráfico (GPU)",
@@ -2021,13 +1991,13 @@ index 1d404629398..e558b354a5b 100644
    },
    "auto": {
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 679cc59757f..48032154ac8 100644
+index cee120d40fc..88c37ccc1c1 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -3647,6 +3647,25 @@
-     "openIn": {
-       "labelRequired": "Чтобы сохранить приложение, введите название пункта меню.",
-       "commandRequired": "Чтобы сохранить приложение, введите команду терминала."
+@@ -3842,6 +3842,25 @@
+       "newChatsStartIn": "Новые чаты начинаются в",
+       "newChatsStartInDescription": "«Последнее рабочее пространство» открывает там, где вы остановились. «Новое рабочее пространство» всегда начинается с собственной копии.",
+       "lastWorkspace": "Последнее рабочее пространство"
 +    },
 +    "gpuPreference": {
 +      "title": "Графический процессор (GPU)",
@@ -2051,13 +2021,13 @@ index 679cc59757f..48032154ac8 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 750ad9e6cb0..72befd48b8a 100644
+index f030780a914..1cdc4271897 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -3439,6 +3439,25 @@
-     "openIn": {
-       "labelRequired": "Bu uygulamayı kaydetmek için bir menü etiketi girin.",
-       "commandRequired": "Bu uygulamayı kaydetmek için bir terminal komutu girin."
+@@ -3628,6 +3628,25 @@
+       "newChatsStartIn": "Yeni sohbetler şurada başlasın",
+       "newChatsStartInDescription": "Son çalışma alanı kaldığınız yerde açılır. Yeni çalışma alanı her zaman kendi kopyasıyla başlar.",
+       "lastWorkspace": "Son çalışma alanı"
 +    },
 +    "gpuPreference": {
 +      "title": "Grafik işlemcisi (GPU)",
@@ -2081,13 +2051,13 @@ index 750ad9e6cb0..72befd48b8a 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 835df583f11..f5340170c61 100644
+index 5f0589632d4..e7443b7190d 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -3430,6 +3430,25 @@
-     "openIn": {
-       "labelRequired": "請輸入選單標籤以儲存此應用程式。",
-       "commandRequired": "請輸入終端機命令以儲存此應用程式。"
+@@ -3627,6 +3627,25 @@
+       "newChatsStartIn": "新聊天啟動位置",
+       "newChatsStartInDescription": "「上次的工作區」會開啟你上次所在的位置。「新工作區」一律使用自己的複本啟動。",
+       "lastWorkspace": "上次的工作區"
 +    },
 +    "gpuPreference": {
 +      "title": "圖形處理器 (GPU)",
@@ -2111,13 +2081,13 @@ index 835df583f11..f5340170c61 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 212fc9bee5b..66e7915b4f8 100644
+index f1c25a8183a..0314ddd9248 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -2361,6 +2361,25 @@
-     "openIn": {
-       "labelRequired": "请输入菜单标签以保存此应用。",
-       "commandRequired": "请输入终端命令以保存此应用。"
+@@ -2472,6 +2472,25 @@
+       "newChatsStartIn": "新对话启动位置",
+       "newChatsStartInDescription": "“上次工作区”会打开你上次所在的位置。“新工作区”始终使用独立副本启动。",
+       "lastWorkspace": "上次工作区"
 +    },
 +    "gpuPreference": {
 +      "title": "图形处理器 (GPU)",
@@ -2141,10 +2111,10 @@ index 212fc9bee5b..66e7915b4f8 100644
    },
    "menu": {
 diff --git a/src/renderer/src/web/preload-api/app/web-app-api.ts b/src/renderer/src/web/preload-api/app/web-app-api.ts
-index 2b34ce621be..7de786c23ff 100644
+index 33800375dc8..303a82945c0 100644
 --- a/src/renderer/src/web/preload-api/app/web-app-api.ts
 +++ b/src/renderer/src/web/preload-api/app/web-app-api.ts
-@@ -11,6 +11,7 @@ export function createWebAppApi(): Partial<PreloadApi> {
+@@ -10,6 +10,7 @@ export function createWebAppApi(): Partial<PreloadApi> {
        isProfileStateSaveDelayed: () => Promise.resolve(false),
        onProfileStateSaveDelayChanged: () => () => undefined,
        getWindowsAdministratorStatus: () => Promise.resolve(null),
@@ -2153,10 +2123,10 @@ index 2b34ce621be..7de786c23ff 100644
        restartAsAdministrator: () =>
          Promise.reject(new Error('Administrator restart requires the Windows desktop app.')),
 diff --git a/src/shared/settings/default-global-settings.ts b/src/shared/settings/default-global-settings.ts
-index 03512b29807..b88fa3ea584 100644
+index 922f6f16d22..edd80abb0f5 100644
 --- a/src/shared/settings/default-global-settings.ts
 +++ b/src/shared/settings/default-global-settings.ts
-@@ -149,6 +149,7 @@ export function buildDefaultSettings(args: {
+@@ -153,6 +153,7 @@ export function buildDefaultSettings(args: {
      nodeDistMirrorUrl: '',
      electronHttp1CompatibilityMode: false,
      ...DEFAULT_LINK_OPENING_SETTINGS,
@@ -2165,10 +2135,10 @@ index 03512b29807..b88fa3ea584 100644
      agentDefaultSurface: 'terminal',
      ...getDefaultNativeChatSettings(),
 diff --git a/src/shared/settings/global-settings-base.ts b/src/shared/settings/global-settings-base.ts
-index 57c2a61120b..875584e0a3d 100644
+index 976ab2f046d..fc037f0b72e 100644
 --- a/src/shared/settings/global-settings-base.ts
 +++ b/src/shared/settings/global-settings-base.ts
-@@ -63,6 +63,7 @@ import type {
+@@ -68,6 +68,7 @@ import type { WslMoveKeptEditsSetting } from '../wsl-move/wsl-move-kept-edit'
  import type { WslDriveRuntimeAskSetting } from '../wsl-move/wsl-drive-runtime-ask'
  import type { DefaultWorktreeHostSettings } from '../execution-host/default-worktree-host'
  import type { PairingInterfaceSettings } from '../remote-runtime/pairing/pairing-interface-settings'
@@ -2176,7 +2146,7 @@ index 57c2a61120b..875584e0a3d 100644
  
  type DesktopWindowSettings = {
    /** Windows/Linux: close (X) hides to tray instead of quitting; Linux falls back to minimizing if no tray host is confirmed. */
-@@ -110,6 +111,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
+@@ -118,6 +119,7 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
    TerminalColorOverrideGlobalSettings &
    WindowMaterialSettings &
    DesktopWindowSettings &
@@ -2216,6 +2186,3 @@ index 00000000000..b04d86219ec
 +export function isGpuPreferenceSupportedPlatform(platform: string): boolean {
 +  return platform === 'win32' || platform === 'darwin'
 +}
--- 
-2.56.1.windows.2
-
