@@ -1,4 +1,4 @@
-From 49dd28d87ce37ab92b89236805e9e529147c44f5 Mon Sep 17 00:00:00 2001
+From 773d6e458c56bdac74f6df83db1f4e0c1f274555 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 29 Dec 2026 08:54:14 +0200
 Subject: [PATCH 09/14] feat(native-chat): keep the fork's Enter swap as

@@ -1,4 +1,4 @@
-From 87ed16d9d7e30c416816dac07162192f6d9e68ac Mon Sep 17 00:00:00 2001
+From e4f4ca9313d2a6804d5a344e1cd25fea694666f8 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH 12/14] feat(settings): choose the graphics processor (GPU)
@@ -1781,7 +1781,7 @@ index 7848dfb9ee4..6a13b22102a 100644
      ...(options.includeDeleteAccount ? [getAdvancedSearchEntry().deleteAccount] : [])
    ]
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index fda193b1f9d..46a04fcfe56 100644
+index d1866d66044..388a19d228d 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
 @@ -3628,6 +3628,25 @@
@@ -1811,7 +1811,7 @@ index fda193b1f9d..46a04fcfe56 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 99effedd018..4841e98256a 100644
+index d7c51b4f128..3eaa2a7342f 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
 @@ -3642,6 +3642,25 @@
@@ -1841,7 +1841,7 @@ index 99effedd018..4841e98256a 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 5aa2f22350e..22086a4adf9 100644
+index bb1a94c1054..2063a3ca709 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
 @@ -2525,6 +2525,25 @@
@@ -1871,7 +1871,7 @@ index 5aa2f22350e..22086a4adf9 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index cbe623077de..552dae7cc86 100644
+index e795d22157d..d1a1289d394 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
 @@ -3185,6 +3185,25 @@
@@ -1901,7 +1901,7 @@ index cbe623077de..552dae7cc86 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index bdf067048cc..8c9c42a6139 100644
+index a180859c669..62e91717bdf 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
 @@ -2472,6 +2472,25 @@
@@ -1931,7 +1931,7 @@ index bdf067048cc..8c9c42a6139 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index 862bcd10358..fa1abba73e6 100644
+index a4f15c17975..cdf134ee56d 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
 @@ -2472,6 +2472,25 @@
@@ -1961,7 +1961,7 @@ index 862bcd10358..fa1abba73e6 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index 0bfea968150..b6cc0a99fd2 100644
+index 83a68007fb7..e2266d065a0 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
 @@ -4727,6 +4727,25 @@
@@ -1991,7 +1991,7 @@ index 0bfea968150..b6cc0a99fd2 100644
    },
    "auto": {
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index cee120d40fc..88c37ccc1c1 100644
+index 64b1b2ce5c2..18d9e7875f6 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
 @@ -3842,6 +3842,25 @@
@@ -2021,7 +2021,7 @@ index cee120d40fc..88c37ccc1c1 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index f030780a914..1cdc4271897 100644
+index a603bb967ca..7c5881475cd 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
 @@ -3628,6 +3628,25 @@
@@ -2051,7 +2051,7 @@ index f030780a914..1cdc4271897 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index 5f0589632d4..e7443b7190d 100644
+index 93acc3746e2..557d0a6fc2e 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
 @@ -3627,6 +3627,25 @@
@@ -2081,7 +2081,7 @@ index 5f0589632d4..e7443b7190d 100644
    },
    "menu": {
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index f1c25a8183a..0314ddd9248 100644
+index 5b795f3dada..4274c23f4b9 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
 @@ -2472,6 +2472,25 @@

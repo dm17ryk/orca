@@ -1,4 +1,4 @@
-From bb1a09158a8c597eee1deb6b248bca3463e36649 Mon Sep 17 00:00:00 2001
+From 1dbe913ff4675d7a692e84a196c5e0f0381f1f83 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sat, 5 Dec 2026 23:30:38 +0200
 Subject: [PATCH 03/14] fix(fork): read -dm.N release tags as their upstream
@@ -14,6 +14,132 @@ links its first fork build, v<version>-dm.1, so the link exists.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
+diff --git a/src/main/runtime/environments/connectivity/remote-server-updater-exact-target.test.ts b/src/main/runtime/environments/connectivity/remote-server-updater-exact-target.test.ts
+index 7b4c7baa2a8..4e3229e3636 100644
+--- a/src/main/runtime/environments/connectivity/remote-server-updater-exact-target.test.ts
++++ b/src/main/runtime/environments/connectivity/remote-server-updater-exact-target.test.ts
+@@ -45,6 +45,7 @@ function check(options: {
+   status?: RuntimeStatus | null
+   probe?: PlatformManifestStatus
+   fetchReleaseTags?: RemoteServerReleaseDeps['fetchReleaseTags']
++  publishedTag?: RemoteServerReleaseDeps['publishedTag']
+ }) {
+   const resolveTarget = vi.fn()
+   const probeTagReadiness = vi.fn(async () => options.probe ?? ready)
+@@ -58,6 +59,7 @@ function check(options: {
+     deps: {
+       probeTagReadiness,
+       fetchReleaseTags: options.fetchReleaseTags,
++      publishedTag: options.publishedTag,
+       now: () => Date.UTC(2026, 11, 1)
+     }
+   })
+@@ -105,6 +107,18 @@ describe('exact remote update target', () => {
+     ).resolves.toMatchObject({ kind: 'forward', params: { targetTag: 'v2.1.0' } })
+   })
+ 
++  it('probes and forwards the published fork build of a plain version', async () => {
++    const { decision, probeTagReadiness } = check({
++      params: { targetTag: 'v2.1.0' },
++      publishedTag: async (tag) => `${tag}-dm.2`
++    })
++    await expect(decision).resolves.toMatchObject({
++      kind: 'forward',
++      params: { targetTag: 'v2.1.0-dm.2' }
++    })
++    expect(probeTagReadiness).toHaveBeenCalledWith('v2.1.0-dm.2', expect.anything(), undefined)
++  })
++
+   it('fails closed for a target it cannot validate on the unmanaged pass-through paths', async () => {
+     const unpinnable = hostStatus({ capabilities: [REMOTE_SERVER_UPDATE_CAPABILITY] })
+     for (const status of [null, unpinnable]) {
+diff --git a/src/main/runtime/environments/connectivity/remote-server-updater-policy-gate.ts b/src/main/runtime/environments/connectivity/remote-server-updater-policy-gate.ts
+index 805c44257d2..236d2d97859 100644
+--- a/src/main/runtime/environments/connectivity/remote-server-updater-policy-gate.ts
++++ b/src/main/runtime/environments/connectivity/remote-server-updater-policy-gate.ts
+@@ -7,6 +7,7 @@ import {
+ } from '#shared/rpc-contract/updater/updater-params'
+ import { updaterCodedMessage } from '#shared/updater/updater-failure-copy'
+ import { isValidVersion } from '../../../updater/releases/updater-fallback'
++import { publishedForkTag } from '../../../updater/releases/updater-fork-release-tag'
+ import { isPerfPrereleaseTag } from '../../../updater/releases/updater-prerelease-feed'
+ import {
+   isTeamUpdatesDisabled,
+@@ -141,6 +142,7 @@ export async function enforceRemoteServerUpdaterPolicy(options: {
+         memberChannel: policyContext.memberChannel,
+         getUpdateDelayDays: policyContext.getUpdateDelayDays,
+         fetchReleaseTags: options.deps?.fetchReleaseTags,
++        publishedTag: options.deps?.publishedTag,
+         now: options.deps?.now,
+         signal
+       }))
+@@ -174,7 +176,9 @@ export async function enforceRemoteServerUpdaterPolicy(options: {
+     ignoreUpdateDelay: parsed.data.ignoreUpdateDelay
+   }
+   const deps = { ...options.deps, signal }
+-  const { targetTag } = parsed.data
++  const requestedTag = parsed.data.targetTag
++  const targetTag =
++    requestedTag && ((await deps.publishedTag?.(requestedTag, signal)) ?? requestedTag)
+   const resolved = targetTag
+     ? await validateRemoteServerReleaseTarget(targetTag, target, checkOptions, policyContext, deps)
+     : await (options.resolveTarget ?? resolveRemoteServerReleaseTarget)(
+@@ -260,6 +264,7 @@ export async function dispatchRemoteServerUpdaterPolicy(options: {
+     params: options.params,
+     runtimeId: options.runtimeId,
+     signal: options.signal,
++    deps: { publishedTag: publishedForkTag },
+     getPolicyContext: () =>
+       options.method === 'updater.check'
+         ? readDesktopRemoteServerPolicyContext(options.settingsReader)
+diff --git a/src/main/updater/releases/release-feed-pin.ts b/src/main/updater/releases/release-feed-pin.ts
+index c0d45bc594b..5dc13309f5b 100644
+--- a/src/main/updater/releases/release-feed-pin.ts
++++ b/src/main/updater/releases/release-feed-pin.ts
+@@ -8,6 +8,7 @@ import type { UpdateCheckVariant } from '../lifecycle/updater-types'
+ import { resolveDefaultReleaseFeed } from './resolve-default-release-feed'
+ import type { UpdateFeed } from './update-feed'
+ import { holdForDaemonProtocol } from './updater-daemon-protocol-hold'
++import { publishedForkTag } from './updater-fork-release-tag'
+ import { resolveHostPinnedRemoteTarget } from './updater-pinned-remote-target'
+ import { managesUpdates } from './updater-release-policy'
+ import { getReleaseDownloadUrl } from './updater-release-readiness'
+@@ -93,7 +94,7 @@ export class ReleaseFeedPin {
+     const team = settings.teamPolicy()
+     this.ignoreDelayOnce = false
+     const result = await resolveHostPinnedRemoteTarget({
+-      rawTag,
++      rawTag: await publishedForkTag(rawTag),
+       currentVersion,
+       variant,
+       team,
+diff --git a/src/main/updater/releases/remote-server-release-policy.ts b/src/main/updater/releases/remote-server-release-policy.ts
+index ae53465c2fc..809d62378d2 100644
+--- a/src/main/updater/releases/remote-server-release-policy.ts
++++ b/src/main/updater/releases/remote-server-release-policy.ts
+@@ -68,6 +68,8 @@ export type RemoteServerReleaseDeps = {
+     target: Pick<RemoteServerTargetInfo, 'hostPlatform' | 'installMode'>,
+     signal?: AbortSignal
+   ) => Promise<PlatformManifestStatus>
++  /** Fork patch: the published tag of a requested plain version. */
++  publishedTag?: (tag: string, signal?: AbortSignal) => Promise<string>
+   now?: () => number
+   signal?: AbortSignal
+ }
+diff --git a/src/main/updater/releases/remote-server-release-target.ts b/src/main/updater/releases/remote-server-release-target.ts
+index 0f919e28bc3..0ac32dc9e74 100644
+--- a/src/main/updater/releases/remote-server-release-target.ts
++++ b/src/main/updater/releases/remote-server-release-target.ts
+@@ -54,7 +54,8 @@ export async function validateRemoteServerReleaseTarget(
+     return { kind: 'disabled' }
+   }
+   const selection = serverReleaseSelection(effectiveTeam, currentVersion, options, policyContext)
+-  const tag = `v${version}`
++  // Fork patch: keep a -dm.<n> suffix, since only that tag is published.
++  const tag = `v${requestedTag.trim().replace(/^v/i, '')}`
+   // A perf selection drops the member delay, so like the resolver's perf filter it admits only perf builds.
+   const channelAllowed = isPerfPrereleaseTag(tag)
+     ? selection.isPerfCheck
 diff --git a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts b/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
 index 9ecca542a96..8f6f5980e39 100644
 --- a/src/main/updater/releases/updater-daemon-protocol-guard.test.ts
@@ -53,6 +179,102 @@ index 9ecca542a96..8f6f5980e39 100644
 +    ).resolves.toEqual({ tags: [], state: 'no-newer', hadChannelCandidates: true })
 +  })
  })
+diff --git a/src/main/updater/releases/updater-fork-release-tag.test.ts b/src/main/updater/releases/updater-fork-release-tag.test.ts
+new file mode 100644
+index 00000000000..d5f73a5a751
+--- /dev/null
++++ b/src/main/updater/releases/updater-fork-release-tag.test.ts
+@@ -0,0 +1,30 @@
++import { expect, it, vi } from 'vitest'
++
++vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '1.4.326' } }))
++
++import { publishedForkTag } from './updater-fork-release-tag'
++
++const entry = (tag: string, version: string) => ({ tag, version, releasedAt: null })
++
++it('asks for the newest fork build of a plain stable version', async () => {
++  const feed = async () => [
++    entry('v1.4.327-dm.2', '1.4.327'),
++    entry('v1.4.327-dm.10', '1.4.327'),
++    entry('v1.4.326-dm.11', '1.4.326')
++  ]
++  expect(await publishedForkTag('v1.4.327', undefined, feed)).toBe('v1.4.327-dm.10')
++  expect(await publishedForkTag(' 1.4.326 ', undefined, feed)).toBe('v1.4.326-dm.11')
++})
++
++it('falls back to the first build when the feed has no answer', async () => {
++  expect(await publishedForkTag('v1.4.320', undefined, async () => [])).toBe('v1.4.320-dm.1')
++  expect(await publishedForkTag('v1.4.320', undefined, async () => null)).toBe('v1.4.320-dm.1')
++})
++
++it('leaves fork tags, prereleases and junk alone without asking the feed', async () => {
++  const feed = vi.fn(async () => [])
++  for (const tag of ['v1.4.327-dm.3', 'v1.4.327-rc.1', 'nonsense']) {
++    expect(await publishedForkTag(tag, undefined, feed)).toBe(tag)
++  }
++  expect(feed).not.toHaveBeenCalled()
++})
+diff --git a/src/main/updater/releases/updater-fork-release-tag.ts b/src/main/updater/releases/updater-fork-release-tag.ts
+new file mode 100644
+index 00000000000..50a31fa3259
+--- /dev/null
++++ b/src/main/updater/releases/updater-fork-release-tag.ts
+@@ -0,0 +1,30 @@
++import {
++  FORK_BUILD_SUFFIX,
++  getVersionChannel,
++  normalizeTagToVersion
++} from '#shared/updater/release-channel'
++import { fetchReleaseFeedTags } from './updater-release-feed-fetch'
++
++const buildNumber = (tag: string): number => Number(tag.slice(tag.lastIndexOf('.') + 1))
++
++/**
++ * Fork patch: a server is asked for a plain upstream version, but the fork publishes only
++ * v<version>-dm.<n>. Returns its newest build in the release feed, or the first one, which every
++ * published version has, when the feed doesn't list it. Any other tag is returned as it is.
++ */
++export async function publishedForkTag(
++  requestedTag: string,
++  signal?: AbortSignal,
++  fetchTags: typeof fetchReleaseFeedTags = fetchReleaseFeedTags
++): Promise<string> {
++  const tag = requestedTag.trim()
++  if (FORK_BUILD_SUFFIX.test(tag) || getVersionChannel(tag) !== 'stable') {
++    return tag
++  }
++  const version = normalizeTagToVersion(tag)
++  const builds = ((await fetchTags(signal)) ?? [])
++    .filter((entry) => entry.version === version && FORK_BUILD_SUFFIX.test(entry.tag))
++    .map((entry) => entry.tag)
++    .sort((left, right) => buildNumber(right) - buildNumber(left))
++  return builds[0] ?? `v${version}-dm.1`
++}
+diff --git a/src/main/updater/releases/updater-pinned-remote-target.ts b/src/main/updater/releases/updater-pinned-remote-target.ts
+index 4099f9e2088..de19f3557a4 100644
+--- a/src/main/updater/releases/updater-pinned-remote-target.ts
++++ b/src/main/updater/releases/updater-pinned-remote-target.ts
+@@ -44,6 +44,7 @@ export async function isPinnedInstallAllowedByDelay(options: {
+   memberChannel: ReleaseChannel | null
+   getUpdateDelayDays: (() => number) | null
+   fetchReleaseTags?: typeof fetchNewerReleaseTagsWithReadiness
++  publishedTag?: (tag: string, signal?: AbortSignal) => Promise<string>
+   now?: () => number
+   signal?: AbortSignal
+ }): Promise<boolean> {
+@@ -62,9 +63,10 @@ export async function isPinnedInstallAllowedByDelay(options: {
+   if (selection.delayDays <= 0) {
+     return true
+   }
++  const tag = `v${normalizeTagToVersion(options.expectedVersion)}`
+   return isTagOldEnoughForDelay({
+     ...options,
+-    tag: `v${normalizeTagToVersion(options.expectedVersion)}`,
++    tag: (await options.publishedTag?.(tag, options.signal)) ?? tag,
+     delayDays: selection.delayDays,
+     includePrerelease: selection.includePrerelease,
+     minimumVersion: selection.minimumVersion
 diff --git a/src/main/updater/releases/updater-prerelease-feed.ts b/src/main/updater/releases/updater-prerelease-feed.ts
 index e481e5bb91a..d9dae7a8b04 100644
 --- a/src/main/updater/releases/updater-prerelease-feed.ts
@@ -107,7 +329,7 @@ index 00000000000..625e0b5b98d
 +  })
 +})
 diff --git a/src/shared/updater/release-channel.ts b/src/shared/updater/release-channel.ts
-index 795bf6292cc..59dc47e67d9 100644
+index 795bf6292cc..bafe9c397f8 100644
 --- a/src/shared/updater/release-channel.ts
 +++ b/src/shared/updater/release-channel.ts
 @@ -92,8 +92,12 @@ export function getReleaseRepoForChannel(channel: ReleaseChannel): string {
@@ -116,7 +338,7 @@ index 795bf6292cc..59dc47e67d9 100644
  
 +// Fork patch: fork releases are tagged v<upstream version>-dm.<n>, while the app inside carries
 +// the plain upstream version. Read the tag as that version so stable installs see the release.
-+const FORK_BUILD_SUFFIX = /-dm\.\d+$/
++export const FORK_BUILD_SUFFIX = /-dm\.\d+$/
 +
  export function normalizeTagToVersion(tag: string): string {
 -  return tag.replace(/^v/i, '')

@@ -153,8 +153,8 @@ git -C ../orca-patch-test am --3way "$PWD"/fork/patches/*.patch
 When the next upstream stable tag comes out, the release job applies the series one patch at a
 time with `git am --3way`. 0001-0003 are required: if one of them no longer applies, the job
 fails before anything is built. A carried-PR patch (0004 and later) that no longer applies is
-skipped: the release is still built and published, its notes list the skipped patches, and the
-job opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
+skipped: the installer is still built, but only kept as a workflow artifact. Nothing is published, the
+job fails, and it opens (or comments on) a "Fork patches no longer apply to T" issue. `fork/patches/depends`
 names patches cut on top of another one (`0014 0004`): such a patch is skipped together with the
 patch it needs, so it never applies half a feature. Add a line there when a new patch is cut on top
 of another carried patch. A failed scheduled run

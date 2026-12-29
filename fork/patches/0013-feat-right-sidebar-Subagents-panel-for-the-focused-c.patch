@@ -1,4 +1,4 @@
-From bb007a3b7804132637ee779e48911ba4cad238d2 Mon Sep 17 00:00:00 2001
+From d563491b2837eb59b1574779055ea11faf285663 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 21:27:02 +0200
 Subject: [PATCH 13/14] feat(right-sidebar): Subagents panel for the focused
@@ -1197,10 +1197,10 @@ index 00000000000..5dace6fcba7
 +  )
 +}
 diff --git a/src/renderer/src/i18n/locales/de.json b/src/renderer/src/i18n/locales/de.json
-index 46a04fcfe56..6c25edb3bb8 100644
+index 388a19d228d..4f24446614e 100644
 --- a/src/renderer/src/i18n/locales/de.json
 +++ b/src/renderer/src/i18n/locales/de.json
-@@ -36829,6 +36829,15 @@
+@@ -36830,6 +36830,15 @@
      }
    },
    "rightSidebar": {
@@ -1217,10 +1217,10 @@ index 46a04fcfe56..6c25edb3bb8 100644
      "loadingPanel": "Panel wird geladen…"
    },
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 4841e98256a..bdd51ac502f 100644
+index 3eaa2a7342f..eb60f86302f 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -36875,6 +36875,15 @@
+@@ -36876,6 +36876,15 @@
      }
    },
    "rightSidebar": {
@@ -1237,10 +1237,10 @@ index 4841e98256a..bdd51ac502f 100644
      "loadingPanel": "Loading panel…"
    },
 diff --git a/src/renderer/src/i18n/locales/es.json b/src/renderer/src/i18n/locales/es.json
-index 22086a4adf9..b21763491aa 100644
+index 2063a3ca709..a6c64521cf7 100644
 --- a/src/renderer/src/i18n/locales/es.json
 +++ b/src/renderer/src/i18n/locales/es.json
-@@ -37491,6 +37491,15 @@
+@@ -37492,6 +37492,15 @@
      }
    },
    "rightSidebar": {
@@ -1257,10 +1257,10 @@ index 22086a4adf9..b21763491aa 100644
      "loadingPanel": "Cargando panel…"
    },
 diff --git a/src/renderer/src/i18n/locales/fr.json b/src/renderer/src/i18n/locales/fr.json
-index 552dae7cc86..97e38287d9b 100644
+index d1a1289d394..ef6058f195d 100644
 --- a/src/renderer/src/i18n/locales/fr.json
 +++ b/src/renderer/src/i18n/locales/fr.json
-@@ -37500,6 +37500,15 @@
+@@ -37501,6 +37501,15 @@
      }
    },
    "rightSidebar": {
@@ -1277,10 +1277,10 @@ index 552dae7cc86..97e38287d9b 100644
      "loadingPanel": "Chargement du panneau…"
    },
 diff --git a/src/renderer/src/i18n/locales/ja.json b/src/renderer/src/i18n/locales/ja.json
-index 8c9c42a6139..3c790d34354 100644
+index 62e91717bdf..daacd8e533e 100644
 --- a/src/renderer/src/i18n/locales/ja.json
 +++ b/src/renderer/src/i18n/locales/ja.json
-@@ -36801,6 +36801,15 @@
+@@ -36802,6 +36802,15 @@
      }
    },
    "rightSidebar": {
@@ -1297,10 +1297,10 @@ index 8c9c42a6139..3c790d34354 100644
      "loadingPanel": "パネルを読み込み中…"
    },
 diff --git a/src/renderer/src/i18n/locales/ko.json b/src/renderer/src/i18n/locales/ko.json
-index fa1abba73e6..74d25b80973 100644
+index cdf134ee56d..551d21d4fc7 100644
 --- a/src/renderer/src/i18n/locales/ko.json
 +++ b/src/renderer/src/i18n/locales/ko.json
-@@ -36821,6 +36821,15 @@
+@@ -36822,6 +36822,15 @@
      }
    },
    "rightSidebar": {
@@ -1317,10 +1317,10 @@ index fa1abba73e6..74d25b80973 100644
      "loadingPanel": "패널 로드 중…"
    },
 diff --git a/src/renderer/src/i18n/locales/pt.json b/src/renderer/src/i18n/locales/pt.json
-index b6cc0a99fd2..e8e68242d16 100644
+index e2266d065a0..c91548a4be2 100644
 --- a/src/renderer/src/i18n/locales/pt.json
 +++ b/src/renderer/src/i18n/locales/pt.json
-@@ -37501,6 +37501,15 @@
+@@ -37502,6 +37502,15 @@
      }
    },
    "rightSidebar": {
@@ -1337,10 +1337,10 @@ index b6cc0a99fd2..e8e68242d16 100644
      "loadingPanel": "Carregando painel…"
    },
 diff --git a/src/renderer/src/i18n/locales/ru.json b/src/renderer/src/i18n/locales/ru.json
-index 88c37ccc1c1..c733919025f 100644
+index 18d9e7875f6..27874c83556 100644
 --- a/src/renderer/src/i18n/locales/ru.json
 +++ b/src/renderer/src/i18n/locales/ru.json
-@@ -38153,6 +38153,15 @@
+@@ -38154,6 +38154,15 @@
      }
    },
    "rightSidebar": {
@@ -1357,10 +1357,10 @@ index 88c37ccc1c1..c733919025f 100644
      "loadingPanel": "Загрузка панели…"
    },
 diff --git a/src/renderer/src/i18n/locales/tr.json b/src/renderer/src/i18n/locales/tr.json
-index 1cdc4271897..c9ad75a3b58 100644
+index 7c5881475cd..c4daa6883d1 100644
 --- a/src/renderer/src/i18n/locales/tr.json
 +++ b/src/renderer/src/i18n/locales/tr.json
-@@ -36829,6 +36829,15 @@
+@@ -36830,6 +36830,15 @@
      }
    },
    "rightSidebar": {
@@ -1377,10 +1377,10 @@ index 1cdc4271897..c9ad75a3b58 100644
      "loadingPanel": "Panel yükleniyor…"
    },
 diff --git a/src/renderer/src/i18n/locales/zh-Hant.json b/src/renderer/src/i18n/locales/zh-Hant.json
-index e7443b7190d..820f08e2ecc 100644
+index 557d0a6fc2e..2738357cda4 100644
 --- a/src/renderer/src/i18n/locales/zh-Hant.json
 +++ b/src/renderer/src/i18n/locales/zh-Hant.json
-@@ -36837,6 +36837,15 @@
+@@ -36838,6 +36838,15 @@
      }
    },
    "rightSidebar": {
@@ -1397,10 +1397,10 @@ index e7443b7190d..820f08e2ecc 100644
      "loadingPanel": "正在載入面板…"
    },
 diff --git a/src/renderer/src/i18n/locales/zh.json b/src/renderer/src/i18n/locales/zh.json
-index 0314ddd9248..eb16a105146 100644
+index 4274c23f4b9..781e3e5c844 100644
 --- a/src/renderer/src/i18n/locales/zh.json
 +++ b/src/renderer/src/i18n/locales/zh.json
-@@ -36837,6 +36837,15 @@
+@@ -36838,6 +36838,15 @@
      }
    },
    "rightSidebar": {

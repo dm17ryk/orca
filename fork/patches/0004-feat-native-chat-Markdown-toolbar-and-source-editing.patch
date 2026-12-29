@@ -1,4 +1,4 @@
-From 29736e8593992a9e23d71ebb61f4796625e2475b Mon Sep 17 00:00:00 2001
+From 82cd90c193337715b72e7d0ae00b97428677285b Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH 04/14] feat(native-chat): Markdown toolbar and source editing
@@ -88,6 +88,70 @@ index cac2e7456fc..8a74c48ed05 100644
    ]
    const right: NativeChatComposerControl[] = [
      {
+diff --git a/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx b/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx
+index 85e49128f17..7a7d92d34dd 100644
+--- a/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx
++++ b/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx
+@@ -9,7 +9,7 @@ import { useNativeChatShownChat } from '../../pane/ownership/use-native-chat-sho
+ export type NativeChatComposerControl = {
+   id: string
+   content: ReactNode
+-  /** Lower priorities give way first; absent pins a control beside Send. */
++  /** Lower priorities give way first, negative ones before any label; absent pins a control beside Send. */
+   priority?: number
+   overflow?: (close: () => void) => ReactNode
+ }
+@@ -73,7 +73,7 @@ export function NativeChatComposerToolbar({
+     }
+     let next: Layout = { compact: false, hidden: [], terminal: false }
+     // Probe the same mounted controls before paint; hidden controls retain their natural measure.
+-    for (const compact of open ? [true] : [false, true]) {
++    for (const compact of open && layout.compact ? [true] : [false, true]) {
+       bar.dataset.compact = String(compact)
+       for (const node of nodes) {
+         widths.set(node.dataset.composerControl!, node.getBoundingClientRect().width)
+@@ -82,21 +82,27 @@ export function NativeChatComposerToolbar({
+       if (required(next.hidden) <= bar.clientWidth) {
+         break
+       }
+-      if (compact) {
+-        const active = nodes.find((node) => node.querySelector('[aria-expanded="true"]'))?.dataset
+-          .composerControl
+-        const candidates = controls
+-          .filter(
+-            (item) =>
+-              item.priority !== undefined && item.id !== active && !next.hidden.includes(item.id)
+-          )
+-          .sort((a, b) => a.priority! - b.priority!)
+-        for (const item of candidates) {
+-          if (required(next.hidden) <= bar.clientWidth) {
+-            break
+-          }
+-          next.hidden.push(item.id)
++      const active = nodes.find((node) => node.querySelector('[aria-expanded="true"]'))?.dataset
++        .composerControl
++      const candidates = controls
++        .filter(
++          (item) =>
++            item.priority !== undefined &&
++            (compact || item.priority < 0) &&
++            item.id !== active &&
++            !next.hidden.includes(item.id)
++        )
++        .sort((a, b) => a.priority! - b.priority!)
++      for (const item of candidates) {
++        if (required(next.hidden) <= bar.clientWidth) {
++          break
+         }
++        next.hidden.push(item.id)
++      }
++      if (!compact && required(next.hidden) <= bar.clientWidth) {
++        break
++      }
++      if (compact) {
+         next.terminal = required(next.hidden) > bar.clientWidth
+         bar.dataset.terminal = String(next.terminal)
+         const atomicWidth = Math.max(
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 index 2c4c2078378..b0b57c8f804 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
