@@ -3,6 +3,7 @@ import {
   replaceList
 } from '../../../../../../src/shared/native-chat/transcript/streaming/native-chat-merge'
 import { translate } from '../../../../i18n/mobile-i18n'
+import { hostCopyMessageText } from '../../host-copy-text'
 import type { NativeChatMerger } from '../../../../../../src/shared/native-chat/transcript/streaming/native-chat-merge'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import type { NativeChatTranscriptFrame } from '../../../../../../src/shared/native-chat/transcript/streaming/native-chat-transcript-frames'
@@ -32,7 +33,8 @@ export type AppliedMobileNativeChatFrame =
 function replayRetainedTailStart(
   merger: NativeChatMerger,
   messages: readonly NativeChatMessage[],
-  hasMore: boolean | undefined
+  hasMore: boolean | undefined,
+  checkRowOffsets: boolean
 ): number | null {
   const firstIndex = messages[0] ? merger.indexById.get(messages[0].id) : undefined
   if (firstIndex === undefined) {
@@ -44,11 +46,26 @@ function replayRetainedTailStart(
   }
   let expectedIndex = firstIndex
   let sawNewMessage = false
+  let lastOffset = -1
   for (const message of messages) {
+    if (checkRowOffsets) {
+      const offset = message.transcriptOffset
+      if (offset === undefined || !Number.isSafeInteger(offset) || offset < lastOffset) {
+        return null
+      }
+      lastOffset = offset
+    }
     const existingIndex = merger.indexById.get(message.id)
     if (existingIndex === undefined) {
       sawNewMessage = true
     } else if (sawNewMessage || existingIndex !== expectedIndex) {
+      return null
+    } else if (
+      checkRowOffsets &&
+      (message.timestamp !== merger.list[existingIndex].timestamp ||
+        message.role !== merger.list[existingIndex].role ||
+        message.transcriptOffset !== merger.list[existingIndex].transcriptOffset)
+    ) {
       return null
     } else {
       expectedIndex += 1
@@ -63,15 +80,17 @@ export function applyMobileNativeChatStreamFrame(args: {
   frame: MobileNativeChatStreamFrame
   limit: number
   replaceSnapshot: boolean
+  retainOpenCodePages: boolean
 }): AppliedMobileNativeChatFrame {
   const { merger, frame, limit, replaceSnapshot } = args
   if (frame.type === 'error') {
     return {
       kind: 'error',
-      error:
+      error: hostCopyMessageText(
         frame.message ??
-        frame.error ??
-        translate('chat.streamFrame.streamFailed', 'Transcript stream failed')
+          frame.error ??
+          translate('chat.streamFrame.streamFailed', 'Transcript stream failed')
+      )
     }
   }
   // The subscription owns its token, so an unsolicited end means its feed died.
@@ -85,18 +104,27 @@ export function applyMobileNativeChatStreamFrame(args: {
     return { kind: 'ignored' }
   }
   if (frame.error) {
-    return { kind: 'error', error: frame.error }
+    return { kind: 'error', error: hostCopyMessageText(frame.error) }
   }
   if (!Array.isArray(frame.messages)) {
     return { kind: 'ignored' }
   }
   const pending = frame.type === 'snapshot' && frame.pending === true
+  // OpenCode re-sends the whole tail for a single edited row. Keep earlier pages only across a contiguous overlap.
+  const refresh =
+    args.retainOpenCodePages &&
+    frame.hasMore === true &&
+    frame.type !== 'appended' &&
+    !pending &&
+    typeof frame.beforeOffset === 'number' &&
+    frame.beforeOffset === frame.messages[0]?.transcriptOffset
+  const replay =
+    !args.retainOpenCodePages && frame.type === 'snapshot' && (!replaceSnapshot || frame.resumed)
   const replayStartIndex =
-    // A resumed page continues the cached list; any other first page is the new base.
-    frame.type === 'snapshot' && (!replaceSnapshot || frame.resumed) && merger.list.length > 0
-      ? replayRetainedTailStart(merger, frame.messages, frame.hasMore)
+    (replay || refresh) && merger.list.length > 0
+      ? replayRetainedTailStart(merger, frame.messages, frame.hasMore, refresh)
       : null
-  if (frame.type === 'replacement' || (frame.type === 'snapshot' && replayStartIndex === null)) {
+  if (frame.type !== 'appended' && replayStartIndex === null) {
     replaceList(merger, frame.messages)
     return {
       kind: 'messages',
@@ -110,7 +138,7 @@ export function applyMobileNativeChatStreamFrame(args: {
   const previousFirstId = merger.list[0]?.id
   const messages = applyAppend(merger, frame.messages, limit)
   const cursorInvalidated = Boolean(previousFirstId && messages[0]?.id !== previousFirstId)
-  const replayStillStartsAtOldest = frame.type === 'snapshot' && replayStartIndex === 0
+  const replayStillStartsAtOldest = replayStartIndex === 0
   return {
     kind: 'messages',
     messages,
@@ -118,7 +146,7 @@ export function applyMobileNativeChatStreamFrame(args: {
     // Trimming the oldest row invalidates the snapshot byte cursor.
     ...(cursorInvalidated ? { cursorInvalidated: true } : {}),
     // Trimmed replays create page-able history; otherwise only a replay sharing our oldest row owns its metadata.
-    ...(frame.type === 'snapshot' && cursorInvalidated
+    ...(replayStartIndex !== null && cursorInvalidated
       ? { hasMore: true }
       : replayStillStartsAtOldest
         ? {

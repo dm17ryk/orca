@@ -1,41 +1,38 @@
+import type { AgentSessionUsageLimitContinue } from '../../../../shared/agent-session/lifecycle/stopping/agent-session-usage-limit-continue-wire'
+import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { ProviderRateLimits } from '../../../../shared/agent-usage/rate-limits/rate-limit-types'
-import type { ChatAccountRecovery } from '../../../../shared/agent-accounts/next-account-in-order'
-import type { AutomaticAccountSwitchProvider } from '../../../../shared/settings/host-owned-settings'
-import type { AutomaticAccountSwitchCut } from '../../../providers/accounts/automatic-account-switch'
-import type { AccountRecoveryRead } from '../../../providers/accounts/next-account-resolution'
 import type {
-  AutomaticAccountSwitchResult,
-  HostAutomaticAccountSwitchRequest
-} from '../../../providers/accounts/automatic-antigravity-account-switch'
+  AutomaticSwitchAdapter,
+  AutomaticSwitchProvider
+} from '../../../providers/accounts/automatic-switch-adapter'
 
 export type UsageLimitAccountSwitching = {
-  readAccountRecovery?: (input: AccountRecoveryRead) => Promise<ChatAccountRecovery | undefined>
-  automaticSwitchAfter?: (provider: AutomaticAccountSwitchProvider) => number
-  switchAccountAfterLimit?: (
-    input: HostAutomaticAccountSwitchRequest
-  ) => Promise<AutomaticAccountSwitchResult | undefined>
-  refreshSwitchUsage?: (
-    input: HostAutomaticAccountSwitchRequest,
-    track: (
-      cut: AutomaticAccountSwitchCut,
-      read: (signal: AbortSignal) => Promise<void>
-    ) => Promise<void>
-  ) => Promise<void>
-  subscribeSwitchEvidence?: (
-    changed: (provider: AutomaticAccountSwitchProvider) => void
-  ) => () => void
+  manualSwitchAt?: (provider: string) => number
+  automaticSwitchAdapters?: ReadonlyMap<AutomaticSwitchProvider, AutomaticSwitchAdapter>
+  /** A turn succeeded on the account `record` launched under (`startedAt` lower-bounds its start); must not throw. */
+  noteTurnSucceeded?: (record: AgentSessionRecord, startedAt: number) => void
+  /** Subscribes to rate-limit state updates that clear recovered fallback cooldowns. */
+  subscribeFallbackCooldownUsageRecovery?: () => () => void
 }
 
 export type UsageLimitAccountUsage = {
   key: string
+  redeemedAt?: number
   read: () => ProviderRateLimits | null
   refresh: (notWithinMs?: number) => boolean
 }
 
 export type UsageLimitAccountScope = {
   scope: string
+  nonSubscription?: boolean
   account?: UsageLimitAccountUsage
   bootstrap?: (notWithinMs?: number) => boolean
+}
+
+export type UsageLimitAccountLabel = {
+  label: string
+  /** Set when `label` is only the sign-in method's name. */
+  method?: AgentSessionUsageLimitContinue['limitedAccountMethod']
 }
 
 export type UsageLimitAccountVerdict = {
@@ -45,6 +42,8 @@ export type UsageLimitAccountVerdict = {
   awaitingRoom: boolean
   /** A room reading, rather than a reset time, made this cut eligible. */
   releasedByRoom: boolean
+  early?: 'named' | 'unnamed'
   /** The saved account the chat moved to, out of quota until `resetsAt`; '' when it has no name. */
   limitedAccount?: string
+  limitedAccountMethod?: UsageLimitAccountLabel['method']
 }

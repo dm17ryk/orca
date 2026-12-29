@@ -5,6 +5,7 @@ import {
   House,
   ListChecks,
   MessagesSquare,
+  Network,
   Plug,
   Users,
   Workflow
@@ -106,6 +107,12 @@ export function getDefaultRightSidebarActivityItems({
       id: 'vault',
       icon: AgentSessionHistoryIcon,
       title: t('auto.components.right.sidebar.index.aiVaultSessionHistory', 'Agents'),
+      shortcut: ''
+    },
+    {
+      id: 'subagents',
+      icon: Network,
+      title: t('rightSidebar.subagents.tab', 'Subagents'),
       shortcut: ''
     },
     {
