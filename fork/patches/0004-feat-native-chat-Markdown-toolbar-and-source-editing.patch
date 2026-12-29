@@ -1,8 +1,8 @@
-From 82cd90c193337715b72e7d0ae00b97428677285b Mon Sep 17 00:00:00 2001
+From e0c4cb8662cee647055a92340c8882621cca0a19 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
-Subject: [PATCH 04/14] feat(native-chat): Markdown toolbar and source editing
- in the chat composer (stablyai/orca#57368)
+Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
+ chat composer (stablyai/orca#57368)
 
 
 diff --git a/.oxlintrc.json b/.oxlintrc.json
@@ -89,10 +89,15 @@ index cac2e7456fc..8a74c48ed05 100644
    const right: NativeChatComposerControl[] = [
      {
 diff --git a/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx b/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx
-index 85e49128f17..7a7d92d34dd 100644
+index 85e49128f17..df95aef5502 100644
 --- a/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx
 +++ b/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerToolbar.tsx
-@@ -9,7 +9,7 @@ import { useNativeChatShownChat } from '../../pane/ownership/use-native-chat-sho
+@@ -5,17 +5,33 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
+ import { useTranslate } from '@/i18n/use-translate'
+ import { useNativeChatPickerFocusReturn } from '../focus/native-chat-picker-focus-return'
+ import { useNativeChatShownChat } from '../../pane/ownership/use-native-chat-shown-chat'
++import { NativeChatFoldedControlsContext } from './native-chat-folded-controls'
+ 
  export type NativeChatComposerControl = {
    id: string
    content: ReactNode
@@ -100,8 +105,38 @@ index 85e49128f17..7a7d92d34dd 100644
 +  /** Lower priorities give way first, negative ones before any label; absent pins a control beside Send. */
    priority?: number
    overflow?: (close: () => void) => ReactNode
++  /** Id of a control whose own menu takes this one in, so the row doesn't grow a second menu button. */
++  foldsInto?: string
  }
-@@ -73,7 +73,7 @@ export function NativeChatComposerToolbar({
+ 
+ type Layout = { compact: boolean; hidden: string[]; terminal: boolean }
+ 
++/** Hidden controls whose host is still in the row and lists them in its own menu. */
++function foldedIntoHost(controls: NativeChatComposerControl[], hidden: string[]): string[] {
++  return controls
++    .filter(
++      ({ id, foldsInto }) =>
++        foldsInto !== undefined &&
++        hidden.includes(id) &&
++        !hidden.includes(foldsInto) &&
++        controls.some((host) => host.id === foldsInto)
++    )
++    .map((item) => item.id)
++}
++
+ export function NativeChatComposerToolbar({
+   left,
+   right,
+@@ -61,7 +77,7 @@ export function NativeChatComposerToolbar({
+         items.filter((item) => !hidden.includes(item.id))
+       const leading = shown(left)
+       const trailing = shown(right)
+-      const more = hidden.length > 0 || open
++      const more = hidden.length > foldedIntoHost(controls, hidden).length || open
+       return (
+         [...leading, ...trailing].reduce((sum, item) => sum + (widths.get(item.id) ?? 0), 0) +
+         primaryWidth +
+@@ -73,7 +89,7 @@ export function NativeChatComposerToolbar({
      }
      let next: Layout = { compact: false, hidden: [], terminal: false }
      // Probe the same mounted controls before paint; hidden controls retain their natural measure.
@@ -110,7 +145,7 @@ index 85e49128f17..7a7d92d34dd 100644
        bar.dataset.compact = String(compact)
        for (const node of nodes) {
          widths.set(node.dataset.composerControl!, node.getBoundingClientRect().width)
-@@ -82,21 +82,27 @@ export function NativeChatComposerToolbar({
+@@ -82,21 +98,27 @@ export function NativeChatComposerToolbar({
        if (required(next.hidden) <= bar.clientWidth) {
          break
        }
@@ -152,6 +187,69 @@ index 85e49128f17..7a7d92d34dd 100644
          next.terminal = required(next.hidden) > bar.clientWidth
          bar.dataset.terminal = String(next.terminal)
          const atomicWidth = Math.max(
+@@ -182,7 +204,11 @@ export function NativeChatComposerToolbar({
+       </div>
+     )
+   }
+-  const more = layout.hidden.length > 0 || open
++  const folded = foldedIntoHost(controls, layout.hidden)
++  const overflowing = controls.filter(
++    (item) => layout.hidden.includes(item.id) && !folded.includes(item.id)
++  )
++  const more = overflowing.length > 0 || open
+   return (
+     <div
+       ref={root}
+@@ -191,7 +217,9 @@ export function NativeChatComposerToolbar({
+       className="group/toolbar flex w-full items-center justify-between gap-2 text-chat-foreground-faint data-[terminal=true]:flex-wrap data-[terminal=true]:justify-end data-[terminal=true]:[&_[data-composer-primary-label]]:hidden data-[terminal=true]:[&_[data-composer-primary-icon]]:block data-[terminal=false]:[&_[data-composer-primary-icon]]:hidden data-[compact=true]:[&_[data-composer-label]]:invisible data-[compact=true]:[&_[data-composer-label]]:absolute data-[compact=true]:[&_[data-composer-label]]:w-max data-[compact=true]:[&_[data-composer-compact-icon]]:block data-[compact=false]:[&_[data-composer-compact-icon]]:hidden"
+     >
+       <div className="flex shrink-0 items-center gap-0.5 group-data-[terminal=true]/toolbar:contents">
+-        {left.map(renderControl)}
++        <NativeChatFoldedControlsContext value={folded}>
++          {left.map(renderControl)}
++        </NativeChatFoldedControlsContext>
+         <Popover
+           open={open}
+           onOpenChange={(value) => {
+@@ -228,17 +256,15 @@ export function NativeChatComposerToolbar({
+             onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+           >
+             <div className="flex flex-col gap-2">
+-              {controls
+-                .filter((item) => layout.hidden.includes(item.id))
+-                .map((item) => (
+-                  <div key={item.id} className="flex items-center">
+-                    {item.overflow?.(() => {
+-                      focusReturn.notePick()
+-                      menuControls.current = []
+-                      setMenu({ open: false, shownChat })
+-                    }) ?? item.content}
+-                  </div>
+-                ))}
++              {overflowing.map((item) => (
++                <div key={item.id} className="flex items-center">
++                  {item.overflow?.(() => {
++                    focusReturn.notePick()
++                    menuControls.current = []
++                    setMenu({ open: false, shownChat })
++                  }) ?? item.content}
++                </div>
++              ))}
+             </div>
+           </PopoverContent>
+         </Popover>
+diff --git a/src/renderer/src/components/native-chat/composer/controls/native-chat-folded-controls.ts b/src/renderer/src/components/native-chat/composer/controls/native-chat-folded-controls.ts
+new file mode 100644
+index 00000000000..2803e5bce2e
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/controls/native-chat-folded-controls.ts
+@@ -0,0 +1,6 @@
++import { createContext } from 'react'
++
++const NONE: readonly string[] = []
++
++/** Ids of the composer controls that gave way for width and now belong in their host's own menu. */
++export const NativeChatFoldedControlsContext = createContext<readonly string[]>(NONE)
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 index 2c4c2078378..b0b57c8f804 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
@@ -281,10 +379,10 @@ index 00000000000..5e310f26cb1
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
 new file mode 100644
-index 00000000000..075106fd1ce
+index 00000000000..50e5d9d7a00
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownMoreMenu.tsx
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,291 @@
 +import {
 +  Code,
 +  Columns3,
@@ -299,7 +397,7 @@ index 00000000000..075106fd1ce
 +  Trash2,
 +  Undo2
 +} from 'lucide-react'
-+import { useState, type RefObject } from 'react'
++import { Fragment, useContext, useState, type RefObject } from 'react'
 +import {
 +  DropdownMenu,
 +  DropdownMenuContent,
@@ -313,6 +411,7 @@ index 00000000000..075106fd1ce
 +  DropdownMenuTrigger
 +} from '@/components/ui/dropdown-menu'
 +import { useTranslate } from '@/i18n/use-translate'
++import { NativeChatFoldedControlsContext } from '../controls/native-chat-folded-controls'
 +import type { NativeChatComposerInput } from './native-chat-composer-input'
 +import {
 +  headingLevelAt,
@@ -328,6 +427,11 @@ index 00000000000..075106fd1ce
 +} from './native-chat-markdown-toolbar-actions'
 +import { NativeChatMarkdownTableGrid } from './NativeChatMarkdownTableGrid'
 +import { NativeChatMarkdownToolbarButton } from './NativeChatMarkdownToolbarButton'
++import {
++  MARKDOWN_ITEM_GROUPS,
++  markdownControlId,
++  useNativeChatMarkdownItems
++} from './use-native-chat-markdown-items'
 +
 +type TableCommand = Extract<MarkdownFormatCommand, `table${string}`>
 +
@@ -359,7 +463,7 @@ index 00000000000..075106fd1ce
 +  }
 +}
 +
-+/** The formatting commands behind the toolbar's "…" button. */
++/** The formatting commands behind the toolbar's "…" button, led by the groups the row has no room for. */
 +export function NativeChatMarkdownMoreMenu({
 +  inputRef,
 +  disabled
@@ -368,6 +472,8 @@ index 00000000000..075106fd1ce
 +  disabled: boolean
 +}): React.JSX.Element {
 +  const t = useTranslate()
++  const items = useNativeChatMarkdownItems()
++  const folded = useContext(NativeChatFoldedControlsContext)
 +  const [context, setContext] = useState<MenuContext>(() => readContext(null))
 +  const apply = (command: MarkdownFormatCommand): void =>
 +    applyMarkdownCommand(inputRef.current, command)
@@ -425,6 +531,19 @@ index 00000000000..075106fd1ce
 +        align="start"
 +        onCloseAutoFocus={(event) => returnFocusToComposer(event, inputRef)}
 +      >
++        {MARKDOWN_ITEM_GROUPS.filter((group) => folded.includes(markdownControlId(group))).map(
++          (group) => (
++            <Fragment key={group}>
++              {items[group].map(({ command, icon: Icon, label }) => (
++                <DropdownMenuItem key={command} onSelect={() => apply(command)}>
++                  <Icon />
++                  {label}
++                </DropdownMenuItem>
++              ))}
++              <DropdownMenuSeparator />
++            </Fragment>
++          )
++        )}
 +        <DropdownMenuSub>
 +          <DropdownMenuSubTrigger>
 +            <Heading />
@@ -557,10 +676,10 @@ index 00000000000..075106fd1ce
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx
 new file mode 100644
-index 00000000000..d6c67e82f88
+index 00000000000..f34c08b6230
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownSource.fixture.tsx
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,86 @@
 +import { useRef } from 'react'
 +import { defineFixture } from '../../../../component-fixtures/component-fixture'
 +import type { NativeChatComposerInput } from './native-chat-composer-input'
@@ -621,6 +740,25 @@ index 00000000000..d6c67e82f88
 +export const nestedLists = defineFixture({
 +  width: 420,
 +  render: () => <Composer initialValue={NESTED_LISTS} />
++})
++
++const openFormatting = async (frame: HTMLElement): Promise<void> => {
++  await new Promise((resolve) => setTimeout(resolve, 200))
++  frame
++    .querySelector<HTMLButtonElement>('button[aria-label="More formatting"]')
++    ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
++  await new Promise((resolve) => setTimeout(resolve, 200))
++}
++
++/** A row too narrow for the lists: they lead the formatting menu, and there is one "…". */
++export const foldedGroups = defineFixture({
++  width: 330,
++  render: () => (
++    <div className="pt-[560px]">
++      <Composer initialValue="" />
++    </div>
++  ),
++  interact: openFormatting
 +})
 +
 +/** A heading, links, a quote, tasks and a table, in the narrowest composer width. */
@@ -705,34 +843,23 @@ index 00000000000..f2b277cd24b
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx
 new file mode 100644
-index 00000000000..475bdbc80a9
+index 00000000000..0db6ef00b42
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownToolbar.tsx
-@@ -0,0 +1,106 @@
-+import {
-+  Bold,
-+  Italic,
-+  Link,
-+  List,
-+  ListOrdered,
-+  ListTodo,
-+  Quote,
-+  SquareCode,
-+  Strikethrough,
-+  type LucideIcon
-+} from 'lucide-react'
+@@ -0,0 +1,58 @@
 +import type { RefObject } from 'react'
 +import { useTranslate } from '@/i18n/use-translate'
 +import type { NativeChatComposerInput } from './native-chat-composer-input'
-+import type { MarkdownFormatCommand } from './native-chat-markdown-format'
 +import { applyMarkdownCommand } from './native-chat-markdown-toolbar-actions'
 +import { NativeChatMarkdownEmojiButton } from './NativeChatMarkdownEmojiButton'
 +import { NativeChatMarkdownMoreMenu } from './NativeChatMarkdownMoreMenu'
 +import { NativeChatMarkdownToolbarButton } from './NativeChatMarkdownToolbarButton'
++import {
++  useNativeChatMarkdownItems,
++  type NativeChatMarkdownItemGroupId
++} from './use-native-chat-markdown-items'
 +
-+type ToolbarItem = { command: MarkdownFormatCommand; icon: LucideIcon; label: string }
-+
-+export type NativeChatMarkdownToolbarGroupId = 'text' | 'lists' | 'blocks' | 'insert'
++export type NativeChatMarkdownToolbarGroupId = NativeChatMarkdownItemGroupId | 'insert'
 +
 +/** One group of formatting buttons in the composer's bottom row; the message stays Markdown source. */
 +export function NativeChatMarkdownToolbarGroup({
@@ -750,45 +877,8 @@ index 00000000000..475bdbc80a9
 +  onApplied?: () => void
 +}): React.JSX.Element {
 +  const t = useTranslate()
-+  const item = (command: MarkdownFormatCommand, icon: LucideIcon, label: string): ToolbarItem => ({
-+    command,
-+    icon,
-+    label
-+  })
++  const items = useNativeChatMarkdownItems()
 +  const formatting = t('components.native-chat.markdownToolbar.label', 'Formatting')
-+  const items: Record<Exclude<NativeChatMarkdownToolbarGroupId, 'insert'>, ToolbarItem[]> = {
-+    text: [
-+      item('bold', Bold, t('components.native-chat.markdownToolbar.bold', 'Bold')),
-+      item('italic', Italic, t('components.native-chat.markdownToolbar.italic', 'Italic')),
-+      item(
-+        'strike',
-+        Strikethrough,
-+        t('components.native-chat.markdownToolbar.strike', 'Strikethrough')
-+      )
-+    ],
-+    lists: [
-+      item(
-+        'bulletList',
-+        List,
-+        t('components.native-chat.markdownToolbar.bulletList', 'Bulleted list')
-+      ),
-+      item(
-+        'numberedList',
-+        ListOrdered,
-+        t('components.native-chat.markdownToolbar.numberedList', 'Numbered list')
-+      ),
-+      item('taskList', ListTodo, t('components.native-chat.markdownToolbar.taskList', 'Task list'))
-+    ],
-+    blocks: [
-+      item('quote', Quote, t('components.native-chat.markdownToolbar.quote', 'Quote')),
-+      item('link', Link, t('components.native-chat.markdownToolbar.link', 'Link')),
-+      item(
-+        'codeBlock',
-+        SquareCode,
-+        t('components.native-chat.markdownToolbar.codeBlock', 'Code block')
-+      )
-+    ]
-+  }
 +
 +  return (
 +    <div role="group" aria-label={formatting} className="flex shrink-0 items-center gap-0.5">
@@ -2379,10 +2469,10 @@ index 00000000000..8220430cb37
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-controls.tsx b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-controls.tsx
 new file mode 100644
-index 00000000000..48154c22c11
+index 00000000000..01567ca6b18
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-markdown-controls.tsx
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,45 @@
 +import type { RefObject } from 'react'
 +import type { NativeChatComposerControl } from '../controls/NativeChatComposerToolbar'
 +import type { NativeChatComposerInput } from './native-chat-composer-input'
@@ -2390,8 +2480,10 @@ index 00000000000..48154c22c11
 +  NativeChatMarkdownToolbarGroup,
 +  type NativeChatMarkdownToolbarGroupId
 +} from './NativeChatMarkdownToolbar'
++import { markdownControlId } from './use-native-chat-markdown-items'
 +
-+// Every other composer control has a priority of 0 or more, so formatting folds into the menu first.
++// Every other composer control has a priority of 0 or more, so formatting folds first. Its groups fold
++// into the insert group's "…" menu, which goes last.
 +const GROUPS: readonly { group: NativeChatMarkdownToolbarGroupId; priority: number }[] = [
 +  { group: 'text', priority: -2 },
 +  { group: 'lists', priority: -4 },
@@ -2405,8 +2497,9 @@ index 00000000000..48154c22c11
 +  disabled: boolean
 +): NativeChatComposerControl[] {
 +  return GROUPS.map(({ group, priority }) => ({
-+    id: `markdown-${group}`,
++    id: markdownControlId(group),
 +    priority,
++    foldsInto: group === 'insert' ? undefined : markdownControlId('insert'),
 +    content: (
 +      <NativeChatMarkdownToolbarGroup
 +        group={group}
@@ -5352,6 +5445,88 @@ index 072133395a1..705b3bd4b2f 100644
 +  const edit = markdownKeyEdit(value, selectionStart, selectionEnd, key, addsLine, parsedStructure)
    return edit !== null && input.applyTextEdit(edit)
  }
+diff --git a/src/renderer/src/components/native-chat/composer/editor/use-native-chat-markdown-items.ts b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-markdown-items.ts
+new file mode 100644
+index 00000000000..31e16196473
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/use-native-chat-markdown-items.ts
+@@ -0,0 +1,76 @@
++import {
++  Bold,
++  Italic,
++  Link,
++  List,
++  ListOrdered,
++  ListTodo,
++  Quote,
++  SquareCode,
++  Strikethrough,
++  type LucideIcon
++} from 'lucide-react'
++import { useTranslate } from '@/i18n/use-translate'
++import type { MarkdownFormatCommand } from './native-chat-markdown-format'
++
++export type NativeChatMarkdownItem = {
++  command: MarkdownFormatCommand
++  icon: LucideIcon
++  label: string
++}
++
++/** The groups of plain formatting buttons, in toolbar order. */
++export const MARKDOWN_ITEM_GROUPS = ['text', 'lists', 'blocks'] as const
++
++export type NativeChatMarkdownItemGroupId = (typeof MARKDOWN_ITEM_GROUPS)[number]
++
++/** The composer control a group is, for the row and for the menu it folds into. */
++export function markdownControlId(group: NativeChatMarkdownItemGroupId | 'insert'): string {
++  return `markdown-${group}`
++}
++
++/** What each group offers, for its toolbar buttons and for the menu it folds into. */
++export function useNativeChatMarkdownItems(): Record<
++  NativeChatMarkdownItemGroupId,
++  NativeChatMarkdownItem[]
++> {
++  const t = useTranslate()
++  const item = (
++    command: MarkdownFormatCommand,
++    icon: LucideIcon,
++    label: string
++  ): NativeChatMarkdownItem => ({ command, icon, label })
++  return {
++    text: [
++      item('bold', Bold, t('components.native-chat.markdownToolbar.bold', 'Bold')),
++      item('italic', Italic, t('components.native-chat.markdownToolbar.italic', 'Italic')),
++      item(
++        'strike',
++        Strikethrough,
++        t('components.native-chat.markdownToolbar.strike', 'Strikethrough')
++      )
++    ],
++    lists: [
++      item(
++        'bulletList',
++        List,
++        t('components.native-chat.markdownToolbar.bulletList', 'Bulleted list')
++      ),
++      item(
++        'numberedList',
++        ListOrdered,
++        t('components.native-chat.markdownToolbar.numberedList', 'Numbered list')
++      ),
++      item('taskList', ListTodo, t('components.native-chat.markdownToolbar.taskList', 'Task list'))
++    ],
++    blocks: [
++      item('quote', Quote, t('components.native-chat.markdownToolbar.quote', 'Quote')),
++      item('link', Link, t('components.native-chat.markdownToolbar.link', 'Link')),
++      item(
++        'codeBlock',
++        SquareCode,
++        t('components.native-chat.markdownToolbar.codeBlock', 'Code block')
++      )
++    ]
++  }
++}
 diff --git a/src/renderer/src/components/ui/dropdown-menu.tsx b/src/renderer/src/components/ui/dropdown-menu.tsx
 index 61ce94b82c9..df6b633241d 100644
 --- a/src/renderer/src/components/ui/dropdown-menu.tsx

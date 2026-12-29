@@ -1,28 +1,50 @@
-From 8b21213c11093dd45dac5a405e49855c087e79a3 Mon Sep 17 00:00:00 2001
+From bc891322f38162436b5f55669c2f9254a61528d8 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sun, 20 Dec 2026 14:25:29 +0200
-Subject: [PATCH 14/14] feat(native-chat): group markdown emojis into Unicode
+Subject: [PATCH] feat(native-chat): group markdown emojis into Unicode
  categories
 
 The emoji picker in the chat markdown toolbar showed one flat grid. Add category tabs (Smileys, People, Animals, Food, Travel, Activities, Objects, Symbols, Flags) and search across all categories. Category data is generated from emojibase-data 18.0.0 (en/data.json).
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
 
+diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.fixture.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.fixture.tsx
+new file mode 100644
+index 00000000000..4c67fea7abf
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.fixture.tsx
+@@ -0,0 +1,14 @@
++import { defineFixture } from '../../../../component-fixtures/component-fixture'
++import { NativeChatMarkdownEmojiPanel } from './NativeChatMarkdownEmojiPanel'
++import { recordNativeChatRecentEmoji } from './native-chat-recent-emojis'
++
++/** Opened after a few picks: the Recent tab leads the categories, all in one row. */
++export const recentEmojis = defineFixture({
++  width: 340,
++  render: () => {
++    for (const emoji of ['👍', '🎉', '🔥', '🙏']) {
++      recordNativeChatRecentEmoji(emoji)
++    }
++    return <NativeChatMarkdownEmojiPanel onPick={() => {}} />
++  }
++})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
-index 5e310f26cb1..1de4ee51fe5 100644
+index 5e310f26cb1..4f2220321c7 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
-@@ -1,29 +1,94 @@
+@@ -1,29 +1,107 @@
 -import { EmojiPicker } from '@/components/ui/emoji-picker'
 +import { useMemo, useState } from 'react'
 +import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
  import { useTranslate } from '@/i18n/use-translate'
 +import { EMOJI_BY_CATEGORY, EMOJI_CATEGORIES } from './emoji-category-data'
++import { recordNativeChatRecentEmoji, useNativeChatRecentEmojis } from './native-chat-recent-emojis'
  
 -/** Searchable emoji grid. Loaded on demand with the composer's emoji button. */
 +const GRID_MAX_HEIGHT_PX = 280
++const RECENT = 'recent'
 +
-+/** Emoji picker with Unicode category tabs; search spans every category. Called by NativeChatMarkdownEmojiButton. */
++/** Emoji picker with a Recent tab and Unicode category tabs; search spans every category. Called by NativeChatMarkdownEmojiButton. */
  export function NativeChatMarkdownEmojiPanel({
    onPick
  }: {
@@ -30,20 +52,32 @@ index 5e310f26cb1..1de4ee51fe5 100644
  }): React.JSX.Element {
    const t = useTranslate()
 +  const [query, setQuery] = useState('')
-+  const [category, setCategory] = useState(0)
++  const recent = useNativeChatRecentEmojis()
++  // Opens on the recent ones once there are any.
++  const [tab, setTab] = useState(() => (recent.length > 0 ? RECENT : '0'))
++  const tabs = [
++    { value: RECENT, label: t('components.native-chat.composer.recent', 'Recent'), icon: '🕘' },
++    ...EMOJI_CATEGORIES.map((item, index) => ({ ...item, value: String(index) }))
++  ]
 +  const typed = query.trim()
 +  const needle = typed.toLowerCase()
 +
-+  const visible = useMemo(
-+    () =>
-+      needle
-+        ? // A pasted glyph matches its own entry; names and shortcodes match case-insensitively.
-+          EMOJI_BY_CATEGORY.flat().filter(
-+            ([emoji, , search]) => emoji === typed || search.includes(needle)
-+          )
-+        : EMOJI_BY_CATEGORY[category],
-+    [needle, typed, category]
-+  )
++  const visible = useMemo(() => {
++    if (needle) {
++      // A pasted glyph matches its own entry; names and shortcodes match case-insensitively.
++      return EMOJI_BY_CATEGORY.flat().filter(
++        ([emoji, , search]) => emoji === typed || search.includes(needle)
++      )
++    }
++    if (tab === RECENT) {
++      const entries = new Map(EMOJI_BY_CATEGORY.flat().map((entry) => [entry[0], entry]))
++      return recent.flatMap((emoji) => {
++        const entry = entries.get(emoji)
++        return entry ? [entry] : []
++      })
++    }
++    return EMOJI_BY_CATEGORY[Number(tab)]
++  }, [needle, typed, tab, recent])
 +
    return (
 -    <div className="w-72">
@@ -71,16 +105,12 @@ index 5e310f26cb1..1de4ee51fe5 100644
        />
 +      {!needle && (
 +        // The shared Tabs primitive gives the category strip roving focus, arrow keys and Home/End.
-+        <Tabs
-+          className="mb-1"
-+          value={String(category)}
-+          onValueChange={(value) => setCategory(Number(value))}
-+        >
-+          <TabsList variant="line" size="sm" className="h-auto w-full flex-wrap gap-0.5 p-0">
-+            {EMOJI_CATEGORIES.map((item, index) => (
++        <Tabs className="mb-1" value={tab} onValueChange={setTab}>
++          <TabsList variant="line" size="sm" className="h-auto w-full flex-wrap gap-0 p-0">
++            {tabs.map((item) => (
 +              <TabsTrigger
-+                key={item.label}
-+                value={String(index)}
++                key={item.value}
++                value={item.value}
 +                aria-label={item.label}
 +                title={item.label}
 +                className="h-7 w-7 flex-none px-0 text-base"
@@ -92,7 +122,7 @@ index 5e310f26cb1..1de4ee51fe5 100644
 +        </Tabs>
 +      )}
 +      <div className="px-0.5 pb-1 text-xs text-muted-foreground">
-+        {needle ? 'Search results' : EMOJI_CATEGORIES[category]?.label}
++        {needle ? 'Search results' : tabs.find((item) => item.value === tab)?.label}
 +      </div>
 +      <div
 +        className="grid grid-cols-9 gap-0.5 overflow-y-auto"
@@ -104,7 +134,10 @@ index 5e310f26cb1..1de4ee51fe5 100644
 +            type="button"
 +            aria-label={label}
 +            title={label}
-+            onClick={() => onPick(emoji)}
++            onClick={() => {
++              recordNativeChatRecentEmoji(emoji)
++              onPick(emoji)
++            }}
 +            className="flex h-8 w-8 items-center justify-center rounded text-lg hover:bg-accent"
 +          >
 +            {emoji}
@@ -112,7 +145,7 @@ index 5e310f26cb1..1de4ee51fe5 100644
 +        ))}
 +        {visible.length === 0 && (
 +          <div className="col-span-9 py-6 text-center text-sm text-muted-foreground">
-+            No emoji found
++            {needle ? 'No emoji found' : 'Emoji you pick will appear here'}
 +          </div>
 +        )}
 +      </div>
@@ -2365,3 +2398,67 @@ index 00000000000..434799bd118
 +    ["🏴󠁧󠁢󠁷󠁬󠁳󠁿", "flag: Wales", "flag: wales flag_gbwls wales"]
 +  ]
 +]
+diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-recent-emojis.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-recent-emojis.ts
+new file mode 100644
+index 00000000000..70307c1a8c0
+--- /dev/null
++++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-recent-emojis.ts
+@@ -0,0 +1,58 @@
++import { useSyncExternalStore } from 'react'
++
++// Emojis picked in any chat's composer, newest first.
++const STORAGE_KEY = 'orca.nativeChat.recentEmojis'
++/** Four rows of the picker's grid. */
++const LIMIT = 36
++const EMPTY: readonly string[] = []
++
++let recent: readonly string[] | null = null
++const listeners = new Set<() => void>()
++
++function read(): readonly string[] {
++  if (recent) {
++    return recent
++  }
++  try {
++    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
++    recent = Array.isArray(saved)
++      ? saved.filter((emoji): emoji is string => typeof emoji === 'string').slice(0, LIMIT)
++      : EMPTY
++  } catch {
++    recent = EMPTY
++  }
++  return recent
++}
++
++export function recordNativeChatRecentEmoji(emoji: string): void {
++  const next = [emoji, ...read().filter((entry) => entry !== emoji)].slice(0, LIMIT)
++  recent = next
++  try {
++    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
++  } catch {
++    // Storage full or blocked: the order still holds for this session.
++  }
++  for (const listener of listeners) {
++    listener()
++  }
++}
++
++function subscribe(listener: () => void): () => void {
++  listeners.add(listener)
++  // Another window's pick lands in storage; re-read it so this window's next pick doesn't drop it.
++  const onStorage = (event: StorageEvent): void => {
++    if (event.key === STORAGE_KEY) {
++      recent = null
++      listener()
++    }
++  }
++  window.addEventListener('storage', onStorage)
++  return () => {
++    listeners.delete(listener)
++    window.removeEventListener('storage', onStorage)
++  }
++}
++
++export function useNativeChatRecentEmojis(): readonly string[] {
++  return useSyncExternalStore(subscribe, read, () => EMPTY)
++}
