@@ -1,12 +1,12 @@
-From b755743ca06314adaafe3ddccdee4de209cf228b Mon Sep 17 00:00:00 2001
+From f82e7d1c70e2339180e787cd21a2c73bd171b5bd Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
-Subject: [PATCH 11/14] fix(daemon): replace a stale daemon that holds only
- ended agents (stablyai/orca#59676)
+Subject: [PATCH] fix(daemon): replace a stale daemon that holds only ended
+ agents (stablyai/orca#59676)
 
 
 diff --git a/src/main/daemon/launch/daemon-cleanup-probes.ts b/src/main/daemon/launch/daemon-cleanup-probes.ts
-index 576391c3e76..42dc7e344ee 100644
+index 214f6eedf4a..281b6f1ffc2 100644
 --- a/src/main/daemon/launch/daemon-cleanup-probes.ts
 +++ b/src/main/daemon/launch/daemon-cleanup-probes.ts
 @@ -14,6 +14,18 @@ import type * as spawnerTypes from './daemon-spawner-types'
@@ -47,10 +47,10 @@ index 576391c3e76..42dc7e344ee 100644
    if (params.shutdownAccepted) {
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 00000000000..47f49acd12f
+index 00000000000..dd4edb53707
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,260 @@
 +// A stale daemon that refuses idle retirement only because its old code never settled ended agents
 +// is stopped, but never while a terminal or agent still runs in it (#57828).
 +import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -116,11 +116,7 @@ index 00000000000..47f49acd12f
 +  }
 +}))
 +
-+import {
-+  cleanupDaemonForProtocol,
-+  DAEMON_SELF_SHUTDOWN_WAIT_MS,
-+  DaemonShutdownExitTimeoutError
-+} from './daemon-protocol-cleanup'
++import { cleanupDaemonForProtocol, DaemonShutdownExitTimeoutError } from './daemon-protocol-cleanup'
 +import { DaemonEndpointOwnershipError } from './daemon-endpoint-adoption'
 +import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
 +import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
@@ -158,9 +154,15 @@ index 00000000000..47f49acd12f
 +
 +const POLL_STEP_MS = 50
 +
-+/** Moves the fake clock on in poll-sized steps, letting real pid-file reads finish in between. */
-+async function advance(totalMs: number): Promise<void> {
-+  for (let passed = 0; passed < totalMs; passed += POLL_STEP_MS) {
++/** Moves the fake clock on in poll-sized steps until `work` settles. Real pid-file reads finish in
++ * between, however slow the machine is, so no fixed amount of fake time is enough. */
++async function advanceUntilSettled(work: Promise<unknown>): Promise<void> {
++  let settled = false
++  const done = (): void => {
++    settled = true
++  }
++  work.then(done, done)
++  while (!settled) {
 +    for (let turn = 0; turn < 5; turn++) {
 +      await new Promise((resolve) => setImmediate(resolve))
 +    }
@@ -278,12 +280,12 @@ index 00000000000..47f49acd12f
 +
 +  const stopped = stop()
 +  const timedOut = expect(stopped).rejects.toBeInstanceOf(DaemonShutdownExitTimeoutError)
-+  await advance(DAEMON_SELF_SHUTDOWN_WAIT_MS + 1_000)
++  await advanceUntilSettled(stopped)
 +  await timedOut
 +
 +  daemon.requests = []
 +  const kept = stopStaleDaemonRunningNothing('/nonexistent-runtime', { pid: daemon.pid })
-+  await advance(DAEMON_SELF_SHUTDOWN_WAIT_MS + 1_000)
++  await advanceUntilSettled(kept)
 +  expect(await kept).toBe(false)
 +  // Only the shutdown it already sent: no second stop and no kill.
 +  expect(daemon.requests).toEqual(['listSessions', 'relayList', 'shutdown'])
@@ -303,17 +305,17 @@ index 00000000000..47f49acd12f
 +  listing({ liveRelays: 1, runningRelays: 0 })
 +
 +  const result = stopStaleDaemonRunningNothing('/nonexistent-runtime', { pid: daemon.pid })
-+  await advance(DAEMON_SELF_SHUTDOWN_WAIT_MS + 2_000)
++  await advanceUntilSettled(result)
 +  await expect(result).resolves.toBe(gone)
 +  expect(exit.reprobes).toEqual([])
 +  // The one shutdown it sent: never a second.
 +  expect(daemon.requests).toEqual(['listSessions', 'relayList', 'shutdown'])
 +})
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup.ts b/src/main/daemon/launch/daemon-protocol-cleanup.ts
-index 5375b73ee2b..4e5eba744ab 100644
+index 902b33256ec..b7cca02710d 100644
 --- a/src/main/daemon/launch/daemon-protocol-cleanup.ts
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup.ts
-@@ -19,6 +19,16 @@ import { DaemonConnectionLostError } from '../protocol/daemon-errors'
+@@ -22,6 +22,16 @@ import { DaemonConnectionLostError } from '../protocol/daemon-errors'
  import * as probes from './daemon-cleanup-probes'
  import { CLEAN_DISCONNECT_PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
  import { countLiveDaemonSessions, type ListSessionsResult } from '../protocol/daemon-rpc-contract'
@@ -330,7 +332,7 @@ index 5375b73ee2b..4e5eba744ab 100644
  
  export async function cleanupDaemonForProtocol(
    runtimeDir: string,
-@@ -81,6 +91,7 @@ export async function cleanupDaemonForProtocol(
+@@ -86,6 +96,7 @@ export async function cleanupDaemonForProtocol(
      new DaemonClient({ socketPath, tokenPath, protocolVersion, assertControlIdentity })
    let killedCount = 0
    let killedRelayCount = 0
@@ -338,7 +340,7 @@ index 5375b73ee2b..4e5eba744ab 100644
    let didRequestShutdown = false
    let shutdownAccepted = false
    let unackedShutdownVerified = false
-@@ -112,7 +123,23 @@ export async function cleanupDaemonForProtocol(
+@@ -117,7 +128,23 @@ export async function cleanupDaemonForProtocol(
        didRequestShutdown = true
        options?.onShutdownAccepted?.()
      } else {
@@ -363,7 +365,7 @@ index 5375b73ee2b..4e5eba744ab 100644
        if (options?.isCanceled?.()) {
          throw new adoption.DaemonOperationCanceledError('Daemon cleanup canceled')
        }
-@@ -207,9 +234,10 @@ export async function cleanupDaemonForProtocol(
+@@ -213,9 +240,10 @@ export async function cleanupDaemonForProtocol(
        shutdownAccepted,
        unackedShutdownVerified,
        killedRelayCount,
@@ -375,7 +377,7 @@ index 5375b73ee2b..4e5eba744ab 100644
    }
  
    // killStaleDaemon already performs identity-checked PID cleanup; only remove proven pre-v24 records after death.
-@@ -232,15 +260,22 @@ export async function cleanupDaemonForProtocol(
+@@ -238,15 +266,22 @@ export async function cleanupDaemonForProtocol(
    if (didRequestShutdown) {
      probes.safeCallback(() => options?.onTargetStopped?.({ killedRelayCount }))
    }
@@ -406,10 +408,10 @@ index 5375b73ee2b..4e5eba744ab 100644
    // Ended relays kept for collection have no agent left to kill.
    const killedRelayCount =
 diff --git a/src/main/daemon/launch/daemon-spawner-types.ts b/src/main/daemon/launch/daemon-spawner-types.ts
-index 304566e0def..9771ed02214 100644
+index 9d2fe2f5f3c..c000c17d372 100644
 --- a/src/main/daemon/launch/daemon-spawner-types.ts
 +++ b/src/main/daemon/launch/daemon-spawner-types.ts
-@@ -114,6 +114,8 @@ export type OrphanedDaemonCleanupResult = {
+@@ -116,6 +116,8 @@ export type OrphanedDaemonCleanupResult = {
    killedRelayCount?: number
    /** Distinguishes acknowledged retirement timeouts from busy daemons during idle-only cleanup. */
    idleOutcome?: IdleDaemonCleanupOutcome
@@ -418,7 +420,7 @@ index 304566e0def..9771ed02214 100644
  }
  
  export type CleanupDaemonForProtocolOptions = {
-@@ -126,6 +128,8 @@ export type CleanupDaemonForProtocolOptions = {
+@@ -128,6 +130,8 @@ export type CleanupDaemonForProtocolOptions = {
    onShutdownRequested?: () => void
    /** Atomically retire via `shutdownIfIdle`; never kill live sessions or fall back to PID kill. */
    idleOnly?: boolean

@@ -128,6 +128,10 @@ one. The numbers in the notes above are the ones of their time.
 - From v1.4.326-dm.2 on, 0012 reads Orca's own GPU entry through `reg.exe` when another app's value
   in the shared key is malformed. In v1.4.326-dm.1 the choice was silently not written then.
 
+For v1.4.327 0004, 0005, 0010 and 0012 are rebased on the tag. 0005 adds its stderr error listener after
+upstream's moved stderr reader. The runtime stubs in 0010's tests follow upstream's `runtime.parts`, and
+0011's test moves its fake clock until the work settles instead of by a fixed amount.
+
 ## Regenerating the patches
 
 Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the

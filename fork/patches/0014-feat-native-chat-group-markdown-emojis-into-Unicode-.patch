@@ -1,4 +1,4 @@
-From bc891322f38162436b5f55669c2f9254a61528d8 Mon Sep 17 00:00:00 2001
+From f29df610c32f3c4f31a9113fa0f567c467023cdc Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Sun, 20 Dec 2026 14:25:29 +0200
 Subject: [PATCH] feat(native-chat): group markdown emojis into Unicode
@@ -29,16 +29,19 @@ index 00000000000..4c67fea7abf
 +  }
 +})
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
-index 5e310f26cb1..4f2220321c7 100644
+index 5e310f26cb1..d4660c8941b 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiPanel.tsx
-@@ -1,29 +1,107 @@
+@@ -1,29 +1,111 @@
 -import { EmojiPicker } from '@/components/ui/emoji-picker'
 +import { useMemo, useState } from 'react'
 +import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
  import { useTranslate } from '@/i18n/use-translate'
 +import { EMOJI_BY_CATEGORY, EMOJI_CATEGORIES } from './emoji-category-data'
-+import { recordNativeChatRecentEmoji, useNativeChatRecentEmojis } from './native-chat-recent-emojis'
++import {
++  recordNativeChatRecentEmoji,
++  readNativeChatRecentEmojis
++} from './native-chat-recent-emojis'
  
 -/** Searchable emoji grid. Loaded on demand with the composer's emoji button. */
 +const GRID_MAX_HEIGHT_PX = 280
@@ -52,7 +55,8 @@ index 5e310f26cb1..4f2220321c7 100644
  }): React.JSX.Element {
    const t = useTranslate()
 +  const [query, setQuery] = useState('')
-+  const recent = useNativeChatRecentEmojis()
++  // Picking closes the panel, so the list only has to be read as it opens.
++  const [recent] = useState(readNativeChatRecentEmojis)
 +  // Opens on the recent ones once there are any.
 +  const [tab, setTab] = useState(() => (recent.length > 0 ? RECENT : '0'))
 +  const tabs = [
@@ -2400,65 +2404,32 @@ index 00000000000..434799bd118
 +]
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-recent-emojis.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-recent-emojis.ts
 new file mode 100644
-index 00000000000..70307c1a8c0
+index 00000000000..4f53f3f31be
 --- /dev/null
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-recent-emojis.ts
-@@ -0,0 +1,58 @@
-+import { useSyncExternalStore } from 'react'
-+
-+// Emojis picked in any chat's composer, newest first.
+@@ -0,0 +1,25 @@
++// Emojis picked in any chat's composer, newest first. Read from storage each time, so a pick made in
++// another window is never overwritten by an older list held here.
 +const STORAGE_KEY = 'orca.nativeChat.recentEmojis'
 +/** Four rows of the picker's grid. */
 +const LIMIT = 36
-+const EMPTY: readonly string[] = []
 +
-+let recent: readonly string[] | null = null
-+const listeners = new Set<() => void>()
-+
-+function read(): readonly string[] {
-+  if (recent) {
-+    return recent
-+  }
++export function readNativeChatRecentEmojis(): readonly string[] {
 +  try {
 +    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-+    recent = Array.isArray(saved)
++    return Array.isArray(saved)
 +      ? saved.filter((emoji): emoji is string => typeof emoji === 'string').slice(0, LIMIT)
-+      : EMPTY
++      : []
 +  } catch {
-+    recent = EMPTY
++    return []
 +  }
-+  return recent
 +}
 +
 +export function recordNativeChatRecentEmoji(emoji: string): void {
-+  const next = [emoji, ...read().filter((entry) => entry !== emoji)].slice(0, LIMIT)
-+  recent = next
++  const others = readNativeChatRecentEmojis().filter((entry) => entry !== emoji)
 +  try {
-+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
++    localStorage.setItem(STORAGE_KEY, JSON.stringify([emoji, ...others].slice(0, LIMIT)))
 +  } catch {
-+    // Storage full or blocked: the order still holds for this session.
++    // Storage full or blocked: the emoji is still inserted, only not remembered.
 +  }
-+  for (const listener of listeners) {
-+    listener()
-+  }
-+}
-+
-+function subscribe(listener: () => void): () => void {
-+  listeners.add(listener)
-+  // Another window's pick lands in storage; re-read it so this window's next pick doesn't drop it.
-+  const onStorage = (event: StorageEvent): void => {
-+    if (event.key === STORAGE_KEY) {
-+      recent = null
-+      listener()
-+    }
-+  }
-+  window.addEventListener('storage', onStorage)
-+  return () => {
-+    listeners.delete(listener)
-+    window.removeEventListener('storage', onStorage)
-+  }
-+}
-+
-+export function useNativeChatRecentEmojis(): readonly string[] {
-+  return useSyncExternalStore(subscribe, read, () => EMPTY)
 +}

@@ -1,4 +1,4 @@
-From e0c4cb8662cee647055a92340c8882621cca0a19 Mon Sep 17 00:00:00 2001
+From 6fe150a344602c8c893c5cf336a51e39cb715bda Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Mon, 7 Dec 2026 18:05:23 +0200
 Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
@@ -6,10 +6,10 @@ Subject: [PATCH] feat(native-chat): Markdown toolbar and source editing in the
 
 
 diff --git a/.oxlintrc.json b/.oxlintrc.json
-index 138a22512a6..10e5eb4794f 100644
+index f6c73e68fbc..be4fb1e9a31 100644
 --- a/.oxlintrc.json
 +++ b/.oxlintrc.json
-@@ -337,6 +337,27 @@
+@@ -336,6 +336,27 @@
          ]
        }
      },
@@ -38,7 +38,7 @@ index 138a22512a6..10e5eb4794f 100644
        "files": ["src/main/backend/**/*.ts"],
        "excludeFiles": ["**/*.{test,spec}.{js,cjs,mjs,jsx,ts,tsx,mts,cts}", "**/__tests__/**"],
 diff --git a/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerActions.tsx b/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerActions.tsx
-index cac2e7456fc..8a74c48ed05 100644
+index 6e39067b1ce..5b74f78115f 100644
 --- a/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerActions.tsx
 +++ b/src/renderer/src/components/native-chat/composer/controls/NativeChatComposerActions.tsx
 @@ -1,7 +1,7 @@
@@ -78,7 +78,7 @@ index cac2e7456fc..8a74c48ed05 100644
    agent,
    launchPrompt = false
  }: NativeChatComposerActionsProps): React.JSX.Element {
-@@ -310,7 +317,8 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
+@@ -323,7 +330,8 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
              )
            }
          ]
@@ -251,18 +251,18 @@ index 00000000000..2803e5bce2e
 +/** Ids of the composer controls that gave way for width and now belong in their host's own menu. */
 +export const NativeChatFoldedControlsContext = createContext<readonly string[]>(NONE)
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
-index 2c4c2078378..b0b57c8f804 100644
+index 698639cc66a..d9e75dd9048 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
 +++ b/src/renderer/src/components/native-chat/composer/editor/NativeChatComposerField.tsx
-@@ -490,6 +490,8 @@ export function NativeChatComposerField({
-                 sessionOptionsPickerRequest={sessionOptionsPickerRequest}
-                 harnessSwitch={harnessSwitch}
-                 focusComposer={focusComposer}
-+                markdownInputRef={textareaRef}
-+                markdownDisabled={Boolean(disabled)}
-                 onExitGoalMode={goalMode?.active ? exitGoalMode : undefined}
-                 launchPrompt={launchPrompt?.toolbar ?? launch}
-                 {...(agent ? { agent } : {})}
+@@ -519,6 +519,8 @@ export function NativeChatComposerField({
+                   sessionOptionsPickerRequest={sessionOptionsPickerRequest}
+                   harnessSwitch={harnessSwitch}
+                   focusComposer={focusComposer}
++                  markdownInputRef={textareaRef}
++                  markdownDisabled={Boolean(disabled)}
+                   onExitGoalMode={goalMode?.active ? exitGoalMode : undefined}
+                   launchPrompt={launchPrompt?.toolbar ?? launch}
+                   {...(agent ? { agent } : {})}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx b/src/renderer/src/components/native-chat/composer/editor/NativeChatMarkdownEmojiButton.tsx
 new file mode 100644
 index 00000000000..e6eb1c7a44f
@@ -5401,7 +5401,7 @@ index 00000000000..42a4dda5b8b
 +  return edit(first, last, insert, first, first + insert.length)
 +}
 diff --git a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts
-index d55e793f814..147ba68192f 100644
+index daadc1e40a8..349026a2879 100644
 --- a/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts
 +++ b/src/renderer/src/components/native-chat/composer/editor/native-chat-prompt-input-adapter.ts
 @@ -19,8 +19,8 @@ import type { AttachmentInsertion, NativeChatComposerInput } from './native-chat
@@ -5414,7 +5414,7 @@ index d55e793f814..147ba68192f 100644
    fileReferenceContent,
    insertPromptMention,
    NativeChatFileReference,
-@@ -249,8 +249,7 @@ export function createNativeChatPromptInput({
+@@ -256,8 +256,7 @@ export function createNativeChatPromptInput({
          to: promptTextPosition(doc, to ?? 0)
        })
      }),
@@ -5558,10 +5558,10 @@ index 61ce94b82c9..df6b633241d 100644
        )}
        onPointerMove={keepItemFromStealingFocus(onPointerMove)}
 diff --git a/src/renderer/src/i18n/locales/en.json b/src/renderer/src/i18n/locales/en.json
-index 37a0fcbf5bd..d15ce193e44 100644
+index 84e1d6c7d37..c200703583d 100644
 --- a/src/renderer/src/i18n/locales/en.json
 +++ b/src/renderer/src/i18n/locales/en.json
-@@ -25668,6 +25668,43 @@
+@@ -25707,6 +25707,43 @@
          "loadingProgress": "{{loaded}} of {{total}}",
          "loading": "Loading attachment…"
        },
