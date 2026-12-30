@@ -1,4 +1,4 @@
-From b9ea209dcd4f1554147f5db580af4f2d5fec2635 Mon Sep 17 00:00:00 2001
+From 663568d9cf564c10b71c8872e31dafaa9a97bae1 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH] fix(daemon): replace a stale daemon that holds only ended
@@ -47,11 +47,12 @@ index 214f6eedf4a..281b6f1ffc2 100644
    if (params.shutdownAccepted) {
 diff --git a/src/main/daemon/launch/daemon-ended-relays-retirement.test.ts b/src/main/daemon/launch/daemon-ended-relays-retirement.test.ts
 new file mode 100644
-index 00000000000..f575a11499d
+index 00000000000..6610a13ad4f
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-ended-relays-retirement.test.ts
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,138 @@
 +// A stale daemon holding only ended agents, stopped through a real server and connection (#57828).
++import { rm } from 'node:fs/promises'
 +import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 +import { createRelayCensusDaemon } from '../../orcad/daemon/orcad-relay-census.test-fixture'
 +import type { ProviderRelayListResult } from '../protocol/daemon-provider-relay-protocol'
@@ -60,7 +61,7 @@ index 00000000000..f575a11499d
 +import type { ListSessionsResult, ShutdownIfIdleResult } from '../protocol/daemon-rpc-contract'
 +import { createPtySubprocess } from '../pty-subprocess/pty-subprocess'
 +import { DaemonClient } from '../transport/client/daemon-client'
-+import { getDaemonSocketPath, getDaemonTokenPath } from './daemon-spawner'
++import { getDaemonPidPath, getDaemonSocketPath, getDaemonTokenPath } from './daemon-spawner'
 +import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
 +
 +// Windows holds agents only with the native job addon, which a test run may not have built.
@@ -99,13 +100,11 @@ index 00000000000..f575a11499d
 +const listRelays = async () =>
 +  (await daemon.client.request<ProviderRelayListResult>('relayList', {})).relays
 +
-+const stop = () =>
-+  stopStaleDaemonRunningNothing(
-+    fixture.dir,
-+    daemon.client.getDaemonIdentity(),
-+    undefined,
-+    daemon.client
-+  )
++const stop = (options: { isCanceled?: () => boolean; onStopAccepted?: () => void } = {}) =>
++  stopStaleDaemonRunningNothing(fixture.dir, daemon.client.getDaemonIdentity(), {
++    ...options,
++    adoptionClient: daemon.client
++  })
 +
 +/** An agent that exited by itself after the app took its output and left. */
 +async function holdEndedAgent(): Promise<void> {
@@ -135,8 +134,12 @@ index 00000000000..f575a11499d
 +
 +it('closes an ended agent, after which the daemon retires by itself', async () => {
 +  await holdEndedAgent()
-+  expect(await stop()).toBe(true)
++  // The fixture's made-up record would never read as an exited process; a real daemon removes its own.
++  await rm(getDaemonPidPath(fixture.dir, PROTOCOL_VERSION))
++  const onStopAccepted = vi.fn()
++  expect(await stop({ onStopAccepted })).toBe(true)
 +  await daemon.idled
++  expect(onStopAccepted).toHaveBeenCalledTimes(1)
 +})
 +
 +it('shuts down a daemon that refuses to retire over an agent it can never close', async () => {
@@ -144,7 +147,9 @@ index 00000000000..f575a11499d
 +  expect(await daemon.client.request<ShutdownIfIdleResult>('shutdownIfIdle', {})).toMatchObject({
 +    retiring: false
 +  })
-+  expect(await stop()).toBe(true)
++  const onStopAccepted = vi.fn()
++  expect(await stop({ onStopAccepted })).toBe(true)
++  expect(onStopAccepted).toHaveBeenCalledTimes(1)
 +})
 +
 +it('keeps a terminal another app opens once the daemon refused to retire', async () => {
@@ -164,12 +169,32 @@ index 00000000000..f575a11499d
 +  const { sessions } = await otherApp.request<ListSessionsResult>('listSessions', undefined)
 +  expect(sessions).toMatchObject([{ sessionId: 'new', isAlive: true }])
 +})
++
++it.each([
++  { during: 'relayList', relaysLeft: 1 },
++  { during: 'relayClose', relaysLeft: 0 }
++])('leaves the daemon running when canceled during $during', async ({ during, relaysLeft }) => {
++  await holdEndedAgent()
++  let isCanceled = false
++  const request = daemon.client.request.bind(daemon.client)
++  vi.spyOn(daemon.client, 'request').mockImplementation(async (type, payload, timeout, signal) => {
++    const answer = await request(type, payload, timeout, signal)
++    isCanceled ||= type === during
++    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the real answer, passed through.
++    return answer as never
++  })
++
++  expect(await stop({ isCanceled: () => isCanceled })).toBe(false)
++  await otherApp.ensureConnectedWithin(3_000)
++  const { relays } = await otherApp.request<ProviderRelayListResult>('relayList', {})
++  expect(relays).toHaveLength(relaysLeft)
++})
 diff --git a/src/main/daemon/launch/daemon-ended-relays-retirement.ts b/src/main/daemon/launch/daemon-ended-relays-retirement.ts
 new file mode 100644
-index 00000000000..cb9708cbd83
+index 00000000000..1b5a1b15b2d
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-ended-relays-retirement.ts
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,128 @@
 +import type { ProviderRelayInfo } from '../protocol/daemon-provider-relay-protocol'
 +import { DaemonConnectionLostError } from '../protocol/daemon-errors'
 +import type { ListSessionsResult } from '../protocol/daemon-rpc-contract'
@@ -196,6 +221,12 @@ index 00000000000..cb9708cbd83
 +  | { outcome: 'refused'; endedRelayCount: number }
 +  /** The connection dropped before its answer, so it may be exiting. */
 +  | { outcome: 'unanswered'; endedRelayCount: number; error: unknown }
++
++function throwIfCanceled(options: CleanupDaemonForProtocolOptions | undefined): void {
++  if (options?.isCanceled?.()) {
++    throw new DaemonOperationCanceledError('Daemon cleanup canceled')
++  }
++}
 +
 +async function listRelaysWhenNothingRuns(
 +  client: DaemonClient,
@@ -226,6 +257,7 @@ index 00000000000..cb9708cbd83
 +  if (!listed || !relays) {
 +    return { outcome: 'keep' }
 +  }
++  throwIfCanceled(options)
 +  const endedRelayCount = countEndedDaemonRelays(listed)
 +  await Promise.allSettled(
 +    relays
@@ -234,6 +266,7 @@ index 00000000000..cb9708cbd83
 +        client.request('relayClose', { relayId: relay.relayId }, ENDED_RELAY_CLOSE_TIMEOUT_MS)
 +      )
 +  )
++  throwIfCanceled(options)
 +  try {
 +    if (await requestIdleRetirement(client, options.isCanceled)) {
 +      return { outcome: 'retiring', endedRelayCount }
@@ -265,9 +298,7 @@ index 00000000000..cb9708cbd83
 +  if (!needsShutdown(retirement)) {
 +    return
 +  }
-+  if (options?.isCanceled?.()) {
-+    throw new DaemonOperationCanceledError('Daemon cleanup canceled')
-+  }
++  throwIfCanceled(options)
 +  if (!client.isConnected()) {
 +    throw new DaemonConnectionLostError('Daemon disconnected before shutdown')
 +  }
@@ -293,7 +324,7 @@ index 00000000000..cb9708cbd83
 +  return options?.keepClientOnBusy === true && reusableClient?.isConnected() === true
 +}
 diff --git a/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts b/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts
-index 78ce06ec62f..3c42b5fdef2 100644
+index 78ce06ec62f..debe2345ac4 100644
 --- a/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts
 +++ b/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts
 @@ -22,6 +22,7 @@ import {
@@ -304,7 +335,7 @@ index 78ce06ec62f..3c42b5fdef2 100644
  
  describe('Idle stale-daemon cleanup and exited-incumbent handover safety', () => {
    const tempDirs: string[] = []
-@@ -121,6 +122,46 @@ describe('Idle stale-daemon cleanup and exited-incumbent handover safety', () =>
+@@ -121,6 +122,50 @@ describe('Idle stale-daemon cleanup and exited-incumbent handover safety', () =>
      }
    )
  
@@ -332,7 +363,9 @@ index 78ce06ec62f..3c42b5fdef2 100644
 +      const session = { sessionId: 'running', cols: 80, rows: 24 }
 +      await client.request('createOrAttach', session)
 +
-+      expect(await stopStaleDaemonRunningNothing(dir, incumbent, undefined, client)).toBe(false)
++      expect(await stopStaleDaemonRunningNothing(dir, incumbent, { adoptionClient: client })).toBe(
++        false
++      )
 +      expect(server.host.listSessions()).toHaveLength(1)
 +      expect(client.isConnected()).toBe(true)
 +
@@ -340,8 +373,10 @@ index 78ce06ec62f..3c42b5fdef2 100644
 +      await vi.waitFor(() => expect(server.host.listSessions()).toHaveLength(0), { timeout: 5_000 })
 +
 +      // It refuses while a second client is connected, so this also needs the open client reused.
-+      expect(await stopStaleDaemonRunningNothing(dir, incumbent, undefined, client)).toBe(true)
-+      expect(retiredByItself).toBe(true)
++      expect(await stopStaleDaemonRunningNothing(dir, incumbent, { adoptionClient: client })).toBe(
++        true
++      )
++      await vi.waitFor(() => expect(retiredByItself).toBe(true), { timeout: 5_000 })
 +    } finally {
 +      client.disconnect()
 +      await server.shutdown().catch(() => {})
@@ -353,10 +388,10 @@ index 78ce06ec62f..3c42b5fdef2 100644
      tempDirs.push(dir)
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 00000000000..351c345dbb6
+index 00000000000..154de54022b
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,338 @@
 +// A stale daemon that refuses idle retirement only because its old code never settled ended agents
 +// is stopped, but never while a terminal or agent still runs in it (#57828).
 +import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -373,7 +408,9 @@ index 00000000000..351c345dbb6
 +  alive: true,
 +  identified: true,
 +  exitsOnShutdown: true,
-+  dropsOnRetire: false
++  dropsOnRetire: false,
++  /** Its endpoint closes on retirement, but its process never ends. */
++  lingersAfterRetire: false
 +}))
 +
 +vi.mock('../transport/client/daemon-client', () => ({
@@ -542,7 +579,7 @@ index 00000000000..351c345dbb6
 +beforeEach(() => {
 +  // The daemon's pid is made up: never ask this machine about it.
 +  vi.spyOn(process, 'kill').mockImplementation(() => {
-+    if (!daemon.alive) {
++    if (!daemon.alive && !daemon.lingersAfterRetire) {
 +      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
 +    }
 +    return true
@@ -554,6 +591,7 @@ index 00000000000..351c345dbb6
 +  daemon.launchNonce = incumbent.launchNonce
 +  daemon.exitsOnShutdown = true
 +  daemon.dropsOnRetire = false
++  daemon.lingersAfterRetire = false
 +  exit.shutdownAt = Number.POSITIVE_INFINITY
 +  exit.lateProbes = 0
 +  exit.reprobes = []
@@ -568,6 +606,18 @@ index 00000000000..351c345dbb6
 +  listing({ liveRelays: 1, runningRelays: 0 })
 +  daemon.dropsOnRetire = true
 +  expect(await stop()).toMatchObject({ cleaned: true, endedRelayCount: 1 })
++  expect(daemon.requests).toEqual(RETIRED)
++})
++
++it('neither counts a retiring daemon as stopped while its process runs nor keeps it', async () => {
++  useFakeClock()
++  vi.spyOn(console, 'warn').mockImplementation(() => {})
++  listing({ liveRelays: 1, runningRelays: 0 })
++  daemon.lingersAfterRetire = true
++  const result = stopStaleDaemonRunningNothing('/nonexistent-runtime', incumbent)
++  const aborted = expect(result).rejects.toBeInstanceOf(DaemonEndpointOwnershipError)
++  await advanceUntilSettled(result)
++  await aborted
 +  expect(daemon.requests).toEqual(RETIRED)
 +})
 +
@@ -681,7 +731,7 @@ index 00000000000..351c345dbb6
 +  expect(daemon.requests).toEqual([...REFUSED, 'shutdown'])
 +})
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup.ts b/src/main/daemon/launch/daemon-protocol-cleanup.ts
-index 902b33256ec..83f1c67a0e0 100644
+index 902b33256ec..309b2435c7e 100644
 --- a/src/main/daemon/launch/daemon-protocol-cleanup.ts
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup.ts
 @@ -18,10 +18,15 @@ import {
@@ -711,7 +761,7 @@ index 902b33256ec..83f1c67a0e0 100644
    if (prior && prior !== reusableClient) {
      prior.disconnect()
    }
-@@ -86,6 +92,7 @@ export async function cleanupDaemonForProtocol(
+@@ -86,12 +92,14 @@ export async function cleanupDaemonForProtocol(
      new DaemonClient({ socketPath, tokenPath, protocolVersion, assertControlIdentity })
    let killedCount = 0
    let killedRelayCount = 0
@@ -719,7 +769,14 @@ index 902b33256ec..83f1c67a0e0 100644
    let didRequestShutdown = false
    let shutdownAccepted = false
    let unackedShutdownVerified = false
-@@ -109,25 +116,27 @@ export async function cleanupDaemonForProtocol(
+   let shutdownTarget = typeof expectedOwner === 'object' ? expectedOwner : null
+   let idleTransportFailed = false
+   let keepReusableClient = false
++  let isRetiring = idleOnly
+   const isTargetKnownExited = (): boolean =>
+     !options?.isCanceled?.() &&
+     (options?.targetConfirmedExited === true ||
+@@ -109,25 +117,28 @@ export async function cleanupDaemonForProtocol(
      }
      if (idleOnly) {
        if (!(await requestIdleRetirement(client, options?.isCanceled))) {
@@ -747,6 +804,7 @@ index 902b33256ec..83f1c67a0e0 100644
 +        return { cleaned: false, killedCount: 0 }
        }
 +      endedRelayCount = retirement?.endedRelayCount
++      isRetiring = retirement?.outcome === 'retiring'
 +      ;({ killedCount, killedRelayCount } = countKilledWork(listed ?? { sessions: [] }))
 +      endedRelays.assertShutdownMayProceed(client, retirement, options)
        options?.onShutdownRequested?.()
@@ -757,7 +815,21 @@ index 902b33256ec..83f1c67a0e0 100644
          shutdownAccepted = true
          probes.safeCallback(options?.onShutdownAcknowledged)
        } catch (error) {
-@@ -213,9 +222,10 @@ export async function cleanupDaemonForProtocol(
+@@ -202,8 +213,11 @@ export async function cleanupDaemonForProtocol(
+     didRequestShutdown &&
+     (protocolVersion >= CLEAN_DISCONNECT_PROTOCOL_VERSION || options?.waitForProcessExit)
+   ) {
+-    if (idleOnly) {
+-      return confirmIdleRetirement(target, options)
++    if (isRetiring) {
++      return {
++        ...(await confirmIdleRetirement(target, options)),
++        ...withEnded(endedRelayCount)
++      }
+     }
+     await probes.settleNonIdleShutdownExit({
+       socketPath,
+@@ -213,9 +227,10 @@ export async function cleanupDaemonForProtocol(
        shutdownAccepted,
        unackedShutdownVerified,
        killedRelayCount,
@@ -769,7 +841,7 @@ index 902b33256ec..83f1c67a0e0 100644
    }
  
    // killStaleDaemon already performs identity-checked PID cleanup; only remove proven pre-v24 records after death.
-@@ -238,15 +248,22 @@ export async function cleanupDaemonForProtocol(
+@@ -238,15 +253,22 @@ export async function cleanupDaemonForProtocol(
    if (didRequestShutdown) {
      probes.safeCallback(() => options?.onTargetStopped?.({ killedRelayCount }))
    }
@@ -826,10 +898,10 @@ index 9d2fe2f5f3c..d0c745e201f 100644
    /** Leave a reused adoption client connected when shutdownIfIdle declines (busy) so handover/preservation has no zero-client gap. */
 diff --git a/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
 new file mode 100644
-index 00000000000..b4704e3ab4c
+index 00000000000..e6d0bf63664
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-stale-ended-agents-stop.ts
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,101 @@
 +import type { DaemonEndpointIdentity } from '../protocol/daemon-hello-protocol'
 +import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
 +import {
@@ -841,6 +913,7 @@ index 00000000000..b4704e3ab4c
 +  DAEMON_SELF_SHUTDOWN_WAIT_MS,
 +  DaemonShutdownExitTimeoutError
 +} from './daemon-protocol-cleanup'
++import { DaemonEndpointOwnershipError } from './daemon-endpoint-adoption'
 +import { getDaemonSocketPath } from './daemon-spawner'
 +import type { DaemonClient } from '../transport/client/daemon-client'
 +
@@ -870,20 +943,39 @@ index 00000000000..b4704e3ab4c
 +export async function stopStaleDaemonRunningNothing(
 +  runtimeDir: string,
 +  incumbent: DaemonEndpointIdentity | null,
-+  isCanceled?: () => boolean,
-+  adoptionClient?: DaemonClient
++  {
++    isCanceled,
++    adoptionClient,
++    onStopAccepted
++  }: {
++    isCanceled?: () => boolean
++    adoptionClient?: DaemonClient
++    /** The daemon agreed to stop, so its exit is no crash even if it is never seen to finish. */
++    onStopAccepted?: () => void
++  } = {}
 +): Promise<boolean> {
 +  if (!incumbent || isCanceled?.()) {
 +    return false
 +  }
 +  let endedRelayCount: number | undefined
++  let stopAccepted = false
++  const acceptStop = (): void => {
++    if (!stopAccepted) {
++      stopAccepted = true
++      onStopAccepted?.()
++    }
++  }
++  let retiringTimedOut = false
 +  try {
 +    const result = await cleanupDaemonForProtocol(runtimeDir, PROTOCOL_VERSION, incumbent, {
 +      unlessRunning: true,
 +      isCanceled,
++      onShutdownAcknowledged: acceptStop,
++      onShutdownAccepted: acceptStop,
 +      ...(adoptionClient ? { existingClient: adoptionClient, keepClientOnBusy: true } : {})
 +    })
-+    if (!result.cleaned) {
++    retiringTimedOut = result.idleOutcome === 'retiring-timeout'
++    if (!result.cleaned && !retiringTimedOut) {
 +      return false
 +    }
 +    endedRelayCount = result.endedRelayCount
@@ -900,13 +992,19 @@ index 00000000000..b4704e3ab4c
 +    }
 +    endedRelayCount = error.endedRelayCount
 +  }
++  if (retiringTimedOut) {
++    // It closed its endpoint but still runs: neither keep it nor start another beside it.
++    throw new DaemonEndpointOwnershipError(
++      'Daemon replacement aborted: the retiring stale daemon did not exit in time'
++    )
++  }
 +  console.warn(
 +    `[daemon] Stopped stale daemon that ran no terminal or agent; dropped ${endedRelayCount ?? 0} ended agent relay(s) whose output was already collected`
 +  )
 +  return true
 +}
 diff --git a/src/main/daemon/launch/daemon-stale-replacement.ts b/src/main/daemon/launch/daemon-stale-replacement.ts
-index 15c2a11bf25..9e703c6640d 100644
+index 15c2a11bf25..281ce1638d4 100644
 --- a/src/main/daemon/launch/daemon-stale-replacement.ts
 +++ b/src/main/daemon/launch/daemon-stale-replacement.ts
 @@ -22,6 +22,7 @@ import type { cleanupDaemonForProtocol } from './daemon-protocol-cleanup'
@@ -925,7 +1023,7 @@ index 15c2a11bf25..9e703c6640d 100644
    const incumbentPid = adoptedForCleanup?.getDaemonIdentity()?.pid ?? params.pidRecordPid
    const replacementLabel = params.stalePackagedBundle
      ? 'launched before the current app bundle was installed'
-@@ -121,6 +123,27 @@ export async function replaceStaleOrMismatchedDaemon(
+@@ -121,6 +123,30 @@ export async function replaceStaleOrMismatchedDaemon(
        if (handover?.status === 'incumbent-exited') {
          return null
        }
@@ -934,17 +1032,20 @@ index 15c2a11bf25..9e703c6640d 100644
 +      if (
 +        handover?.status === 'declined' &&
 +        params.stalePackagedBundle &&
-+        (await stopStaleDaemonRunningNothing(
-+          params.runtimeDir,
-+          incumbent,
-+          params.isCanceled,
-+          adoptedForCleanup?.isConnected() ? adoptedForCleanup : undefined
-+        ))
++        (await stopStaleDaemonRunningNothing(params.runtimeDir, incumbent, {
++          isCanceled: params.isCanceled,
++          adoptionClient: adoptedForCleanup?.isConnected() ? adoptedForCleanup : undefined,
++          onStopAccepted: () => {
++            trackDaemonReplaced('stale_bundle', 0)
++            if (params.expectedOwner) {
++              params.onIncumbentReplaced?.(params.expectedOwner, { provenStopped: false })
++            }
++          }
++        }))
 +      ) {
 +        if (params.expectedOwner) {
 +          params.onIncumbentReplaced?.(params.expectedOwner, { confirmedAbsentOnly: true })
 +        }
-+        trackDaemonReplaced('stale_bundle', 0)
 +        console.warn(
 +          '[daemon] Replaced daemon launched before the current app bundle was installed'
 +        )
