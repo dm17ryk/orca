@@ -1,4 +1,4 @@
-From 4c5d04f4846d56c8f8d022474b00ebd514948ea2 Mon Sep 17 00:00:00 2001
+From a4481da6217a56bd2cb137c95d65bf2ee6b84d62 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -786,71 +786,6 @@ index 00000000000..921136ff8c1
 +      return null
 +  }
 +}
-diff --git a/src/main/startup/gpu-preference/profile-gpu-preference-sync.test.ts b/src/main/startup/gpu-preference/profile-gpu-preference-sync.test.ts
-new file mode 100644
-index 00000000000..937631df799
---- /dev/null
-+++ b/src/main/startup/gpu-preference/profile-gpu-preference-sync.test.ts
-@@ -0,0 +1,59 @@
-+import { mkdtemp, rm } from 'node:fs/promises'
-+import { tmpdir } from 'node:os'
-+import { join } from 'node:path'
-+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-+
-+const { syncRegistry, state } = vi.hoisted(() => ({
-+  syncRegistry: vi.fn(async (_options: unknown) => {}),
-+  state: { gpuFallbackActiveThisLaunch: false }
-+}))
-+
-+vi.mock('electron', () => ({ app: { isPackaged: true } }))
-+vi.mock('../main-process-state', () => ({ mainProcessState: state }))
-+vi.mock('./windows-gpu-preference-registry', () => ({
-+  syncWindowsGpuPreferenceRegistry: syncRegistry
-+}))
-+
-+import { writeGpuPreferenceMarker } from './gpu-preference-marker'
-+import { queueDestinationProfileGpuPreference } from './profile-gpu-preference-sync'
-+import { drainGpuPreferenceRegistrySync } from './windows-gpu-preference-sync-queue'
-+
-+const realPlatform = process.platform
-+let userDataPath: string
-+
-+beforeEach(async () => {
-+  Object.defineProperty(process, 'platform', { value: 'win32' })
-+  userDataPath = await mkdtemp(join(tmpdir(), 'orca-gpu-profile-'))
-+  writeGpuPreferenceMarker(userDataPath, 'low-power', 'source')
-+  writeGpuPreferenceMarker(userDataPath, 'high-performance', 'destination')
-+  state.gpuFallbackActiveThisLaunch = false
-+  syncRegistry.mockClear()
-+})
-+
-+afterEach(async () => {
-+  Object.defineProperty(process, 'platform', { value: realPlatform })
-+  await rm(userDataPath, { recursive: true, force: true })
-+})
-+
-+it("writes the destination profile's choice, as its startup would, before the relaunch drain ends", async () => {
-+  queueDestinationProfileGpuPreference('destination', userDataPath)
-+  await drainGpuPreferenceRegistrySync()
-+  expect(syncRegistry.mock.calls).toEqual([
-+    [
-+      {
-+        preference: 'high-performance',
-+        trigger: 'startup',
-+        exePath: process.execPath,
-+        userDataPath
-+      }
-+    ]
-+  ])
-+})
-+
-+it('leaves the registry alone for a profile with no recorded choice and in a safe-graphics launch', async () => {
-+  queueDestinationProfileGpuPreference('never-started', userDataPath)
-+  state.gpuFallbackActiveThisLaunch = true
-+  queueDestinationProfileGpuPreference('destination', userDataPath)
-+  await drainGpuPreferenceRegistrySync()
-+  expect(syncRegistry).not.toHaveBeenCalled()
-+})
 diff --git a/src/main/startup/gpu-preference/profile-gpu-preference-sync.ts b/src/main/startup/gpu-preference/profile-gpu-preference-sync.ts
 new file mode 100644
 index 00000000000..d421f2e910e
@@ -1351,10 +1286,10 @@ index 00000000000..78b723122ab
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
 new file mode 100644
-index 00000000000..2eeccb1f479
+index 00000000000..06b48ee26bb
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,141 @@
 +import { mkdtemp, rm } from 'node:fs/promises'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
@@ -1393,6 +1328,10 @@ index 00000000000..2eeccb1f479
 +  return { registry, runReg }
 +})
 +
++const launch = vi.hoisted(() => ({ gpuFallbackActiveThisLaunch: false }))
++
++vi.mock('electron', () => ({ app: { isPackaged: true } }))
++vi.mock('../main-process-state', () => ({ mainProcessState: launch }))
 +vi.mock('@orca/process-host', () => ({ runProcess: runReg }))
 +// Another program's malformed value makes the addon refuse the whole shared key.
 +vi.mock('../../windows/windows-native-registry', () => ({
@@ -1405,7 +1344,10 @@ index 00000000000..2eeccb1f479
 +  })
 +}))
 +
++import { writeGpuPreferenceMarker } from './gpu-preference-marker'
++import { queueDestinationProfileGpuPreference } from './profile-gpu-preference-sync'
 +import { syncWindowsGpuPreferenceRegistry } from './windows-gpu-preference-registry'
++import { drainGpuPreferenceRegistrySync } from './windows-gpu-preference-sync-queue'
 +
 +const EXE = 'C:\\Apps\\Orca.exe'
 +const OTHER_EXE = 'C:\\Apps\\Other.exe'
@@ -1425,6 +1367,7 @@ index 00000000000..2eeccb1f479
 +    userDataPath = await mkdtemp(join(tmpdir(), 'orca-gpu-registry-'))
 +    registry.values = new Map([[OTHER_EXE, 'GpuPreference=1;']])
 +    registry.readable = true
++    launch.gpuFallbackActiveThisLaunch = false
 +  })
 +
 +  afterEach(async () => {
@@ -1461,6 +1404,23 @@ index 00000000000..2eeccb1f479
 +
 +    await sync('high-performance')
 +    expect(registry.values.get(EXE)).toBe('GpuPreference=2;')
++  })
++
++  it("has the opened profile's choice in place before a profile switch relaunches", async () => {
++    writeGpuPreferenceMarker(userDataPath, 'low-power', 'source')
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'destination')
++    registry.values.set(process.execPath, 'AutoHDREnable=2097;')
++    const switchTo = async (profileId: string): Promise<string | undefined> => {
++      queueDestinationProfileGpuPreference(profileId, userDataPath)
++      await drainGpuPreferenceRegistrySync()
++      return registry.values.get(process.execPath)
++    }
++
++    expect(await switchTo('never-started')).toBe('AutoHDREnable=2097;')
++    launch.gpuFallbackActiveThisLaunch = true
++    expect(await switchTo('destination')).toBe('AutoHDREnable=2097;')
++    launch.gpuFallbackActiveThisLaunch = false
++    expect(await switchTo('destination')).toBe('AutoHDREnable=2097;GpuPreference=2;')
 +  })
 +
 +  it('leaves the entry alone when reg.exe cannot read the key either', async () => {
