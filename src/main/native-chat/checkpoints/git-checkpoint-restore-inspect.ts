@@ -1,12 +1,18 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import { toWindowsWslUncPath } from '../../../shared/file-access/wsl-paths'
+import { toWindowsWslUncPath } from '#shared/file-access/wsl-paths'
 import { gitStreamStdout } from '../../git/command-runner/git-stream-stdout'
 import {
+  buildCheckpointEnv,
   checkpointWslDistro,
   runCheckpointGit,
   type CheckpointGitTarget
 } from './git-checkpoint-env'
+import { isSafeWslHostPosixPath } from './git-checkpoint-file-identity'
+import { listUnopenedFolders } from './git-checkpoint-unread-files'
+
+// Ref names cannot contain spaces but can contain parentheses, e.g. `(heads/fix(ui))`.
+const SUBMODULE_DESCRIBE_SUFFIX = / \([^ ]+\)$/
 
 export function isPathWithinCheckpointRoot(
   root: string,
@@ -36,6 +42,9 @@ export async function listPopulatedSubmodules(target: CheckpointGitTarget): Prom
   const resolveSubPath = (rel: string): string =>
     isPosix ? path.posix.resolve(baseRoot, rel) : path.resolve(baseRoot, rel)
   const pathExistsOnHost = async (candidate: string): Promise<boolean> => {
+    if (wslDistro && candidate.startsWith('/') && !isSafeWslHostPosixPath(candidate)) {
+      return false
+    }
     const hostPath =
       wslDistro && process.platform === 'win32' && candidate.startsWith('/')
         ? toWindowsWslUncPath(candidate, wslDistro)
@@ -53,7 +62,7 @@ export async function listPopulatedSubmodules(target: CheckpointGitTarget): Prom
       continue
     }
     const raw = match[1]
-    const stripped = raw.replace(/ \([^()]+\)$/, '')
+    const stripped = raw.replace(SUBMODULE_DESCRIBE_SUFFIX, '')
     let resolved = resolveSubPath(raw)
     if (stripped !== raw && !(await pathExistsOnHost(resolved))) {
       resolved = resolveSubPath(stripped)
@@ -77,6 +86,7 @@ export async function hasTrackedFilesInCheckpoint(
     ...(wslDistro ? { wslDistro } : {}),
     ...(target.signal ? { signal: target.signal } : {}),
     ...(target.timeoutMs !== undefined ? { timeoutMs: target.timeoutMs } : {}),
+    env: buildCheckpointEnv(),
     admissionTier: 'interactive',
     onStdout: (chunk) => {
       if (chunk.length > 0) {
@@ -89,14 +99,14 @@ export async function hasTrackedFilesInCheckpoint(
   return found
 }
 
-export async function listManualSparseSkipWorktreePaths(
+export async function listManualSparseSkipWorktreeEntries(
   target: CheckpointGitTarget,
   env: NodeJS.ProcessEnv
-): Promise<string[]> {
+): Promise<DiffFileEntry[]> {
   try {
-    const skipped: string[] = []
+    const skippedByPath = new Map<string, DiffFileEntry>()
     let buffer = ''
-    await gitStreamStdout(['ls-files', '--full-name', '--sparse', '-v', '-z', '--', '.'], {
+    await gitStreamStdout(['ls-files', '--full-name', '--sparse', '-v', '-s', '-z', '--', '.'], {
       cwd: target.cwd,
       env,
       ...(target.signal ? { signal: target.signal } : {}),
@@ -109,25 +119,49 @@ export async function listManualSparseSkipWorktreePaths(
           buffer = buffer.slice(nul + 1)
           const tag = record.charCodeAt(0)
           if (tag === 83 || tag === 115) {
-            const entry = record.slice(2)
-            if (!entry.endsWith('/') && !entry.includes('\uFFFD')) {
-              skipped.push(entry)
+            const tab = record.indexOf('\t')
+            if (tab > 2) {
+              const entry = record.slice(tab + 1)
+              const [srcMode = '', srcOid = ''] = record.slice(2, tab).split(' ')
+              if (
+                entry &&
+                !entry.endsWith('/') &&
+                !entry.includes('\uFFFD') &&
+                srcMode !== '160000' &&
+                srcMode !== '040000'
+              ) {
+                const expectedBlobOid =
+                  /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(srcOid) && !/^0+$/.test(srcOid)
+                    ? srcOid
+                    : undefined
+                skippedByPath.set(entry, { relFromTop: entry, expectedBlobOid, srcMode })
+              }
             }
           }
           nul = buffer.indexOf('\0')
         }
       }
     })
-    if (skipped.length === 0) {
+    if (skippedByPath.size === 0) {
       return []
     }
-    const stdin = `${skipped.join('\0')}\0`
+    const stdin = `${[...skippedByPath.keys()].join('\0')}\0`
     const rules = await runCheckpointGit(target, ['sparse-checkout', 'check-rules', '-z'], {
       stdin,
       env,
       maxBuffer: Math.max(Buffer.byteLength(stdin) + 1024, 65_536)
     })
-    return rules.stdout.split('\0').filter((entry) => entry.length > 0)
+    const matched: DiffFileEntry[] = []
+    for (const relPath of rules.stdout.split('\0')) {
+      if (!relPath) {
+        continue
+      }
+      const entry = skippedByPath.get(relPath)
+      if (entry) {
+        matched.push(entry)
+      }
+    }
+    return matched
   } catch {
     return []
   }
@@ -165,9 +199,10 @@ export async function listCheckpointGitlinkPaths(
 export type DiffFileEntry = {
   relFromTop: string
   expectedBlobOid: string | undefined
+  srcMode: string
 }
 
-export function parseDiffFilesRaw(stdout: string): DiffFileEntry[] {
+function parseDiffFilesRaw(stdout: string): DiffFileEntry[] {
   const entries: DiffFileEntry[] = []
   const parts = stdout.split('\0')
   for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -179,34 +214,55 @@ export function parseDiffFilesRaw(stdout: string): DiffFileEntry[] {
     if (relFromTop.includes('\uFFFD')) {
       throw new Error('Cannot restore checkpoint with non-UTF-8 tracked path names.')
     }
-    const srcOid = meta.slice(1).split(' ')[2]
+    const metaFields = meta.slice(1).split(' ')
+    const srcMode = metaFields[0] ?? ''
+    const srcOid = metaFields[2]
     const expectedBlobOid =
       srcOid && /^[0-9a-f]{40,64}$/.test(srcOid) && !/^0+$/.test(srcOid) ? srcOid : undefined
-    entries.push({ relFromTop, expectedBlobOid })
+    entries.push({ relFromTop, expectedBlobOid, srcMode })
   }
   return entries
 }
 
-export async function listCheckpointBlobOids(
-  target: CheckpointGitTarget,
-  commitOid: string,
-  paths: readonly string[]
-): Promise<Map<string, string>> {
-  const oids = new Map<string, string>()
-  if (paths.length === 0) {
-    return oids
-  }
-  const treeInfo = await runCheckpointGit(target, ['ls-tree', '-z', commitOid, '--', ...paths], {
-    allowNonZeroExit: true
+/** Read the checkpoint into the scratch index and list its files that differ on disk. */
+export async function listFilesChangedSinceCheckpoint(input: {
+  target: CheckpointGitTarget
+  commitOid: string
+  env: NodeJS.ProcessEnv
+  sparseCheckout: boolean
+  indexGitArgs: readonly string[]
+  worktreeGitArgs: readonly string[]
+}): Promise<DiffFileEntry[]> {
+  const { target, commitOid, env, indexGitArgs, worktreeGitArgs } = input
+  const readTreeArgs = input.sparseCheckout
+    ? [
+        ...indexGitArgs,
+        '-c',
+        'index.sparse=true',
+        '-c',
+        'advice.sparseIndexExpanded=false',
+        'read-tree',
+        '--reset',
+        commitOid
+      ]
+    : [...indexGitArgs, 'read-tree', commitOid]
+  await runCheckpointGit(target, readTreeArgs, { env, terminationBarrier: true })
+  // Refresh scratch-index stat data without running LFS clean filters so .git/lfs/objects never grows.
+  await runCheckpointGit(target, [...worktreeGitArgs, 'update-index', '-q', '--refresh'], {
+    env,
+    allowNonZeroExit: true,
+    terminationBarrier: true
   })
-  for (const record of treeInfo.stdout.split('\0')) {
-    const tab = record.indexOf('\t')
-    if (tab !== -1) {
-      const oid = record.slice(0, tab).split(' ')[2]
-      if (oid) {
-        oids.set(record.slice(tab + 1), oid)
-      }
-    }
+  const diffRaw = await runCheckpointGit(
+    target,
+    [...worktreeGitArgs, 'diff-files', '--raw', '-z', '--', '.'],
+    { env, allowNonZeroExit: true }
+  )
+  if (diffRaw.exitCode !== 0) {
+    throw new Error(
+      diffRaw.stderr.trim() || 'Could not inspect the workspace for checkpoint restore.'
+    )
   }
-  return oids
+  await listUnopenedFolders({ target, env, gitArgs: worktreeGitArgs, stderr: diffRaw.stderr })
+  return parseDiffFilesRaw(diffRaw.stdout)
 }

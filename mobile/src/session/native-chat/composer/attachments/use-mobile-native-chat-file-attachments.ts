@@ -12,6 +12,7 @@ import type { PickedMobileFile } from '../../../../platform/media-picking/media-
 import { encodeBase64Bytes } from '../../../../transport/encryption/base64-byte-codec'
 import { agentSessionPastedTextName } from '../../../../../../src/shared/agent-session/agent-session-attachments'
 import { uploadMobileAgentSessionAttachment } from '../../../../files/attachments/mobile-agent-session-attachment-upload'
+import { agentReadablePickedFile } from '../../../../files/attachments/mobile-agent-image-fit'
 import {
   uploadPickedNativeChatFiles,
   type PendingNativeChatFile
@@ -24,11 +25,7 @@ export type MobileNativeChatFileAttachments = {
   readonly attachFiles: () => Promise<void>
   /** Stores a long paste as a "Pasted text" file, as desktop does; null when no upload can start. */
   readonly attachPastedText: ((text: string) => Promise<void>) | null
-  // Drop only files removed or carried by this send; attachments added while sending must survive.
-  readonly removeFiles: (
-    ids: readonly string[],
-    destination?: MobileNativeChatDraftDestination
-  ) => void
+  readonly removeFiles: (ids: readonly string[]) => void
 }
 
 export function useMobileNativeChatFileAttachments(args: {
@@ -72,12 +69,14 @@ export function useMobileNativeChatFileAttachments(args: {
         await uploadPickedNativeChatFiles({
           canContinue: () => destination.active && admits?.() !== false,
           picked: picked(),
-          upload: (file) =>
-            uploadMobileAgentSessionAttachment(client, {
+          upload: async (picked) => {
+            const file = await agentReadablePickedFile(picked)
+            return uploadMobileAgentSessionAttachment(client, {
               sessionId,
               name: file.name,
               base64: file.base64
-            }),
+            })
+          },
           nextId: createUuidV4,
           onPicked: (file) => updateScope(destination, (current) => [...current, file]),
           onStored: (id, stored) =>
@@ -119,11 +118,10 @@ export function useMobileNativeChatFileAttachments(args: {
   )
 
   const removeFiles = useCallback(
-    (ids: readonly string[], destination?: MobileNativeChatDraftDestination) => {
-      const target = destination ?? scopeKey
-      if (target) {
+    (ids: readonly string[]) => {
+      if (scopeKey) {
         const removed = new Set(ids)
-        updateScope(target, (current) => current.filter((file) => !removed.has(file.id)))
+        updateScope(scopeKey, (current) => current.filter((file) => !removed.has(file.id)))
       }
     },
     [scopeKey, updateScope]

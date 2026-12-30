@@ -1,8 +1,9 @@
 import { ACCESS_REQUEST_TOKEN_PATTERN } from './connector-bot-access-contract'
 import {
-  CONNECTOR_CONNECT_SOURCES,
-  type ConnectorConnectSource
-} from './connectors/connector-cloud-contract'
+  parseConnectorLinkUrl,
+  type ConnectorLinkDeepLink,
+  type ConnectorLinkSource
+} from './connectors/connector-return-link-url'
 import { CONNECTOR_SOURCES, type ConnectorSource } from './connectors/external-conversation-link'
 
 /** `orca://bot/<botId>?conversation=<source>:<externalId>`, the "Open in Orca" link on bot thread posts; bare `orca://bot/<botId>` opens the bot's Home. `&botItem=<n>` opens that item instead. */
@@ -16,38 +17,13 @@ export type BotDeepLink = {
   botItem?: number
 }
 
-export type ConnectorLinkSource = ConnectorConnectSource
-
-/**
- * `orca://<source>/link?t=<result>` from a connect trip's "Open Orca", when this computer had no
- * loopback port: the trip's one-time result, redeemed as is.
- */
-export type ConnectorLinkDeepLink = { source: ConnectorLinkSource; token: string }
-
-// Bounded as the host's redeem takes it; the code's own shape is the cloud contract's, checked where it's redeemed.
-const CONNECTOR_LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,512}$/
-
-/** A connect trip's `orca://<source>/link?t=<result>`, its result unchecked against the cloud contract. */
-export function parseConnectorLinkUrl(value: string): ConnectorLinkDeepLink | null {
-  let url: URL
-  try {
-    url = new URL(value.trim())
-  } catch {
-    return null
-  }
-  const source = CONNECTOR_CONNECT_SOURCES.find((known) => known === url.host)
-  const token = url.searchParams.get('t')
-  return url.protocol === 'orca:' &&
-    source !== undefined &&
-    /^\/link\/?$/.test(url.pathname) &&
-    token !== null &&
-    CONNECTOR_LINK_TOKEN_PATTERN.test(token)
-    ? { source, token }
-    : null
-}
+export { parseConnectorLinkUrl, type ConnectorLinkDeepLink, type ConnectorLinkSource }
 
 /** `orca://bot/access-request?t=<token>`, the owner's "Review in Orca" on a request for access to a bot. */
 export type BotAccessRequestDeepLink = { token: string }
+
+/** `orca://teams/connect?p=<sealed>`, "It's me" in Microsoft Teams: whom it was made for, which only the cloud reads. */
+export type TeamsItsMeDeepLink = { pressed: string }
 
 /** A pulled bot link: main focused its terminal, the renderer opens its chat, or it is gone. */
 export type BotDeepLinkOutcome =
@@ -57,6 +33,7 @@ export type BotDeepLinkOutcome =
   | { kind: 'missing' }
   | ({ kind: 'connector-link' } & ConnectorLinkDeepLink)
   | ({ kind: 'access-request' } & BotAccessRequestDeepLink)
+  | ({ kind: 'teams-its-me' } & TeamsItsMeDeepLink)
   | { kind: 'bot-share'; shareId: string }
   | { kind: 'bot-item'; botId: string; botItem: number }
 
@@ -160,4 +137,22 @@ export function parseBotAccessRequestDeepLink(value: string): BotAccessRequestDe
 
 export function formatBotAccessRequestDeepLink({ token }: BotAccessRequestDeepLink): string {
   return `orca://bot/${ACCESS_REQUEST_PATH}?t=${encodeURIComponent(token)}`
+}
+
+const TEAMS_PRESSED_PATTERN = /^[A-Za-z0-9_-]{1,1024}$/
+
+export function parseTeamsItsMeDeepLink(value: string): TeamsItsMeDeepLink | null {
+  const url = URL.parse(value.trim())
+  const pressed = url?.searchParams.get('p')
+  return url?.protocol === 'orca:' &&
+    url.host === 'teams' &&
+    /^\/connect\/?$/.test(url.pathname) &&
+    pressed &&
+    TEAMS_PRESSED_PATTERN.test(pressed)
+    ? { pressed }
+    : null
+}
+
+export function formatTeamsItsMeDeepLink({ pressed }: TeamsItsMeDeepLink): string {
+  return `orca://teams/connect?p=${pressed}`
 }

@@ -1,9 +1,24 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { profileStateJsonExportPaths } from '../../persistence/profile-state/legacy-json/profile-state-export-path'
-import { hasProfileStateAuthorityMarker } from '../../persistence/profile-state/database/profile-state-authority-marker'
-import { profileStateDatabaseBackups } from '../../persistence/profile-state/backup/profile-state-backup-path'
-import { hasProfileStateDatabaseFiles } from '../../persistence/profile-state/database/profile-state-storage-classification'
+import { readdir } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import {
+  parseProfileStateJsonExportPaths,
+  profileStateJsonExportPaths
+} from '../../persistence/profile-state/legacy-json/profile-state-export-path'
+import {
+  hasProfileStateAuthorityMarker,
+  profileStateAuthorityMarkerPath
+} from '../../persistence/profile-state/database/profile-state-authority-marker'
+import {
+  profileStateDatabaseBackups,
+  profileStateDatabaseBackupsAsync
+} from '../../persistence/profile-state/backup/profile-state-backup-path'
+import {
+  hasProfileStateDatabaseFiles,
+  profileStateDatabaseFiles
+} from '../../persistence/profile-state/database/profile-state-storage-classification'
+import { isFileMissing } from '#shared/errors/errno-code'
+import { isPlainRecord } from '#shared/validation/plain-record'
 
 // Keep the pre-ready graph small; this stable ID mirrors DEFAULT_LOCAL_ORCA_PROFILE_ID.
 const DEFAULT_LOCAL_PROFILE_ID = 'local-default'
@@ -18,14 +33,14 @@ export function readActiveProfileId(userDataPath: string): string | null | undef
   for (const candidate of candidates) {
     try {
       const parsed: unknown = JSON.parse(readFileSync(candidate, 'utf-8'))
-      if (!isRecord(parsed) || typeof parsed.activeProfileId !== 'string') {
+      if (!isPlainRecord(parsed) || typeof parsed.activeProfileId !== 'string') {
         continue
       }
       if (
         /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(parsed.activeProfileId) &&
         Array.isArray(parsed.profiles) &&
         parsed.profiles.some(
-          (profile) => isRecord(profile) && profile.id === parsed.activeProfileId
+          (profile) => isPlainRecord(profile) && profile.id === parsed.activeProfileId
         )
       ) {
         return parsed.activeProfileId
@@ -88,7 +103,7 @@ export function readPersistedHttp1CompatibilityMode(userDataPath: string): boole
 
   try {
     const parsed: unknown = JSON.parse(readFileSync(dataFile, 'utf-8'))
-    if (!isRecord(parsed) || !isRecord(parsed.settings)) {
+    if (!isPlainRecord(parsed) || !isPlainRecord(parsed.settings)) {
       return false
     }
     return parsed.settings.electronHttp1CompatibilityMode === true
@@ -119,6 +134,25 @@ export function hasMissingProfileStateDatabaseWithRetainedAuthority(
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+/** `hasMissingProfileStateDatabaseWithRetainedAuthority` for a running app, which must not block on disk. */
+export async function lostProfileStateDatabaseKeepsAuthority(
+  userDataPath: string,
+  profileId: string
+): Promise<boolean> {
+  const profileDirectory = join(userDataPath, 'profiles', profileId)
+  const databaseFile = join(profileDirectory, 'profile-state.db')
+  try {
+    const names = await readdir(profileDirectory)
+    if (profileStateDatabaseFiles(databaseFile).some((file) => names.includes(basename(file)))) {
+      return false
+    }
+    return (
+      names.includes(basename(profileStateAuthorityMarkerPath(databaseFile))) ||
+      parseProfileStateJsonExportPaths(join(profileDirectory, 'orca-data.json'), names).length >
+        0 ||
+      (await profileStateDatabaseBackupsAsync(databaseFile)).length > 0
+    )
+  } catch (error) {
+    return !isFileMissing(error)
+  }
 }

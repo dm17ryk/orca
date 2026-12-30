@@ -2,70 +2,95 @@ import { constants as fsConstants } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { lstat, open, readdir, readlink, realpath } from 'node:fs/promises'
 import path from 'node:path'
-import { parseWslUncPath, toWindowsWslUncPath } from '../../../shared/file-access/wsl-paths'
+import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
+import { hasErrorCode } from '#shared/errors/errno-code'
+import { isWslUncPath } from '#shared/file-access/wsl-paths'
 import { gitStreamStdout } from '../../git/command-runner/git-stream-stdout'
+import { wslMappedDriveDistroForPath } from '../../wsl/filesystem/wsl-mapped-drive-last-known-read'
 import { checkpointWslDistro, runCheckpointGit } from './git-checkpoint-env'
+export {
+  isSafeWslHostPosixPath,
+  resolveContainedHostTarget,
+  snapshotDirectoryTree,
+  snapshotPolicyFilesForPath
+} from './git-checkpoint-path-containment'
 
 const CHUNK_BYTES = 64 * 1024
 
-function toHostFsPath(filePath: string, wslDistro: string | undefined): string {
-  return wslDistro && process.platform === 'win32'
-    ? toWindowsWslUncPath(filePath, wslDistro)
-    : filePath
+/**
+ * Windows' answer to `lstat` of a Linux symlink, which it can neither read nor follow. Outside a
+ * distro it may be the answer for an ordinary file, which must not be taken for a link.
+ */
+export function isUnreadableLinkError(error: unknown, hostPath: string): boolean {
+  return (
+    hasErrorCode(error, 'EISDIR') &&
+    (isWslUncPath(hostPath) || wslMappedDriveDistroForPath(hostPath) !== null)
+  )
 }
 
-/** Resolve `relPath` under `baseDir` with strict lexical workspace containment across POSIX, Windows, and WSL. */
-export function resolveContainedHostTarget(
-  baseDir: string,
-  relPath: string,
-  wslDistro?: string | null
-): { hostBaseDir: string; hostPath: string } | null {
-  const cleanRel = relPath.replace(/\/+$/, '')
-  if (!cleanRel || cleanRel === '.') {
-    return null
-  }
-  const parsedWsl = parseWslUncPath(baseDir)
-  if (parsedWsl) {
-    const joined = path.posix.resolve(parsedWsl.linuxPath, cleanRel)
-    const rel = path.posix.relative(parsedWsl.linuxPath, joined)
-    if (!rel || rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) {
-      return null
-    }
-    return {
-      hostBaseDir: toHostFsPath(parsedWsl.linuxPath, parsedWsl.distro),
-      hostPath: toHostFsPath(joined, parsedWsl.distro)
-    }
-  }
-  const distro = checkpointWslDistro(baseDir, wslDistro)
-  if (distro && baseDir.startsWith('/')) {
-    const rootPosix = path.posix.resolve(baseDir)
-    const joined = path.posix.resolve(rootPosix, cleanRel)
-    const rel = path.posix.relative(rootPosix, joined)
-    if (!rel || rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) {
-      return null
-    }
-    return {
-      hostBaseDir: toHostFsPath(rootPosix, distro),
-      hostPath: toHostFsPath(joined, distro)
-    }
-  }
-  const rootAbs = path.resolve(baseDir)
-  const targetAbs = path.resolve(rootAbs, cleanRel)
-  const rel = path.relative(rootAbs, targetAbs)
-  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    return null
-  }
-  return { hostBaseDir: rootAbs, hostPath: targetAbs }
-}
+/** Stands for any such link, whose target is not known. */
+export const UNREADABLE_LINK_FINGERPRINT = 'unreadable-link'
 
-/** Lossless bigint stat tuple (`dev:ino:mode:size:mtimeNs:ctimeNs`) for file-identity checks. */
+/** Lossless bigint stat tuple (`dev:ino:mode:size:mtimeNs:ctimeNs`) for file-identity checks. Throws when it can't look. */
 export async function pathStatFingerprint(hostPath: string): Promise<string> {
   try {
     const info = await lstat(hostPath, { bigint: true })
     return `${info.dev}:${info.ino}:${info.mode}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
-  } catch {
+  } catch (error) {
+    if (isUnreadableLinkError(error, hostPath)) {
+      return UNREADABLE_LINK_FINGERPRINT
+    }
+    if (!isDefinitiveAbsence(error)) {
+      throw error
+    }
     return 'absent'
   }
+}
+
+type HostLocation = { hostBaseDir: string; hostPath: string; wslDistro?: string | null }
+
+/** The topmost linked folder above the path, inside the workspace. */
+export async function findLinkedParent(entry: HostLocation): Promise<string | null> {
+  const folders: string[] = []
+  let folder = path.dirname(entry.hostPath)
+  while (folder !== entry.hostBaseDir && folder !== path.dirname(folder)) {
+    folders.push(folder)
+    folder = path.dirname(folder)
+  }
+  // From the top, since Windows cannot look behind a distro's link.
+  for (const parent of folders.toReversed()) {
+    try {
+      if ((await lstat(parent)).isSymbolicLink()) {
+        return parent
+      }
+    } catch (error) {
+      if (isUnreadableLinkError(error, parent)) {
+        return parent
+      }
+      if (!isDefinitiveAbsence(error)) {
+        throw error
+      }
+      return null
+    }
+  }
+  return null
+}
+
+/** Tells the link that `findLinkedParent` finds from any other one, also at the same path. */
+export async function linkedParentIdentity(entry: HostLocation): Promise<string | null> {
+  const linked = await findLinkedParent(entry)
+  return linked === null ? null : `${linked}\0${await pathStatFingerprint(linked)}`
+}
+
+/**
+ * Like `pathStatFingerprint`, but as Git sees the path: nothing exists beyond a linked folder.
+ * Git for Windows can write through a junction, so there the file behind the link counts.
+ */
+export async function gitPathFingerprint(entry: HostLocation): Promise<string> {
+  const nativeWindows = process.platform === 'win32' && !entry.wslDistro
+  return !nativeWindows && (await findLinkedParent(entry))
+    ? 'absent'
+    : pathStatFingerprint(entry.hostPath)
 }
 
 /** Verify `targetPath`'s parent directory resolves inside `rootDir` (rejecting symlink escapes). */
@@ -290,4 +315,68 @@ export async function isEmptyDirectoryTree(hostPath: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+export type RollbackCandidateEntry = {
+  kind: 'absent' | 'file' | 'moved' | 'symlink'
+  baseDir: string
+  hostBaseDir: string
+  relPath: string
+  hostPath: string
+  wslDistro?: string | null
+  commitOid?: string
+  expectedBlobOid?: string
+  blockingAncestor?: boolean
+  preFingerprint?: string
+  backupPath?: string
+  linkedParent?: string | null
+}
+
+/** Verify whether a backed-up path can be safely overwritten during rollback without clobbering concurrent edits. */
+export async function canSafelyOverwriteForRollback(
+  entry: RollbackCandidateEntry
+): Promise<'overwrite' | 'missing' | 'already-original' | 'conflict'> {
+  const currentFingerprint =
+    entry.kind === 'absent'
+      ? await gitPathFingerprint(entry)
+      : await pathStatFingerprint(entry.hostPath)
+  if (entry.kind !== 'absent' && currentFingerprint === 'absent') {
+    // Behind a new link, the file would land in another folder.
+    return (await linkedParentIdentity(entry)) === (entry.linkedParent ?? null)
+      ? 'missing'
+      : 'conflict'
+  }
+  if ((entry.kind === 'file' || entry.kind === 'symlink') && entry.blockingAncestor) {
+    if (currentFingerprint === entry.preFingerprint) {
+      return 'already-original'
+    }
+    return (await isEmptyDirectoryTree(entry.hostPath)) ? 'overwrite' : 'conflict'
+  }
+  if (entry.kind === 'symlink' && currentFingerprint === UNREADABLE_LINK_FINGERPRINT) {
+    // Git may have changed where it leads.
+    return 'conflict'
+  }
+  if (
+    (entry.kind === 'file' || entry.kind === 'symlink') &&
+    currentFingerprint === entry.preFingerprint &&
+    (entry.kind !== 'file' ||
+      (entry.backupPath !== undefined &&
+        (await filesHaveSameBytes(entry.hostPath, entry.backupPath))))
+  ) {
+    return 'already-original'
+  }
+  if (entry.kind === 'absent' && currentFingerprint === 'absent') {
+    return 'already-original'
+  }
+  if (!entry.expectedBlobOid) {
+    return 'conflict'
+  }
+  const diskOid = await hashDiskAsGitBlob(entry, entry.expectedBlobOid.length)
+  if (diskOid === entry.expectedBlobOid) {
+    return 'overwrite'
+  }
+  return entry.commitOid &&
+    (await matchesExpectedCheckoutBytes({ ...entry, commitOid: entry.commitOid }))
+    ? 'overwrite'
+    : 'conflict'
 }

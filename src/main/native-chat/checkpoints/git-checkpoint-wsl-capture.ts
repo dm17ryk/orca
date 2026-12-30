@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, rm, stat, utimes } from 'node:fs/promises'
-import { toWindowsWslUncPath } from '../../../shared/file-access/wsl-paths'
+import { toWindowsWslUncPath } from '#shared/file-access/wsl-paths'
 import {
   buildCheckpointEnv,
   CHECKPOINT_IDENTITY_ENV,
@@ -9,8 +9,12 @@ import {
   type CheckpointGitTarget
 } from './git-checkpoint-env'
 import { isGitAutocrlfActive } from './git-checkpoint-capture-config'
+import { formatCheckpointCommitMessage } from './git-checkpoint-commit-metadata'
+import { disableLfsFilterConfigArgs, readLfsFilterNames } from './git-checkpoint-lfs-filters'
+import { stageCheckpointFilesLfsSafe } from './git-checkpoint-lfs-stage'
 import { hasFlaggedIndexEntries, resolveHeadCommit } from './git-checkpoint-repo-probe'
 import { captureHeadCheckpoint, resolveCleanHead } from './git-checkpoint-seed'
+import { readWslRepositoryPaths } from './git-checkpoint-wsl-paths'
 
 /** Capture a checkpoint inside WSL using a guest scratch index seeded from the user's index when safe. */
 export async function captureWslCheckpoint(
@@ -18,18 +22,9 @@ export async function captureWslCheckpoint(
   checkpointRef: string,
   wslDistro: string
 ): Promise<{ commitOid: string; gitCommonDir: string | null }> {
-  const revResult = await runCheckpointGit(
-    target,
-    ['rev-parse', '--git-common-dir', '--git-path', 'index'],
-    { allowNonZeroExit: true }
-  )
-  const revLines = revResult.exitCode === 0 ? revResult.stdout.split(/\r?\n/) : []
-  const rawCommon = revLines[0] ?? ''
-  const rawIndex = revLines[1] ?? ''
-  const resolveWslPath = (raw: string): string | null =>
-    raw ? (raw.startsWith('/') ? raw : `${target.cwd.replace(/\/+$/, '')}/${raw}`) : null
-  const gitCommonDir = resolveWslPath(rawCommon)
-  const wslUserIndex = resolveWslPath(rawIndex)
+  const repository = await readWslRepositoryPaths(target)
+  const { gitCommonDir, indexPath: wslUserIndex } = repository
+  const topLevel = repository.topLevel ?? target.cwd
   const cleanHead = await resolveCleanHead(target)
   if (cleanHead !== null) {
     return {
@@ -37,10 +32,17 @@ export async function captureWslCheckpoint(
       gitCommonDir
     }
   }
-  const head = await resolveHeadCommit(target)
-  const tempIndex = `/tmp/orca-checkpoint-index-${randomUUID()}`
+  const [head, lfsFilters] = await Promise.all([
+    resolveHeadCommit(target),
+    readLfsFilterNames(target)
+  ])
+  const token = randomUUID()
+  const tempIndex = `/tmp/orca-checkpoint-index-${token}`
+  const tempLfs = `/tmp/orca-checkpoint-lfs-${token}`
   const hostTempIndex =
     process.platform === 'win32' ? toWindowsWslUncPath(tempIndex, wslDistro) : tempIndex
+  const hostTempLfs =
+    process.platform === 'win32' ? toWindowsWslUncPath(tempLfs, wslDistro) : tempLfs
   const env = buildCheckpointEnv({ ...CHECKPOINT_IDENTITY_ENV, GIT_INDEX_FILE: tempIndex })
   try {
     if (head) {
@@ -67,10 +69,20 @@ export async function captureWslCheckpoint(
               await copyFile(hostUserIndex, hostTempIndex)
               await runCheckpointGit(
                 target,
-                [...CHECKPOINT_INDEX_CONFIG, 'read-tree', '--reset', 'HEAD'],
+                [
+                  ...CHECKPOINT_INDEX_CONFIG,
+                  ...disableLfsFilterConfigArgs(lfsFilters),
+                  'read-tree',
+                  '--reset',
+                  'HEAD'
+                ],
                 { env, terminationBarrier: true }
               )
               await utimes(hostTempIndex, indexTime, indexTime)
+              // With a later time Git would take same-size edits made in the index's second for unchanged.
+              if ((await stat(hostTempIndex)).mtimeMs !== indexTime * 1000) {
+                throw new Error('The scratch index did not keep its time')
+              }
               seeded = true
             }
           } catch {
@@ -79,45 +91,47 @@ export async function captureWslCheckpoint(
         }
       }
       if (!seeded) {
-        await runCheckpointGit(target, [...CHECKPOINT_INDEX_CONFIG, 'read-tree', 'HEAD'], {
-          env,
-          terminationBarrier: true
-        })
+        await runCheckpointGit(
+          target,
+          [
+            ...CHECKPOINT_INDEX_CONFIG,
+            ...disableLfsFilterConfigArgs(lfsFilters),
+            'read-tree',
+            'HEAD'
+          ],
+          { env, terminationBarrier: true }
+        )
       }
     }
-    await runCheckpointGit(
+    const unopenedFolders = await stageCheckpointFilesLfsSafe({
       target,
-      [
-        ...CHECKPOINT_INDEX_CONFIG,
-        '-c',
-        'core.autocrlf=false',
-        '-c',
-        'core.safecrlf=false',
-        'add',
-        '-A',
-        '--',
-        '.'
-      ],
-      { env, terminationBarrier: true }
-    )
+      topLevel,
+      longPaths: [],
+      privateLfs: tempLfs,
+      sparseCheckout: false,
+      updateOnly: false,
+      exclusions: [],
+      lfsFilters,
+      env,
+      terminationBarrier: true
+    })
     const treeOid = (
-      await runCheckpointGit(target, [...CHECKPOINT_INDEX_CONFIG, 'write-tree'], {
-        env,
-        terminationBarrier: true
-      })
+      await runCheckpointGit(
+        target,
+        [...CHECKPOINT_INDEX_CONFIG, ...disableLfsFilterConfigArgs(lfsFilters), 'write-tree'],
+        { env, terminationBarrier: true }
+      )
     ).stdout.trim()
     if (!treeOid) {
       throw new Error('git write-tree returned an empty tree oid')
     }
-    const commitArgs = [
-      'commit-tree',
-      treeOid,
-      ...(head ? ['-p', head] : []),
-      '-m',
-      `orca checkpoint ref=${checkpointRef}`
-    ]
+    const commitArgs = ['commit-tree', treeOid, ...(head ? ['-p', head] : [])]
     const commitOid = (
-      await runCheckpointGit(target, commitArgs, { env, terminationBarrier: true })
+      await runCheckpointGit(target, commitArgs, {
+        env,
+        stdin: `${formatCheckpointCommitMessage(checkpointRef, lfsFilters, unopenedFolders)}\n`,
+        terminationBarrier: true
+      })
     ).stdout.trim()
     await runCheckpointGit(target, ['update-ref', checkpointRef, commitOid], {
       terminationBarrier: true
@@ -126,7 +140,8 @@ export async function captureWslCheckpoint(
   } finally {
     await Promise.all([
       rm(hostTempIndex, { force: true }).catch(() => {}),
-      rm(`${hostTempIndex}.lock`, { force: true }).catch(() => {})
+      rm(`${hostTempIndex}.lock`, { force: true }).catch(() => {}),
+      rm(hostTempLfs, { recursive: true, force: true }).catch(() => {})
     ])
   }
 }
