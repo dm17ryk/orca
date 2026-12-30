@@ -137,6 +137,10 @@ follows the unattended-deletion switch until one of its worktrees is gone (0010)
 when its pid, start time and launch nonce all match (0011), and a GPU choice made in Windows is kept until the
 user picks one in Orca again (0012).
 
+v1.4.327-dm.2 also has the second review round. A stale daemon is first asked to retire by itself and is shut
+down only when it refuses (0011). Switching profiles writes the GPU choice of the profile being opened, and the
+wait for GPU registry writes before a restart has one 3 s limit in total (0012).
+
 ## Regenerating the patches
 
 Run these when the fork's own changes (0001-0003) change. Use the upstream release tag the

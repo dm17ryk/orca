@@ -1,4 +1,4 @@
-From 4ccf86b54108eb5cf77edf1a6e3b50e94c6b2b0b Mon Sep 17 00:00:00 2001
+From 7f10f7f273475869a9df43427fa50bb5ae70a1a3 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:55 +0200
 Subject: [PATCH] feat(settings): choose the graphics processor (GPU) Orca runs
@@ -87,25 +87,63 @@ index 3a90da08522..5227a0e3c9f 100644
      (await import('../macos-update-requirement/macos-upgrade-support')).getMacosUpgradeSupport(
        minimumMacosVersion
 diff --git a/src/main/ipc/profiles/orca-profile-action-handlers.ts b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-index 85041f5f39e..aa744fe0bb6 100644
+index 85041f5f39e..4aae458d37b 100644
 --- a/src/main/ipc/profiles/orca-profile-action-handlers.ts
 +++ b/src/main/ipc/profiles/orca-profile-action-handlers.ts
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,8 @@
  import { ipcMain } from 'electron'
  import type { Store } from '../../persistence/loading-store/store'
++import { getCanonicalUserDataPath } from '../../persistence/loading-store/user-data-path'
++import { queueRelaunchProfileGpuPreference } from '../../startup/gpu-preference/profile-gpu-preference-sync'
 +import { drainGpuPreferenceRegistrySync } from '../../startup/gpu-preference/windows-gpu-preference-sync-queue'
  import type {
    CreateLocalOrcaProfileArgs,
    CreateLocalOrcaProfileResult,
-@@ -129,6 +130,8 @@ async function runBeforeProfileRelaunch(
+@@ -124,11 +127,17 @@ function createCloudLinkedProfileArgsFromUnknown(args: unknown): CreateCloudLink
+ }
+ 
+ async function runBeforeProfileRelaunch(
+-  options: RegisterOrcaProfileHandlersOptions
++  options: RegisterOrcaProfileHandlersOptions,
++  destinationProfileId?: string
+ ): Promise<void> {
    try {
      // The active profile or its writer already changed before this hook.
      options.onRelaunchCommitted?.()
 +    // The relaunched profile must not race the registry write that picks its GPU.
++    if (destinationProfileId !== undefined) {
++      queueRelaunchProfileGpuPreference(destinationProfileId, getCanonicalUserDataPath())
++    }
 +    await drainGpuPreferenceRegistrySync()
      await options.onBeforeRelaunch?.()
    } catch (error) {
      console.warn(
+@@ -180,7 +189,7 @@ export function registerOrcaProfileActionHandlers(
+       // Flush the source profile before switching the startup index; keep its writer alive through relaunch cleanup.
+       await flushActiveProfileBeforeRelaunch(store)
+       setActiveOrcaProfile(profileId)
+-      await runBeforeProfileRelaunch(options)
++      await runBeforeProfileRelaunch(options, profileId)
+ 
+       return {
+         status: scheduleProfileRelaunch('profile-switch', event.sender, 'profile-switched')
+@@ -211,10 +220,15 @@ export function registerOrcaProfileActionHandlers(
+           }
+         )
+         if (result.status === 'transferred') {
+-          await runBeforeProfileRelaunch(options)
++          await runBeforeProfileRelaunch(options, args.targetProfileId)
+           let appExit: OrcaProfileAppExit
+           try {
+             setActiveOrcaProfile(args.targetProfileId)
++          } catch (error) {
++            // The source profile stays active and opens again, so it gets its own GPU back.
++            queueRelaunchProfileGpuPreference(args.sourceProfileId, getCanonicalUserDataPath())
++            await drainGpuPreferenceRegistrySync()
++            throw error
+           } finally {
+             // The source has already changed and its writer cannot resume.
+             appExit = scheduleProfileRelaunch('profile-transfer', event.sender, 'project-moved')
 diff --git a/src/main/ipc/wsl/restart-to-finish-move.ts b/src/main/ipc/wsl/restart-to-finish-move.ts
 index 206741ca321..1c6a181992d 100644
 --- a/src/main/ipc/wsl/restart-to-finish-move.ts
@@ -127,6 +165,27 @@ index 206741ca321..1c6a181992d 100644
          if (relaunchAppIfPossible(reason)) {
            await announceRuntimeRelaunch()
          }
+diff --git a/src/main/persistence/profile-state/legacy-json/profile-state-export-path.ts b/src/main/persistence/profile-state/legacy-json/profile-state-export-path.ts
+index 81d9d3754cb..95ff492a70a 100644
+--- a/src/main/persistence/profile-state/legacy-json/profile-state-export-path.ts
++++ b/src/main/persistence/profile-state/legacy-json/profile-state-export-path.ts
+@@ -17,10 +17,14 @@ export function profileStateJsonExportPaths(dataFile: string): readonly string[]
+   if (!existsSync(directory)) {
+     return []
+   }
+-  return parseExportPaths(dataFile, readdirSync(directory))
++  return parseProfileStateJsonExportPaths(dataFile, readdirSync(directory))
+ }
+ 
+-function parseExportPaths(dataFile: string, entries: string[]): readonly string[] {
++/** The same, from the names in the data file's directory. */
++export function parseProfileStateJsonExportPaths(
++  dataFile: string,
++  entries: string[]
++): readonly string[] {
+   const directory = dirname(dataFile)
+   const prefix = `${basename(dataFile)}.sqlite-export.`
+   const found: { path: string; revision: number }[] = []
 diff --git a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts b/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
 index d2b3add5ccf..9f98243b01f 100644
 --- a/src/main/persistence/profile-state/recovery/profile-state-recovery-command.ts
@@ -555,11 +614,12 @@ index 00000000000..708cc4c5c3f
 +})
 diff --git a/src/main/startup/gpu-preference/gpu-preference-marker.ts b/src/main/startup/gpu-preference/gpu-preference-marker.ts
 new file mode 100644
-index 00000000000..7e6e79f246a
+index 00000000000..2bb11c4fd70
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/gpu-preference-marker.ts
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,202 @@
 +import { readFileSync, rmSync } from 'node:fs'
++import { readFile } from 'node:fs/promises'
 +import { join } from 'node:path'
 +import { durableWriteTempPath, writeFileDurableSync } from '../../filesystem/durable-file-write'
 +import { bestEffortFsyncDirectorySync } from '../../../shared/secure-storage/secure-file'
@@ -572,6 +632,7 @@ index 00000000000..7e6e79f246a
 +import { isPlainRecord } from '../../../shared/validation/plain-record'
 +import {
 +  hasMissingProfileStateDatabaseWithRetainedAuthority,
++  lostProfileStateDatabaseKeepsAuthority,
 +  readActiveProfileId
 +} from '../network-compatibility/http1-compatibility-profile-state'
 +
@@ -647,6 +708,22 @@ index 00000000000..7e6e79f246a
 +    return parseGpuPreferenceMarkerEntries(readFileSync(markerPath(userDataPath), 'utf-8'))
 +  } catch {
 +    return new Map()
++  }
++}
++
++/** What `readGpuPreferenceForLaunch` will answer once this profile is active, read without blocking. */
++export async function readProfileLaunchGpuPreference(
++  userDataPath: string,
++  profileId: string
++): Promise<GpuPreference> {
++  if (await lostProfileStateDatabaseKeepsAuthority(userDataPath, profileId)) {
++    return DEFAULT_GPU_PREFERENCE
++  }
++  try {
++    const text = await readFile(markerPath(userDataPath), 'utf-8')
++    return parseGpuPreferenceMarker(text, profileId) ?? DEFAULT_GPU_PREFERENCE
++  } catch {
++    return DEFAULT_GPU_PREFERENCE
 +  }
 +}
 +
@@ -743,12 +820,76 @@ index 00000000000..7e6e79f246a
 +      return null
 +  }
 +}
+diff --git a/src/main/startup/gpu-preference/profile-gpu-preference-sync.ts b/src/main/startup/gpu-preference/profile-gpu-preference-sync.ts
+new file mode 100644
+index 00000000000..50c10369c2c
+--- /dev/null
++++ b/src/main/startup/gpu-preference/profile-gpu-preference-sync.ts
+@@ -0,0 +1,58 @@
++import { app } from 'electron'
++import type { GpuPreference } from '#shared/settings/gpu-preference'
++import { mainProcessState } from '../main-process-state'
++import { readProfileLaunchGpuPreference } from './gpu-preference-marker'
++import type { WindowsGpuPreferenceTrigger } from './windows-gpu-preference-plan'
++import { enqueueGpuPreferenceRegistrySync } from './windows-gpu-preference-sync-queue'
++
++function mayWriteGpuRegistry(): boolean {
++  // A safe-graphics launch is recovering from GPU crashes; do not reinforce the choice that may cause them.
++  // Dev runs share electron.exe with every Electron app, so only a packaged exe gets a registry value.
++  return (
++    process.platform === 'win32' && app.isPackaged && !mainProcessState.gpuFallbackActiveThisLaunch
++  )
++}
++
++async function syncRegistry(
++  preference: GpuPreference,
++  trigger: WindowsGpuPreferenceTrigger,
++  userDataPath: string
++): Promise<void> {
++  const { syncWindowsGpuPreferenceRegistry } = await import('./windows-gpu-preference-registry')
++  await syncWindowsGpuPreferenceRegistry({
++    preference,
++    trigger,
++    exePath: process.execPath,
++    userDataPath
++  })
++}
++
++// Set once this process is committed to relaunching into a profile; its registry value is then final.
++let isRelaunchingIntoProfile = false
++
++/** Queued including the lazy import, so a restart can wait for the whole sync. */
++export function queueGpuPreferenceRegistrySync(
++  preference: GpuPreference,
++  trigger: WindowsGpuPreferenceTrigger,
++  userDataPath: string
++): void {
++  // A setting changed while this profile closes must not replace the opened profile's choice.
++  if (mayWriteGpuRegistry() && !isRelaunchingIntoProfile) {
++    void enqueueGpuPreferenceRegistrySync(() => syncRegistry(preference, trigger, userDataPath))
++  }
++}
++
++/**
++ * Windows picks the GPU as the process starts, so a relaunch into a profile first writes the choice
++ * that launch will apply. Call again for the profile that stays active if the switch fails.
++ */
++export function queueRelaunchProfileGpuPreference(profileId: string, userDataPath: string): void {
++  if (!mayWriteGpuRegistry()) {
++    return
++  }
++  isRelaunchingIntoProfile = true
++  void enqueueGpuPreferenceRegistrySync(async () => {
++    const preference = await readProfileLaunchGpuPreference(userDataPath, profileId)
++    await syncRegistry(preference, 'startup', userDataPath)
++  })
++}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
 new file mode 100644
-index 00000000000..8e5985d2880
+index 00000000000..e0476abb802
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-plan.test.ts
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,213 @@
 +import { describe, expect, it } from 'vitest'
 +import {
 +  parseWindowsGpuPreferenceState,
@@ -848,6 +989,15 @@ index 00000000000..8e5985d2880
 +    // Windows already held the value picked in Orca, then the user changed it there.
 +    const matching = planWindowsGpuPreference('low-power', POWER, null)
 +    expect(atStartup(PERF, matching.ownership).action).toEqual({ kind: 'none' })
++  })
++
++  it('remembers a choice made in Windows while another profile on Automatic starts', () => {
++    const owned = { previous: null, written: POWER }
++    const auto = planWindowsGpuPreference('auto', PERF, owned, 'startup')
++    expect(auto.action).toEqual({ kind: 'none' })
++    expect(planWindowsGpuPreference('low-power', PERF, auto.ownership, 'startup').action).toEqual({
++      kind: 'none'
++    })
 +  })
 +
 +  it('still writes at startup for an exe with no entry yet, and retries an interrupted write', () => {
@@ -955,10 +1105,10 @@ index 00000000000..8e5985d2880
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts b/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
 new file mode 100644
-index 00000000000..8ec54b70d95
+index 00000000000..78b723122ab
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-plan.ts
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,208 @@
 +import type { GpuPreference } from '../../../shared/settings/gpu-preference'
 +
 +/** The full value before Orca first changed it (null = absent), and the full value Orca wrote. */
@@ -1083,7 +1233,11 @@ index 00000000000..8ec54b70d95
 +    }
 +  }
 +  if (!stillOurs) {
-+    return { action: { kind: 'none' }, ownership: null }
++    // Another profile may hold a choice, so a startup on Automatic keeps the user's own one known.
++    return {
++      action: { kind: 'none' },
++      ownership: trigger === 'startup' && owned !== null ? userOwnership(current) : null
++    }
 +  }
 +  // Restores the original GpuPreference (or its absence) and keeps flags Windows owns.
 +  const previousFlag = readGpuPreferenceFlag(owned.previous)
@@ -1165,11 +1319,11 @@ index 00000000000..8ec54b70d95
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
 new file mode 100644
-index 00000000000..2eeccb1f479
+index 00000000000..f7cffa1a90d
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-registry.test.ts
-@@ -0,0 +1,116 @@
-+import { mkdtemp, rm } from 'node:fs/promises'
+@@ -0,0 +1,168 @@
++import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
 +import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1207,6 +1361,10 @@ index 00000000000..2eeccb1f479
 +  return { registry, runReg }
 +})
 +
++const launch = vi.hoisted(() => ({ gpuFallbackActiveThisLaunch: false }))
++
++vi.mock('electron', () => ({ app: { isPackaged: true } }))
++vi.mock('../main-process-state', () => ({ mainProcessState: launch }))
 +vi.mock('@orca/process-host', () => ({ runProcess: runReg }))
 +// Another program's malformed value makes the addon refuse the whole shared key.
 +vi.mock('../../windows/windows-native-registry', () => ({
@@ -1219,7 +1377,14 @@ index 00000000000..2eeccb1f479
 +  })
 +}))
 +
++import { ensureProfileStateAuthorityMarker } from '../../persistence/profile-state/database/profile-state-authority-marker'
++import { writeGpuPreferenceMarker } from './gpu-preference-marker'
++import {
++  queueGpuPreferenceRegistrySync,
++  queueRelaunchProfileGpuPreference
++} from './profile-gpu-preference-sync'
 +import { syncWindowsGpuPreferenceRegistry } from './windows-gpu-preference-registry'
++import { drainGpuPreferenceRegistrySync } from './windows-gpu-preference-sync-queue'
 +
 +const EXE = 'C:\\Apps\\Orca.exe'
 +const OTHER_EXE = 'C:\\Apps\\Other.exe'
@@ -1239,6 +1404,7 @@ index 00000000000..2eeccb1f479
 +    userDataPath = await mkdtemp(join(tmpdir(), 'orca-gpu-registry-'))
 +    registry.values = new Map([[OTHER_EXE, 'GpuPreference=1;']])
 +    registry.readable = true
++    launch.gpuFallbackActiveThisLaunch = false
 +  })
 +
 +  afterEach(async () => {
@@ -1275,6 +1441,46 @@ index 00000000000..2eeccb1f479
 +
 +    await sync('high-performance')
 +    expect(registry.values.get(EXE)).toBe('GpuPreference=2;')
++  })
++
++  it("has the opened profile's choice in place before a profile switch relaunches", async () => {
++    writeGpuPreferenceMarker(userDataPath, 'low-power', 'source')
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'destination')
++    registry.values.set(process.execPath, 'AutoHDREnable=2097;')
++    const switchTo = async (profileId: string): Promise<string | undefined> => {
++      queueRelaunchProfileGpuPreference(profileId, userDataPath)
++      await drainGpuPreferenceRegistrySync()
++      return registry.values.get(process.execPath)
++    }
++
++    expect(await switchTo('never-started')).toBe('AutoHDREnable=2097;')
++    launch.gpuFallbackActiveThisLaunch = true
++    expect(await switchTo('destination')).toBe('AutoHDREnable=2097;')
++    launch.gpuFallbackActiveThisLaunch = false
++    expect(await switchTo('destination')).toBe('AutoHDREnable=2097;GpuPreference=2;')
++
++    // The profile being left can still save a setting while it closes.
++    queueGpuPreferenceRegistrySync('low-power', 'change', userDataPath)
++    await drainGpuPreferenceRegistrySync()
++    expect(registry.values.get(process.execPath)).toBe('AutoHDREnable=2097;GpuPreference=2;')
++    // The switch failed, so the profile being left opens again.
++    expect(await switchTo('source')).toBe('AutoHDREnable=2097;GpuPreference=1;')
++    // A profile without a choice starts on Automatic, not on the last profile's GPU.
++    expect(await switchTo('never-started')).toBe('AutoHDREnable=2097;')
++  })
++
++  it('ignores a choice kept by a profile whose database is gone, as its launch does', async () => {
++    writeGpuPreferenceMarker(userDataPath, 'high-performance', 'lost')
++    const profileDir = join(userDataPath, 'profiles', 'lost')
++    await mkdir(profileDir, { recursive: true })
++    queueRelaunchProfileGpuPreference('lost', userDataPath)
++    await drainGpuPreferenceRegistrySync()
++    expect(registry.values.get(process.execPath)).toBe('GpuPreference=2;')
++
++    ensureProfileStateAuthorityMarker(join(profileDir, 'profile-state.db'))
++    queueRelaunchProfileGpuPreference('lost', userDataPath)
++    await drainGpuPreferenceRegistrySync()
++    expect(registry.values.has(process.execPath)).toBe(false)
 +  })
 +
 +  it('leaves the entry alone when reg.exe cannot read the key either', async () => {
@@ -1461,13 +1667,14 @@ index 00000000000..99eb709d29d
 +}
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
 new file mode 100644
-index 00000000000..56a2d72c639
+index 00000000000..8bf4e2f971b
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.test.ts
-@@ -0,0 +1,64 @@
-+import { describe, expect, it } from 'vitest'
+@@ -0,0 +1,88 @@
++import { describe, expect, it, vi } from 'vitest'
 +import {
 +  drainGpuPreferenceRegistrySync,
++  GPU_REGISTRY_SYNC_DRAIN_MS,
 +  enqueueGpuPreferenceRegistrySync,
 +  waitForGpuPreferenceRegistrySync
 +} from './windows-gpu-preference-sync-queue'
@@ -1519,6 +1726,29 @@ index 00000000000..56a2d72c639
 +    expect(written).toBe(true)
 +  })
 +
++  it('shares one deadline between every drain of the same hung sync', async () => {
++    vi.useFakeTimers()
++    const hung = deferred()
++    try {
++      void enqueueGpuPreferenceRegistrySync(() => hung.promise)
++      let drains = 0
++      const relaunch = (async () => {
++        for (; drains < 4; drains += 1) {
++          await drainGpuPreferenceRegistrySync()
++        }
++      })()
++      await vi.advanceTimersByTimeAsync(GPU_REGISTRY_SYNC_DRAIN_MS - 1)
++      expect(drains).toBe(0)
++      await vi.advanceTimersByTimeAsync(10)
++      expect(drains).toBe(4)
++      await relaunch
++    } finally {
++      vi.useRealTimers()
++      hung.resolve()
++      await waitForGpuPreferenceRegistrySync(5_000)
++    }
++  })
++
 +  it('stops waiting for a hung sync after the timeout', async () => {
 +    const hung = deferred()
 +    void enqueueGpuPreferenceRegistrySync(() => hung.promise)
@@ -1531,10 +1761,10 @@ index 00000000000..56a2d72c639
 +})
 diff --git a/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
 new file mode 100644
-index 00000000000..6295a34b520
+index 00000000000..3e927c7023c
 --- /dev/null
 +++ b/src/main/startup/gpu-preference/windows-gpu-preference-sync-queue.ts
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,47 @@
 +/** Serializes Windows GPU registry syncs; kept free of process-host so restart paths can drain it cheaply. */
 +
 +let tail: Promise<void> = Promise.resolve()
@@ -1569,32 +1799,35 @@ index 00000000000..6295a34b520
 +// A relaunch must not race the registry write that picks its GPU, nor hang on reg.exe.
 +export const GPU_REGISTRY_SYNC_DRAIN_MS = 3_000
 +
-+/** Every path that relaunches or replaces Orca waits here, so the next process starts on the chosen GPU. */
++let drain: { sync: Promise<void>; deadline: number } | null = null
++
++/**
++ * Every path that relaunches or replaces Orca waits here, so the next process starts on the chosen
++ * GPU. One relaunch drains several times; all waits for the same sync share one deadline.
++ */
 +export function drainGpuPreferenceRegistrySync(): Promise<void> {
-+  return waitForGpuPreferenceRegistrySync(GPU_REGISTRY_SYNC_DRAIN_MS)
++  const now = performance.now()
++  if (drain?.sync !== tail) {
++    drain = { sync: tail, deadline: now + GPU_REGISTRY_SYNC_DRAIN_MS }
++  }
++  return waitForGpuPreferenceRegistrySync(Math.max(0, drain.deadline - now))
 +}
 diff --git a/src/main/startup/native-setting-subscriptions.ts b/src/main/startup/native-setting-subscriptions.ts
-index 8c825ca26ee..0df2cc53d8c 100644
+index 8c825ca26ee..141aada84db 100644
 --- a/src/main/startup/native-setting-subscriptions.ts
 +++ b/src/main/startup/native-setting-subscriptions.ts
-@@ -1,3 +1,4 @@
-+import { app } from 'electron'
- import type { NativeSettingsProjection } from '../core-desktop/native-settings-projection'
- import type { MainThreadHangWatchdogHandle } from '../hang-watchdog/main-thread-hang-watchdog'
- import { writeHttp1CompatibilityMarker } from './network-compatibility/http1-compatibility-marker'
-@@ -6,6 +7,11 @@ import { isTeamBrowserExtensionsBlocked } from '../browser/browser-team-policy'
+@@ -6,6 +6,10 @@ import { isTeamBrowserExtensionsBlocked } from '../browser/browser-team-policy'
  import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
  import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
  import { loadBrowserHub } from '../browser/hub/browser-hub-loader'
 +import { writeGpuPreferenceMarker } from './gpu-preference/gpu-preference-marker'
 +import { normalizeGpuPreference } from '../../shared/settings/gpu-preference'
-+import { mainProcessState } from './main-process-state'
 +import type { WindowsGpuPreferenceTrigger } from './gpu-preference/windows-gpu-preference-plan'
-+import { enqueueGpuPreferenceRegistrySync } from './gpu-preference/windows-gpu-preference-sync-queue'
++import { queueGpuPreferenceRegistrySync } from './gpu-preference/profile-gpu-preference-sync'
  
  function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection): void {
    // Extension sessions attach to the hub's browser profiles.
-@@ -21,7 +27,37 @@ function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection):
+@@ -21,7 +25,18 @@ function syncBrowserExtensionSupport(nativeSettings: NativeSettingsProjection):
      )
  }
  
@@ -1607,33 +1840,14 @@ index 8c825ca26ee..0df2cc53d8c 100644
 +): void {
 +  const preference = normalizeGpuPreference(value)
 +  writeGpuPreferenceMarker(options.canonicalUserDataPath, preference, options.profileId)
-+  // A safe-graphics launch is recovering from GPU crashes; do not reinforce the choice that may cause them.
-+  // Dev runs share electron.exe with every Electron app, so only a packaged exe gets a registry value.
-+  if (
-+    process.platform === 'win32' &&
-+    app.isPackaged &&
-+    !mainProcessState.gpuFallbackActiveThisLaunch
-+  ) {
-+    // Queued including the lazy import, so a restart can wait for the whole sync.
-+    void enqueueGpuPreferenceRegistrySync(() =>
-+      import('./gpu-preference/windows-gpu-preference-registry').then(
-+        ({ syncWindowsGpuPreferenceRegistry }) =>
-+          syncWindowsGpuPreferenceRegistry({
-+            preference,
-+            trigger,
-+            exePath: process.execPath,
-+            userDataPath: options.canonicalUserDataPath
-+          })
-+      )
-+    )
-+  }
++  queueGpuPreferenceRegistrySync(preference, trigger, options.canonicalUserDataPath)
 +}
 +
 +/** Main's native effects of settings changes: the pre-ready HTTP/1 and GPU markers, extensions and menu-bar icon. */
  export function followNativeSettingChanges(
    nativeSettings: NativeSettingsProjection,
    options: {
-@@ -33,6 +69,8 @@ export function followNativeSettingChanges(
+@@ -33,6 +48,8 @@ export function followNativeSettingChanges(
    onTeamFeatureBlockChanged(ORCA_CLOUD_TEAM_POLICY_FLAGS.browserExtensions, () =>
      syncBrowserExtensionSupport(nativeSettings)
    )
@@ -1642,7 +1856,7 @@ index 8c825ca26ee..0df2cc53d8c 100644
    nativeSettings.onSettingsChanged((updates, settings) => {
      if ('electronHttp1CompatibilityMode' in updates) {
        writeHttp1CompatibilityMarker(
-@@ -41,6 +79,9 @@ export function followNativeSettingChanges(
+@@ -41,6 +58,9 @@ export function followNativeSettingChanges(
          options.profileId
        )
      }
@@ -1652,6 +1866,66 @@ index 8c825ca26ee..0df2cc53d8c 100644
      if ('browserExtensionsEnabled' in updates) {
        syncBrowserExtensionSupport(nativeSettings)
      }
+diff --git a/src/main/startup/network-compatibility/http1-compatibility-profile-state.ts b/src/main/startup/network-compatibility/http1-compatibility-profile-state.ts
+index c5540dea7d3..a3ec2043581 100644
+--- a/src/main/startup/network-compatibility/http1-compatibility-profile-state.ts
++++ b/src/main/startup/network-compatibility/http1-compatibility-profile-state.ts
+@@ -1,9 +1,23 @@
+ import { existsSync, readFileSync } from 'node:fs'
+-import { dirname, join } from 'node:path'
+-import { profileStateJsonExportPaths } from '../../persistence/profile-state/legacy-json/profile-state-export-path'
+-import { hasProfileStateAuthorityMarker } from '../../persistence/profile-state/database/profile-state-authority-marker'
+-import { profileStateDatabaseBackups } from '../../persistence/profile-state/backup/profile-state-backup-path'
+-import { hasProfileStateDatabaseFiles } from '../../persistence/profile-state/database/profile-state-storage-classification'
++import { readdir } from 'node:fs/promises'
++import { basename, dirname, join } from 'node:path'
++import {
++  parseProfileStateJsonExportPaths,
++  profileStateJsonExportPaths
++} from '../../persistence/profile-state/legacy-json/profile-state-export-path'
++import {
++  hasProfileStateAuthorityMarker,
++  profileStateAuthorityMarkerPath
++} from '../../persistence/profile-state/database/profile-state-authority-marker'
++import {
++  profileStateDatabaseBackups,
++  profileStateDatabaseBackupsAsync
++} from '../../persistence/profile-state/backup/profile-state-backup-path'
++import {
++  hasProfileStateDatabaseFiles,
++  profileStateDatabaseFiles
++} from '../../persistence/profile-state/database/profile-state-storage-classification'
++import { isFileMissing } from '#shared/errors/errno-code'
+ import { isPlainRecord } from '#shared/validation/plain-record'
+ 
+ // Keep the pre-ready graph small; this stable ID mirrors DEFAULT_LOCAL_ORCA_PROFILE_ID.
+@@ -119,3 +133,26 @@ export function hasMissingProfileStateDatabaseWithRetainedAuthority(
+     return true
+   }
+ }
++
++/** `hasMissingProfileStateDatabaseWithRetainedAuthority` for a running app, which must not block on disk. */
++export async function lostProfileStateDatabaseKeepsAuthority(
++  userDataPath: string,
++  profileId: string
++): Promise<boolean> {
++  const profileDirectory = join(userDataPath, 'profiles', profileId)
++  const databaseFile = join(profileDirectory, 'profile-state.db')
++  try {
++    const names = await readdir(profileDirectory)
++    if (profileStateDatabaseFiles(databaseFile).some((file) => names.includes(basename(file)))) {
++      return false
++    }
++    return (
++      names.includes(basename(profileStateAuthorityMarkerPath(databaseFile))) ||
++      parseProfileStateJsonExportPaths(join(profileDirectory, 'orca-data.json'), names).length >
++        0 ||
++      (await profileStateDatabaseBackupsAsync(databaseFile)).length > 0
++    )
++  } catch (error) {
++    return !isFileMissing(error)
++  }
++}
 diff --git a/src/main/startup/quit/app-relaunch.ts b/src/main/startup/quit/app-relaunch.ts
 index 85ae8c1dfac..4b657eaa02e 100644
 --- a/src/main/startup/quit/app-relaunch.ts
