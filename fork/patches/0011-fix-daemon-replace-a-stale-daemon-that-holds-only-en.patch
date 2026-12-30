@@ -1,4 +1,4 @@
-From 3d35d1c68ebff5bda2ee88fdcc2b0aefe21635dc Mon Sep 17 00:00:00 2001
+From b9ea209dcd4f1554147f5db580af4f2d5fec2635 Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH] fix(daemon): replace a stale daemon that holds only ended
@@ -45,6 +45,125 @@ index 214f6eedf4a..281b6f1ffc2 100644
      }
    }
    if (params.shutdownAccepted) {
+diff --git a/src/main/daemon/launch/daemon-ended-relays-retirement.test.ts b/src/main/daemon/launch/daemon-ended-relays-retirement.test.ts
+new file mode 100644
+index 00000000000..f575a11499d
+--- /dev/null
++++ b/src/main/daemon/launch/daemon-ended-relays-retirement.test.ts
+@@ -0,0 +1,113 @@
++// A stale daemon holding only ended agents, stopped through a real server and connection (#57828).
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { createRelayCensusDaemon } from '../../orcad/daemon/orcad-relay-census.test-fixture'
++import type { ProviderRelayListResult } from '../protocol/daemon-provider-relay-protocol'
++import type * as RelayHostModule from '../provider-relay/provider-relay-host'
++import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
++import type { ListSessionsResult, ShutdownIfIdleResult } from '../protocol/daemon-rpc-contract'
++import { createPtySubprocess } from '../pty-subprocess/pty-subprocess'
++import { DaemonClient } from '../transport/client/daemon-client'
++import { getDaemonSocketPath, getDaemonTokenPath } from './daemon-spawner'
++import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
++
++// Windows holds agents only with the native job addon, which a test run may not have built.
++vi.mock('../provider-relay/provider-relay-host', async (importOriginal) => {
++  const { ProviderRelayHost } = await importOriginal<typeof RelayHostModule>()
++  return {
++    ProviderRelayHost: class extends ProviderRelayHost {
++      constructor(options: ConstructorParameters<typeof ProviderRelayHost>[0]) {
++        super({ ...options, platform: 'linux' })
++      }
++    }
++  }
++})
++
++let fixture: Awaited<ReturnType<typeof createRelayCensusDaemon>>
++let daemon: Awaited<ReturnType<typeof fixture.start>>
++let otherApp: DaemonClient
++
++beforeEach(async () => {
++  vi.spyOn(console, 'warn').mockImplementation(() => {})
++  fixture = await createRelayCensusDaemon(PROTOCOL_VERSION, (opts) => createPtySubprocess(opts))
++  daemon = await fixture.start()
++  otherApp = new DaemonClient({
++    socketPath: getDaemonSocketPath(fixture.dir, PROTOCOL_VERSION),
++    tokenPath: getDaemonTokenPath(fixture.dir, PROTOCOL_VERSION),
++    protocolVersion: PROTOCOL_VERSION
++  })
++})
++
++afterEach(async () => {
++  vi.restoreAllMocks()
++  otherApp.disconnect()
++  await fixture.remove()
++})
++
++const listRelays = async () =>
++  (await daemon.client.request<ProviderRelayListResult>('relayList', {})).relays
++
++const stop = () =>
++  stopStaleDaemonRunningNothing(
++    fixture.dir,
++    daemon.client.getDaemonIdentity(),
++    undefined,
++    daemon.client
++  )
++
++/** An agent that exited by itself after the app took its output and left. */
++async function holdEndedAgent(): Promise<void> {
++  const { relayId, write, exit, endOutput } = await daemon.spawn('ended')
++  await daemon.client.request('relayAttach', { relayId, fromSeq: 0 })
++  write('{"type":"done"}\n')
++  await vi.waitFor(async () => expect(await listRelays()).toMatchObject([{ relayId, nextSeq: 2 }]))
++  await daemon.client.request('relayAck', { relayId, seq: 1 })
++  await daemon.client.request('relayDetach', { relayId })
++  exit()
++  endOutput()
++  await vi.waitFor(async () =>
++    expect(await listRelays()).toMatchObject([{ relayId, ackedSeq: 1, outputEnded: true }])
++  )
++}
++
++/** An agent whose close could not prove its process tree gone, so the daemon holds it for good. */
++async function holdUnclosableAgent(): Promise<void> {
++  const { relayId } = await daemon.spawn('unclosable', 'unverifiable')
++  await daemon.client.request('relayClose', { relayId })
++  await vi.waitFor(async () =>
++    expect(await listRelays()).toMatchObject([
++      { relayId, treeCloseUnproven: true, outputEnded: true }
++    ])
++  )
++}
++
++it('closes an ended agent, after which the daemon retires by itself', async () => {
++  await holdEndedAgent()
++  expect(await stop()).toBe(true)
++  await daemon.idled
++})
++
++it('shuts down a daemon that refuses to retire over an agent it can never close', async () => {
++  await holdUnclosableAgent()
++  expect(await daemon.client.request<ShutdownIfIdleResult>('shutdownIfIdle', {})).toMatchObject({
++    retiring: false
++  })
++  expect(await stop()).toBe(true)
++})
++
++it('keeps a terminal another app opens once the daemon refused to retire', async () => {
++  await holdUnclosableAgent()
++  const request = daemon.client.request.bind(daemon.client)
++  vi.spyOn(daemon.client, 'request').mockImplementation(async (type, payload, timeout, signal) => {
++    const answer = await request(type, payload, timeout, signal)
++    if (type === 'shutdownIfIdle' && !otherApp.isConnected()) {
++      await otherApp.ensureConnectedWithin(3_000)
++      await otherApp.request('createOrAttach', { sessionId: 'new', cols: 80, rows: 24 })
++    }
++    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the real answer, passed through.
++    return answer as never
++  })
++
++  expect(await stop()).toBe(false)
++  const { sessions } = await otherApp.request<ListSessionsResult>('listSessions', undefined)
++  expect(sessions).toMatchObject([{ sessionId: 'new', isAlive: true }])
++})
 diff --git a/src/main/daemon/launch/daemon-ended-relays-retirement.ts b/src/main/daemon/launch/daemon-ended-relays-retirement.ts
 new file mode 100644
 index 00000000000..cb9708cbd83
@@ -234,10 +353,10 @@ index 78ce06ec62f..3c42b5fdef2 100644
      tempDirs.push(dir)
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 00000000000..7ebc895f854
+index 00000000000..351c345dbb6
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,323 @@
 +// A stale daemon that refuses idle retirement only because its old code never settled ended agents
 +// is stopped, but never while a terminal or agent still runs in it (#57828).
 +import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -254,8 +373,6 @@ index 00000000000..7ebc895f854
 +  alive: true,
 +  identified: true,
 +  exitsOnShutdown: true,
-+  /** Work another app starts right after the daemon refused to retire. */
-+  startsAfterRefusal: false,
 +  dropsOnRetire: false
 +}))
 +
@@ -322,9 +439,6 @@ index 00000000000..7ebc895f854
 +  if (listed.sessions.length === 0 && !listed.liveRelays) {
 +    beginExit()
 +    return true
-+  }
-+  if (daemon.startsAfterRefusal) {
-+    listing({ alivePtys: 1, liveRelays: 0, runningRelays: 0 })
 +  }
 +  return false
 +}
@@ -439,7 +553,6 @@ index 00000000000..7ebc895f854
 +  daemon.startedAtMs = incumbent.startedAtMs
 +  daemon.launchNonce = incumbent.launchNonce
 +  daemon.exitsOnShutdown = true
-+  daemon.startsAfterRefusal = false
 +  daemon.dropsOnRetire = false
 +  exit.shutdownAt = Number.POSITIVE_INFINITY
 +  exit.lateProbes = 0
@@ -449,37 +562,6 @@ index 00000000000..7ebc895f854
 +afterEach(() => {
 +  vi.useRealTimers()
 +  vi.restoreAllMocks()
-+})
-+
-+it('closes ended agents and lets the daemon retire by itself, never sending shutdown', async () => {
-+  listing({ liveRelays: 2, runningRelays: 0 })
-+  expect(await stop()).toMatchObject({
-+    cleaned: true,
-+    killedCount: 0,
-+    killedRelayCount: 0,
-+    endedRelayCount: 2
-+  })
-+  expect(daemon.requests).toEqual([
-+    'listSessions',
-+    'relayList',
-+    'relayClose',
-+    'relayClose',
-+    'shutdownIfIdle'
-+  ])
-+})
-+
-+it('shuts down a daemon that refuses to retire over an agent it can never close', async () => {
-+  listingStuckRelay()
-+  expect(await stop()).toMatchObject({ cleaned: true, killedCount: 0, endedRelayCount: 1 })
-+  expect(daemon.requests).toEqual([...REFUSED, 'shutdown'])
-+})
-+
-+it('keeps a daemon that got new work while it was asked to retire', async () => {
-+  listingStuckRelay()
-+  daemon.startsAfterRefusal = true
-+  expect(await stop()).toEqual({ cleaned: false, killedCount: 0 })
-+  expect(daemon.requests).not.toContain('shutdown')
-+  expect(daemon.alive).toBe(true)
 +})
 +
 +it('counts a daemon that exited without answering the retirement as stopped', async () => {
