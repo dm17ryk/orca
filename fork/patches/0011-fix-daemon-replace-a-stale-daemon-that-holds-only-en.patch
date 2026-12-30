@@ -1,4 +1,4 @@
-From 7b9ace303b05ca45105d3793b018b9306fea06b3 Mon Sep 17 00:00:00 2001
+From 3d35d1c68ebff5bda2ee88fdcc2b0aefe21635dc Mon Sep 17 00:00:00 2001
 From: AgentK <dmitryk@3vium.com>
 Date: Tue, 8 Dec 2026 01:34:54 +0200
 Subject: [PATCH] fix(daemon): replace a stale daemon that holds only ended
@@ -173,12 +173,71 @@ index 00000000000..cb9708cbd83
 +): boolean {
 +  return options?.keepClientOnBusy === true && reusableClient?.isConnected() === true
 +}
+diff --git a/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts b/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts
+index 78ce06ec62f..3c42b5fdef2 100644
+--- a/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts
++++ b/src/main/daemon/launch/daemon-idle-cleanup-handover.test.ts
+@@ -22,6 +22,7 @@ import {
+   publishDaemonPidFile
+ } from './daemon-spawner'
+ import { createSameProtocolHandoverAttempt } from './daemon-live-handover'
++import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
+ 
+ describe('Idle stale-daemon cleanup and exited-incumbent handover safety', () => {
+   const tempDirs: string[] = []
+@@ -121,6 +122,46 @@ describe('Idle stale-daemon cleanup and exited-incumbent handover safety', () =>
+     }
+   )
+ 
++  it('keeps a stale daemon and its open client while a terminal runs, then has it retire itself', async () => {
++    vi.spyOn(console, 'warn').mockImplementation(() => {})
++    const dir = await mkdtemp(join(tmpdir(), 'orca-stale-stop-'))
++    tempDirs.push(dir)
++    const endpoint = {
++      socketPath: getDaemonSocketPath(dir, PROTOCOL_VERSION),
++      tokenPath: getDaemonTokenPath(dir, PROTOCOL_VERSION),
++      protocolVersion: PROTOCOL_VERSION
++    }
++    let retiredByItself = false
++    const server = new DaemonServer({
++      ...endpoint,
++      launchNonce: 'nonce-stale-stop',
++      onIdleShutdown: () => void (retiredByItself = true),
++      spawnSubprocess: (opts) => createPtySubprocess(opts)
++    })
++    await server.start()
++    const client = new DaemonClient(endpoint)
++    try {
++      await client.ensureConnectedWithin(3_000)
++      const incumbent = client.getDaemonIdentity()
++      const session = { sessionId: 'running', cols: 80, rows: 24 }
++      await client.request('createOrAttach', session)
++
++      expect(await stopStaleDaemonRunningNothing(dir, incumbent, undefined, client)).toBe(false)
++      expect(server.host.listSessions()).toHaveLength(1)
++      expect(client.isConnected()).toBe(true)
++
++      await client.request('kill', { sessionId: 'running', immediate: true })
++      await vi.waitFor(() => expect(server.host.listSessions()).toHaveLength(0), { timeout: 5_000 })
++
++      // It refuses while a second client is connected, so this also needs the open client reused.
++      expect(await stopStaleDaemonRunningNothing(dir, incumbent, undefined, client)).toBe(true)
++      expect(retiredByItself).toBe(true)
++    } finally {
++      client.disconnect()
++      await server.shutdown().catch(() => {})
++    }
++  })
++
+   it('retires an idle daemon via the connected adoption client, retries past trailing probes, and guards live PIDs', async () => {
+     const dir = await mkdtemp(join(tmpdir(), 'orca-idle-cleanup-'))
+     tempDirs.push(dir)
 diff --git a/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
 new file mode 100644
-index 00000000000..ef985a5171b
+index 00000000000..7ebc895f854
 --- /dev/null
 +++ b/src/main/daemon/launch/daemon-protocol-cleanup-unless-running.test.ts
-@@ -0,0 +1,393 @@
+@@ -0,0 +1,360 @@
 +// A stale daemon that refuses idle retirement only because its old code never settled ended agents
 +// is stopped, but never while a terminal or agent still runs in it (#57828).
 +import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -197,8 +256,7 @@ index 00000000000..ef985a5171b
 +  exitsOnShutdown: true,
 +  /** Work another app starts right after the daemon refused to retire. */
 +  startsAfterRefusal: false,
-+  dropsOnRetire: false,
-+  disconnects: 0
++  dropsOnRetire: false
 +}))
 +
 +vi.mock('../transport/client/daemon-client', () => ({
@@ -211,13 +269,6 @@ index 00000000000..ef985a5171b
 +      return daemon.identified
 +        ? { pid: daemon.pid, startedAtMs: daemon.startedAtMs, launchNonce: daemon.launchNonce }
 +        : null
-+    }
-+    constructor(readonly options: { socketPath: string; protocolVersion: number }) {}
-+    get socketPath(): string {
-+      return this.options.socketPath
-+    }
-+    get protocolVersion(): number {
-+      return this.options.protocolVersion
 +    }
 +    async request(type: string, payload?: { relayId?: string }): Promise<unknown> {
 +      daemon.requests.push(type)
@@ -244,9 +295,7 @@ index 00000000000..ef985a5171b
 +      }
 +      return {}
 +    }
-+    disconnect(): void {
-+      daemon.disconnects += 1
-+    }
++    disconnect(): void {}
 +  }
 +}))
 +function beginExit(): void {
@@ -299,9 +348,7 @@ index 00000000000..ef985a5171b
 +
 +import { cleanupDaemonForProtocol, DaemonShutdownExitTimeoutError } from './daemon-protocol-cleanup'
 +import { DaemonEndpointOwnershipError } from './daemon-endpoint-adoption'
-+import { getDaemonSocketPath } from './daemon-spawner'
 +import { DaemonConnectionLostError } from '../protocol/daemon-errors'
-+import { DaemonClient } from '../transport/client/daemon-client'
 +import { stopStaleDaemonRunningNothing } from './daemon-stale-ended-agents-stop'
 +import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
 +
@@ -394,7 +441,6 @@ index 00000000000..ef985a5171b
 +  daemon.exitsOnShutdown = true
 +  daemon.startsAfterRefusal = false
 +  daemon.dropsOnRetire = false
-+  daemon.disconnects = 0
 +  exit.shutdownAt = Number.POSITIVE_INFINITY
 +  exit.lateProbes = 0
 +  exit.reprobes = []
@@ -441,26 +487,6 @@ index 00000000000..ef985a5171b
 +  daemon.dropsOnRetire = true
 +  expect(await stop()).toMatchObject({ cleaned: true, endedRelayCount: 1 })
 +  expect(daemon.requests).toEqual(RETIRED)
-+})
-+
-+it("asks over the app's open connection, and leaves it open when the daemon is busy", async () => {
-+  vi.spyOn(console, 'warn').mockImplementation(() => {})
-+  const adoption = new DaemonClient({
-+    socketPath: getDaemonSocketPath('/nonexistent-runtime', PROTOCOL_VERSION),
-+    tokenPath: '/nonexistent-runtime/token',
-+    protocolVersion: PROTOCOL_VERSION
-+  })
-+  const request = vi.spyOn(adoption, 'request')
-+  const stopOverAdoption = () =>
-+    stopStaleDaemonRunningNothing('/nonexistent-runtime', incumbent, undefined, adoption)
-+
-+  listing({ alivePtys: 1, liveRelays: 0, runningRelays: 0 })
-+  expect(await stopOverAdoption()).toBe(false)
-+  expect(daemon.disconnects).toBe(0)
-+
-+  listing({ liveRelays: 1, runningRelays: 0 })
-+  expect(await stopOverAdoption()).toBe(true)
-+  expect(request.mock.calls.map(([type]) => type)).toEqual(['listSessions', ...RETIRED])
 +})
 +
 +it('aborts without listing or stopping when the endpoint owner cannot be identified', async () => {
